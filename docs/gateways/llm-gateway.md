@@ -15,6 +15,7 @@ adrs: [0003]
 - Each Project has one Bifrost team and two virtual keys distinguished by `key_type`: `chat` for the OpenCode Agent (injected as the OpenAI and Anthropic key and base URL pairs) and `backend` for the built App's own AI features (`APP_LLM_API_KEY`, `APP_LLM_BASE_URL`), which the `llm-api` skill teaches the Agent to use.
 - Both keys are shared by every [ProjectEnvironment](../../GLOSSARY.md) of the Project; a [Publish](../projects/publish.md) never mints new keys, and the budget cap is anchored on the single team ([ADR-0003](../adr/0003-one-bifrost-team-per-project-keys-per-env.md)).
 - Budgets nest Customer (tenant), Team (Project) and Virtual Key, and all three must have remaining budget for a request to proceed; tenants and Projects seed their caps from [Defaults](../organization/defaults.md) at creation and manage them through the Billing UI.
+- The backend reads each of a Project's Budgets back from the Admin API (customer, team and both keys) after a chat run and after its own Budget edits, and stores spend, cap and reset moment for the [Out of budget](../projects/out-of-budget.md) sign; Bifrost pushes nothing ([ADR-0110](../adr/0110-budget-crossings-are-found-by-reading-bifrost-after-activity-and-in-an-hourly-pass-and-each-email-is-a-unique-notification-row.md)).
 - A [pending project pool](../runtime/pending-project-pools.md) slot carries an orphan team with no customer; the claim patches the team's customer to the claiming tenant and the baked keys stay valid.
 
 ### Provider routing
@@ -94,3 +95,4 @@ payloads or change log-content settings.
 - [Pending project pools](../runtime/pending-project-pools.md) — where orphan teams come from.
 - [Defaults](../organization/defaults.md) — the budget defaults caps are seeded from.
 - [Dictation](../projects/dictation.md) — the one `chat` call that bypasses rotation.
+- [Out of budget](../projects/out-of-budget.md) — the stored Budget states and the sidebar sign they drive.

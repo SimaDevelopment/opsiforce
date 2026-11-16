@@ -11,13 +11,31 @@ export interface FakeProviderConfig {
   key_ids: string[];
 }
 
+export interface FakeBudgetRow {
+  id: string;
+  max_limit: number;
+  reset_duration: string;
+  current_usage: number;
+  created_at: string;
+  last_reset: string;
+}
+
 export interface FakeVirtualKey {
   id: string;
   name: string;
   value: string;
   team_id: string | null;
-  budgets: JsonValue[];
+  budgets: FakeBudgetRow[];
   provider_configs: FakeProviderConfig[];
+}
+
+export type FakeBudgetOwner = { customer: string } | { team: string } | { virtualKey: string };
+
+export interface FakeBudgetSetting {
+  spent?: number;
+  cap?: number | null;
+  duration?: string;
+  createdAt?: Date;
 }
 
 export type FakeProviderStatus = 'active' | 'error';
@@ -68,6 +86,7 @@ export interface FakeBifrost {
   setProviderKeyed: (name: string, keyed: boolean) => void;
   becomeUnreachable: () => void;
   becomeReachable: () => void;
+  setBudget: (owner: FakeBudgetOwner, setting: FakeBudgetSetting) => void;
   virtualKeyNamed: (name: string) => FakeVirtualKey | undefined;
   holdVirtualKeys: (ids: string[]) => void;
   chatKeyOf: (projectId: string) => FakeVirtualKey;
@@ -159,6 +178,60 @@ function providerResponse(provider: FakeProvider): JsonObject {
   };
 }
 
+function budgetRowFrom(value: JsonValue, existing: readonly FakeBudgetRow[]): FakeBudgetRow {
+  const budget = value as JsonObject;
+  const maxLimit = typeof budget.max_limit === 'number' ? budget.max_limit : 0;
+  const resetDuration = textOf(budget.reset_duration);
+  const kept = existing.find((row) => row.reset_duration === resetDuration);
+  if (kept) return { ...kept, max_limit: maxLimit };
+  const now = new Date().toISOString();
+  return {
+    id: randomUUID(),
+    max_limit: maxLimit,
+    reset_duration: resetDuration,
+    current_usage: 0,
+    created_at: now,
+    last_reset: now,
+  };
+}
+
+function budgetRowsFrom(values: JsonValue[], existing: readonly FakeBudgetRow[]): FakeBudgetRow[] {
+  return values.map((value) => budgetRowFrom(value, existing));
+}
+
+function budgetsWritten(body: JsonObject, existing: readonly FakeBudgetRow[]): FakeBudgetRow[] | undefined {
+  const written = body.budget !== undefined ? [body.budget] : Array.isArray(body.budgets) ? body.budgets : undefined;
+  if (written === undefined) return undefined;
+  const rows = budgetRowsFrom(written, existing);
+  return body.reset_budget_usage === true ? rows.map((row) => ({ ...row, current_usage: 0 })) : rows;
+}
+
+const BUDGET_FIELDS = new Set(['budget', 'budgets', 'reset_budget_usage']);
+
+function withoutBudgetFields(body: JsonObject): JsonObject {
+  return Object.fromEntries(Object.entries(body).filter(([field]) => !BUDGET_FIELDS.has(field)));
+}
+
+function budgetRowsOf(entity: JsonObject): FakeBudgetRow[] {
+  return (entity.budgets as unknown as FakeBudgetRow[] | undefined) ?? [];
+}
+
+function settledBudget(existing: readonly FakeBudgetRow[], setting: FakeBudgetSetting): FakeBudgetRow[] {
+  if (setting.cap === null) return [];
+  const current = existing[0];
+  const createdAt = (setting.createdAt ?? (current ? new Date(current.created_at) : new Date())).toISOString();
+  return [
+    {
+      id: current?.id ?? randomUUID(),
+      max_limit: setting.cap ?? current?.max_limit ?? 0,
+      reset_duration: setting.duration ?? current?.reset_duration ?? '1M',
+      current_usage: setting.spent ?? current?.current_usage ?? 0,
+      created_at: createdAt,
+      last_reset: current?.last_reset ?? createdAt,
+    },
+  ];
+}
+
 export async function startFakeBifrost(): Promise<FakeBifrost> {
   const writes: RecordedBifrostWrite[] = [];
   const requests: RecordedBifrostWrite[] = [];
@@ -210,7 +283,7 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
         name: textOf(body.name),
         value: `sk-bf-${randomUUID()}`,
         team_id: (body.team_id as string | undefined) ?? null,
-        budgets: (body.budgets as JsonValue[] | undefined) ?? [],
+        budgets: budgetsWritten(body, []) ?? [],
         provider_configs: configs,
       };
       virtualKeys.set(key.id, key);
@@ -233,7 +306,7 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
         }
         key.provider_configs = configs;
       }
-      if (body.budgets !== undefined) key.budgets = body.budgets as JsonValue[];
+      key.budgets = budgetsWritten(body, key.budgets) ?? key.budgets;
       if (typeof body.team_id === 'string') key.team_id = body.team_id;
       return send(res, 200, { message: 'updated', virtual_key: key as unknown as JsonObject });
     }
@@ -384,8 +457,12 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     res: ServerResponse
   ): void {
     if (method === 'POST' && !id) {
-      const entity = { ...body, id: randomUUID() };
-      store.set(entity.id, entity);
+      const entity: JsonObject = {
+        ...withoutBudgetFields(body),
+        id: randomUUID(),
+        budgets: (budgetsWritten(body, []) ?? []) as unknown as JsonValue[],
+      };
+      store.set(entity.id as string, entity);
       return send(res, 200, { message: 'created', [field]: entity });
     }
     const entity = id ? store.get(id) : undefined;
@@ -396,7 +473,9 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
       return send(res, 200, { message: 'deleted' });
     }
     if (method === 'PUT') {
-      Object.assign(entity, body);
+      Object.assign(entity, withoutBudgetFields(body));
+      const budgets = budgetsWritten(body, budgetRowsOf(entity));
+      if (budgets !== undefined) entity.budgets = budgets as unknown as JsonValue[];
       return send(res, 200, { message: 'updated', [field]: entity });
     }
     notFound(res);
@@ -519,6 +598,18 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     },
     becomeReachable: () => {
       unreachable = false;
+    },
+    setBudget: (owner, setting) => {
+      if ('virtualKey' in owner) {
+        const key = virtualKeys.get(owner.virtualKey);
+        if (!key) throw new Error(`The fake Bifrost has no virtual key ${owner.virtualKey}`);
+        key.budgets = settledBudget(key.budgets, setting);
+        return;
+      }
+      const [store, id] = 'customer' in owner ? [customers, owner.customer] : [teams, owner.team];
+      const entity = store.get(id);
+      if (!entity) throw new Error(`The fake Bifrost has no ${'customer' in owner ? 'customer' : 'team'} ${id}`);
+      entity.budgets = settledBudget(budgetRowsOf(entity), setting) as unknown as JsonValue[];
     },
     virtualKeyNamed,
     holdVirtualKeys: (ids) => {

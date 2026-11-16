@@ -18,7 +18,7 @@ place that sets it.
 ## Where things live
 
 Tests are grouped by the area they drive, one directory deep — today `public-api/`, `store/`,
-`delivery/`, `agent-update/`, `model-provider/`, `linked-accounts/`, `external-services/`, `app-auth/`, `app-users/` and `custom-domains/`, with the tests for other areas
+`delivery/`, `agent-update/`, `model-provider/`, `linked-accounts/`, `external-services/`, `app-auth/`, `app-users/`, `custom-domains/` and `budgets/`, with the tests for other areas
 flat at the root until one of them reaches three files. Nothing test-shaped lives under
 `src/`. The rules and the reasoning are [ADR 0037](../../docs/adr/0037-backend-tests-are-grouped-by-area-under-test-never-under-src.md);
 what follows is where to actually put a new file.
@@ -29,7 +29,7 @@ builders and small utilities. There are two of them, and a helper's home is deci
 one area, including transitively — which is why `proxy-identity.ts` lives there even though every
 direct importer is a public-API test: `project-fixtures.ts` imports it, and `agent-session.test.ts`
 imports that. An area's own `support/` (`test/public-api/support/`, `test/model-provider/support/`,
-`test/linked-accounts/support/`, `test/external-services/support/`, `test/app-users/support/`, `test/custom-domains/support/`) is for the rest. So `../support/…` in an import reaches a
+`test/linked-accounts/support/`, `test/external-services/support/`, `test/app-users/support/`, `test/custom-domains/support/`, `test/budgets/support/`) is for the rest. So `../support/…` in an import reaches a
 shared helper and `./support/…` an area-local one; a helper in `test/support/` importing one from an
 area is the direction that would be wrong.
 
@@ -141,7 +141,16 @@ bifrost.loseProvider(name); // the gateway loses a provider, as a wiped Bifrost 
 bifrost.keepProvidersOnDelete(); // DELETE answers 200 but the provider stays, like Bifrost's swallowed failure
 bifrost.requests; // every request, reads included, e.g. to see a delete confirmed with a GET
 bifrost.holdVirtualKeys(ids); // the gateway also holds keys earlier files' fakes created, for a sync across every Organization
+bifrost.setBudget({ virtualKey: id }, { spent: 40, cap: 40, duration: '1M', createdAt }); // one Budget's row; { customer } and { team } too, cap null removes it
 ```
+
+Every customer, team and virtual key Budget is stored as Bifrost returns it, with `current_usage`,
+`created_at` and `last_reset`. A write with the same `reset_duration` keeps the row's spend and
+`created_at`, a new duration starts a fresh row, and `reset_budget_usage: true` zeroes the spend.
+`test/budgets/support/budgets.ts` builds on it: the observation seam with the real `BifrostService`,
+`setBudget(projectId, 'tenant' | 'project' | 'chat' | 'app', …)`, `runEnded(project)` and
+`runChecksDueWithin(ms)`, which drains the `budget-checks` queue up to that far ahead, so the
+15-second delay needs no real waiting.
 
 Created providers take keys (`POST /api/providers/{p}/keys`, names unique across providers) and key
 replacements (`PUT /api/providers/{p}/keys/{id}` with the whole key), a standard name is refused with

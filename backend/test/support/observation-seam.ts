@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, type ModuleMetadata, type Type } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { GatewayAuthGuard } from '../../src/gateway/gateway-auth.guard';
 import { GatewayKeyService } from '../../src/gateway/gateway-key.service';
@@ -49,11 +49,21 @@ export interface ObservationSeam {
   close: () => Promise<void>;
 }
 
-export async function createObservationSeam(): Promise<ObservationSeam> {
+export interface ObservationSeamOptions {
+  env?: Record<string, string>;
+  modules?: NonNullable<ModuleMetadata['imports']>;
+  realServices?: Type[];
+}
+
+export async function createObservationSeam(options: ObservationSeamOptions = {}): Promise<ObservationSeam> {
   const pod = await startFakePod();
   let harness: PublicApiTestApp;
   try {
-    harness = await createPublicApiTestApp({ AGENT_PORT: String(pod.port) }, [ObservationRoutesModule]);
+    harness = await createPublicApiTestApp(
+      { ...options.env, AGENT_PORT: String(pod.port) },
+      [ObservationRoutesModule, ...(options.modules ?? [])],
+      options.realServices
+    );
   } catch (error) {
     await pod.stop();
     throw error;

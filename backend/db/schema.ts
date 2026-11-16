@@ -15,6 +15,7 @@ import {
   pgEnum,
   bigint,
   boolean,
+  doublePrecision,
   jsonb,
   integer,
   index,
@@ -1098,6 +1099,51 @@ export const tenantBudgetDefaults = pgTable("tenant_budget_defaults", {
   defaultBackendBudgetDuration: text("default_backend_budget_duration").notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 })
+
+export const globalBudgetNotificationDefaults = pgTable(
+  "global_budget_notification_defaults",
+  {
+    id: text("id").primaryKey(),
+    warningEmail: boolean("warning_email").notNull(),
+    warningThresholdPercent: integer("warning_threshold_percent").notNull(),
+    outOfBudgetEmail: boolean("out_of_budget_email").notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      "global_budget_notification_defaults_threshold_check",
+      sql`${table.warningThresholdPercent} between 1 and 99`,
+    ),
+  ],
+)
+
+export const budgetStates = pgTable(
+  "budget_states",
+  {
+    id: text("id").primaryKey(),
+    scope: text("scope").$type<"tenant" | "project" | "chat" | "app">().notNull(),
+    tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    spent: doublePrecision("spent").notNull(),
+    cap: doublePrecision("cap"),
+    periodStart: timestamp("period_start"),
+    resetsAt: timestamp("resets_at"),
+    checkedAt: timestamp("checked_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("budget_states_tenant_unique")
+      .on(table.tenantId, table.scope)
+      .where(sql`${table.scope} = 'tenant'`),
+    uniqueIndex("budget_states_project_unique")
+      .on(table.projectId, table.scope)
+      .where(sql`${table.scope} <> 'tenant'`),
+    check("budget_states_scope_check", sql`${table.scope} in ('tenant', 'project', 'chat', 'app')`),
+    check(
+      "budget_states_owner_check",
+      sql`case when ${table.scope} = 'tenant' then ${table.tenantId} is not null and ${table.projectId} is null else ${table.projectId} is not null and ${table.tenantId} is null end`,
+    ),
+  ],
+)
 
 export const globalLimits = pgTable(
   "global_limits",

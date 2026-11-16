@@ -488,15 +488,19 @@ export class BifrostService {
       .where(and(eq(projectVirtualKeys.projectId, projectId), eq(projectVirtualKeys.status, 'active')));
 
     return Promise.all(
-      keys.map(async (k) => {
-        const data = await this.request<{ virtual_key: { budgets?: BifrostBudget[] } }>(
-          'GET',
-          `/api/governance/virtual-keys/${k.bifrostKeyId}`
-        );
-        const budget = data.virtual_key.budgets?.[0] ?? null;
-        return { keyType: k.keyType as KeyType, budget };
-      })
+      keys.map(async (k) => ({
+        keyType: k.keyType as KeyType,
+        budget: await this.getVirtualKeyBudget(k.bifrostKeyId),
+      }))
     );
+  }
+
+  async getVirtualKeyBudget(keyId: string): Promise<BifrostBudget | null> {
+    const data = await this.request<{ virtual_key: { budgets?: BifrostBudget[] } }>(
+      'GET',
+      `/api/governance/virtual-keys/${keyId}`
+    );
+    return data.virtual_key.budgets?.[0] ?? null;
   }
 
   async updateKeyBudget(projectId: string, keyType: KeyType, maxBudget: number, budgetDuration: string): Promise<void> {

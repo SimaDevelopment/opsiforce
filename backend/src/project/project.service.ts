@@ -63,6 +63,7 @@ import { ScheduleService } from '../schedule/schedule.service';
 import { AgentService } from '../agent/agent.service';
 import { EnvironmentService } from '../environment/environment.service';
 import { DEVELOPMENT_ENVIRONMENT_NAME } from '../environment/environment.types';
+import { BudgetChecks } from '../budgets/budget-checks.service';
 import { PROJECT_LIFECYCLE, type ProjectLifecycle } from './project-lifecycle';
 import { GitService } from '../git/git.service';
 import { ProjectEnvironmentService } from '../project-environment/project-environment.service';
@@ -336,6 +337,7 @@ export class ProjectService implements OnApplicationBootstrap {
     private readonly proxyService: ProxyService,
     private readonly deliveryService: DeliveryService,
     private readonly customDomainCluster: CustomDomainCluster,
+    private readonly budgetChecks: BudgetChecks,
     @InjectQueue(PROJECT_DUPLICATE_QUEUE)
     private readonly duplicateQueue: Queue<ProjectDuplicateJobData>,
     @Optional() @Inject(PROJECT_LIFECYCLE) private readonly lifecycle?: ProjectLifecycle
@@ -1625,6 +1627,7 @@ export class ProjectService implements OnApplicationBootstrap {
     await this.deliveryService.redeliverIntoWipedWorkspace(env.id);
     await this.projectEnvironmentService.patch(env.id, { sessionId: null });
     await this.bifrostService.resetProjectSpend(env.projectId);
+    await this.budgetChecks.checkAfterChange({ projectId: env.projectId });
 
     await this.requestEnvironmentStartup(await this.projectEnvironmentService.findById(env.id), {
       deleteExistingPod: false,

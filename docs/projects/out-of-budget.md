@@ -1,0 +1,64 @@
+---
+kind: explanation
+terms: [Out of budget, Nearly out of budget, Warning threshold]
+---
+
+# Out of budget
+
+> How does a [Project](../../GLOSSARY.md)'s sidebar row learn that a Budget it spends against is used up or nearly, and when does that sign clear?
+
+## How it works
+
+### The four levels
+
+- A Project spends against four [Budgets](../../GLOSSARY.md) at once: its [Organization](../../GLOSSARY.md)'s, its own, its chat side's (the `chat` key) and its App side's (the `backend` key), each a Bifrost customer, team or virtual key Budget ([LLM Gateway](../gateways/llm-gateway.md)).
+- A Budget is [Out of budget](../../GLOSSARY.md) when its spend is at or past its cap, Bifrost's own rule, and [Nearly out of budget](../../GLOSSARY.md) when its spend is at or past the [Warning threshold](../../GLOSSARY.md) share of its cap; a Budget with no cap is never either.
+- The Warning threshold is the platform's, a whole percent from 1 to 99 kept in `global_budget_notification_defaults` and seeded at 80%; the Organization's Budget is judged by each Project's threshold, so one Organization Budget can be crossed for one Project and not another.
+
+### Reading the Budgets back
+
+- The backend learns a Budget's state only by reading it from Bifrost's Admin API and storing what it read: spend, cap, the start of the current period and the moment it resets, one row per Budget in `budget_states` ([ADR-0110](../adr/0110-budget-crossings-are-found-by-reading-bifrost-after-activity-and-in-an-hourly-pass-and-each-email-is-a-unique-notification-row.md)).
+- A check of one Project reads its four Budgets; a check of one Organization reads its customer Budget once and every one of its Projects' three Budgets.
+- A Budget's period rolls from the moment Bifrost created it, never from the calendar: it resets at `created_at + (k+1)·d`, where `k` is the number of whole periods since then and a month (`1M`) is 30 days, a quarter 90 and a year 365.
+- A chat run that ends, whether it finished, failed or was interrupted, checks its Project 15 seconds later, on the `budget-checks` queue with the Project id as the job id, so a burst of run ends is one check and Bifrost has written the run's spend by then ([Agent Status](../agent-system/agent-status.md)).
+- Changing a Project's own or key Budget, and a [Reset (Test Project)](../agent-system/test-project.md), checks that Project at once; changing the Organization's Budget checks every Project of the Organization at once.
+
+### The sign
+
+- When a check changes what a Project shows, the agent-status stream sends that Project a `budget` event listing every Budget it spends against that is Nearly out or Out, with its level, state, spend, cap, percent used and reset moment; each stream also sends one per visible Project on connect, and an empty list means nothing is crossed.
+- The sidebar row shows one label on its second line, before the environment badges and beside "Disabled", "Failed" and the cleanup countdown: "Out of budget" in red, or "Budget 86%" in amber, the percent used of the Budget it names; the line never wraps.
+- The row shows the most severe of the Project's own, chat and App Budgets, Out of budget before Nearly out of budget and then in that order; the Organization's Budget never marks a row, since it would mark every row the same.
+- Its tooltip names the Budget, its percent used and its reset date, as in "Out of budget: the chat Budget, 100% used. Resets Dec 2.", the Budget being "this Project’s Budget", "the chat Budget" or "the App’s Budget".
+
+## States
+
+A Budget's state, recomputed on every read of its stored row.
+
+| State | What happens |
+|---|---|
+| Fine | Spend below the threshold, no cap, or the reset moment has passed; no label. |
+| Nearly out of budget | Spend at or past the threshold and below the cap; an amber "Budget N%" label when it is the row's most severe. |
+| Out of budget | Spend at or past the cap; a red "Out of budget" label when it is the row's most severe. |
+
+## Edge cases
+
+- When the reset moment passes, the backend and the frontend both treat the Budget as fine without reading Bifrost again; the frontend re-evaluates once a minute.
+- When Bifrost cannot be read, the check writes nothing and every stored state keeps its last check time, so the sign shows what was last read.
+- When a customer, team or key no longer exists in Bifrost, its Budget is skipped and the others are still stored.
+- When Bifrost is not configured, nothing is checked and no row is ever crossed.
+- A run that ends while its Project's check is already running adds no second check.
+
+## Code
+
+- `backend/src/budgets/` — `checkBudgets`, the `budget-checks` queue and its worker, the state rules and the stored states.
+- `backend/src/bifrost/usage.controller.ts` — the Budget edits that check at once.
+- `backend/src/project/agent-status-stream.controller.ts` — the `budget` event on the agent-status stream.
+- `frontend/src/api/agent-status.ts` — the per-Project store of crossed Budgets and the minute clock that drops a reset one.
+- `frontend/src/lib/budget-sign.ts` — which Budget a row shows and its label and tooltip.
+
+## Related
+
+- [LLM Gateway](../gateways/llm-gateway.md) — where the four Budgets live and how Bifrost enforces them.
+- [Agent Status](../agent-system/agent-status.md) — the stream the `budget` event rides and the `run.ended` that schedules a check.
+- [Test Project](../agent-system/test-project.md) — the Reset that clears spend and checks at once.
+- [Defaults](../organization/defaults.md) — the caps a new Budget starts from.

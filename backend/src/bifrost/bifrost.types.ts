@@ -86,6 +86,7 @@ export interface BifrostBudget {
   max_limit: number;
   reset_duration: string;
   current_usage?: number;
+  created_at?: string;
 }
 
 export interface CreateVirtualKeyRequest {
