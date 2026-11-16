@@ -30,6 +30,22 @@ _Avoid_: Group (vague — collides with UI grouping); Directory (filesystem conn
 The most of one kind of thing an Organization may hold at once. An Organization follows the platform's value for a Limit unless it has its own, either may be none, and only the platform sets them.
 _Avoid_: Quota, Cap, Plan limit (non-canonical); Default (a Limit is enforced on every create, not copied into new entities)
 
+**Budget**:
+The most an Organization, a Project, or one side of a Project (its Agent's chat or its App) may spend on model traffic in a recurring period, after which spend starts again from zero. Owners set it; a new one starts from Defaults. A call spends against every Budget above it, so the smallest one left decides.
+_Avoid_: Limit (a Limit counts things held, a Budget counts money spent per period); Quota, Credits, Allowance
+
+**Out of budget**:
+A Project whose model calls fail because a Budget they spend against is used up for the period: its Organization's, its own, or the one for the side making the call. It always names which Budget ran out, because only that Budget's owner can raise it.
+_Avoid_: Exhausted, Over limit, Blocked
+
+**Nearly out of budget**:
+A Project whose spend against one of its Budgets has reached its Warning threshold for the period but has not used it up. Model calls still work; it is the early sign before Out of budget.
+_Avoid_: Low budget (sounds like a small Budget), Budget warning (that is the email, not the state)
+
+**Warning threshold**:
+The share of a Budget, as a whole percent, at which a Project becomes Nearly out of budget. A Project follows the platform's threshold unless it sets its own, and one threshold applies to every Budget the Project spends against.
+_Avoid_: Alert level, Soft limit
+
 **Model provider**:
 One upstream an Organization's Agents and Apps may send model traffic to, switched on or off and weighted within its Base format, separately for Agents and for Apps. Its key, URL and Base format live only in the LLM gateway; the platform keeps the ones new Organizations start with.
 _Avoid_: Provider slot, Organization provider setting
