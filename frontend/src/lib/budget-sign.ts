@@ -55,3 +55,87 @@ export function rowBudgetSign(budgets: readonly CrossedBudget[]): RowBudgetSign 
     tooltip: `${STATE_NAMES[budget.state]}: ${ROW_BUDGET_NAMES[budget.level]}, ${budget.percent}% used. Resets ${formatResetDate(budget.resetsAt)}.`,
   };
 }
+
+export type BudgetRaise = 'tenant' | 'project';
+
+export interface BannerBudgetSign {
+  budget: CrossedBudget;
+  headline: string;
+  detail: string;
+  raise: BudgetRaise;
+  raiseLabel: string;
+  ask: string;
+}
+
+const BANNER_LEVELS: readonly BudgetLevel[] = ['tenant', 'project', 'chat', 'app'];
+
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+function amountsOf(budget: CrossedBudget): string {
+  return `${usd.format(budget.spent)} of ${usd.format(budget.cap)} used (${budget.percent}%).`;
+}
+
+type BannerCopy = (budget: CrossedBudget, resets: string) => [headline: string, detail: string];
+
+const BANNER_COPY: Record<BudgetCrossing, Record<BudgetLevel, BannerCopy>> = {
+  out: {
+    tenant: (_, resets) => [
+      'Your Organization is out of budget.',
+      `No Project can use AI until the Organization budget resets on ${resets}.`,
+    ],
+    project: (_, resets) => [
+      'This Project is out of budget.',
+      `The agent can’t answer and your App’s AI calls fail until it resets on ${resets}.`,
+    ],
+    chat: (_, resets) => [
+      'The chat budget is used up.',
+      `The agent can’t answer until it resets on ${resets}. Your App keeps working.`,
+    ],
+    app: (_, resets) => [
+      'Your App’s AI budget is used up.',
+      `Your App’s AI calls fail until it resets on ${resets}. Chat still works.`,
+    ],
+  },
+  nearly: {
+    tenant: (budget, resets) => [
+      'Your Organization is nearly out of budget.',
+      `${amountsOf(budget)} When it runs out, no Project can use AI until it resets on ${resets}.`,
+    ],
+    project: (budget, resets) => [
+      'This Project is nearly out of budget.',
+      `${amountsOf(budget)} When it runs out, the agent stops answering and your App’s AI calls fail until it resets on ${resets}.`,
+    ],
+    chat: (budget, resets) => [
+      'The chat budget is nearly used up.',
+      `${amountsOf(budget)} When it runs out, the agent stops answering until it resets on ${resets}.`,
+    ],
+    app: (budget, resets) => [
+      'Your App’s AI budget is nearly used up.',
+      `${amountsOf(budget)} When it runs out, your App’s AI calls fail until it resets on ${resets}. Chat keeps working.`,
+    ],
+  },
+};
+
+const BANNER_ASKS: Record<BudgetCrossing, Record<BudgetRaise, string>> = {
+  out: {
+    tenant: 'Ask an Organization admin to raise it.',
+    project: 'Ask someone who manages this Project’s budget to raise it.',
+  },
+  nearly: {
+    tenant: 'An Organization admin can raise it.',
+    project: 'Someone who manages this Project’s budget can raise it.',
+  },
+};
+
+const RAISE_LABELS: Record<BudgetRaise, string> = {
+  tenant: 'Raise the Organization budget',
+  project: 'Raise the budget',
+};
+
+export function bannerBudgetSign(budgets: readonly CrossedBudget[]): BannerBudgetSign | null {
+  const budget = mostSevere(budgets, BANNER_LEVELS);
+  if (!budget) return null;
+  const [headline, detail] = BANNER_COPY[budget.state][budget.level](budget, formatResetDate(budget.resetsAt));
+  const raise: BudgetRaise = budget.level === 'tenant' ? 'tenant' : 'project';
+  return { budget, headline, detail, raise, raiseLabel: RAISE_LABELS[raise], ask: BANNER_ASKS[budget.state][raise] };
+}
