@@ -1,8 +1,7 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppUsersService } from '../../src/app-users/app-users.service';
+import { startFakeMailgun, type FakeMailgun, type ReceivedMail } from '../support/fake-mailgun';
 import {
   ISSUER,
   cookieHeader,
@@ -15,62 +14,27 @@ import {
   type AppUsersProject,
 } from './support/app';
 
-interface SentMail {
-  to: string;
-  from: string;
-  subject: string;
-  text: string;
-}
-
 let app: NestFastifyApplication;
-let mailgun: Server;
-let sent: SentMail[] = [];
-let failSending = false;
-let sendDelayMs = 0;
-
-function field(body: string, name: string): string {
-  const match = new RegExp(`name="${name}"\\r\\n\\r\\n([\\s\\S]*?)\\r\\n--`).exec(body);
-  return match?.[1] ?? '';
-}
+let mailgun: FakeMailgun;
+let sent: ReceivedMail[];
 
 beforeAll(async () => {
-  mailgun = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
-    req.on('end', async () => {
-      if (sendDelayMs) await new Promise((resolve) => setTimeout(resolve, sendDelayMs));
-      if (failSending) {
-        res.writeHead(500, { 'content-type': 'application/json' }).end('{"message":"mail is down"}');
-        return;
-      }
-      sent.push({
-        to: field(body, 'to'),
-        from: field(body, 'from'),
-        subject: field(body, 'subject'),
-        text: field(body, 'text'),
-      });
-      res.writeHead(200, { 'content-type': 'application/json' }).end('{"id":"<test@mail>","message":"Queued"}');
-    });
-  });
-  await new Promise<void>((resolve) => mailgun.listen(0, '127.0.0.1', resolve));
-  app = await createAppUsersTestApp({ mailgunUrl: `http://127.0.0.1:${(mailgun.address() as AddressInfo).port}` });
+  mailgun = await startFakeMailgun();
+  sent = mailgun.sent;
+  app = await createAppUsersTestApp({ mailgun: mailgun.env });
 });
 
-beforeEach(() => {
-  sent = [];
-  failSending = false;
-  sendDelayMs = 0;
-});
+beforeEach(() => mailgun.reset());
 
 const delivered = (count: number) => vi.waitFor(() => expect(sent).toHaveLength(count));
 const settled = () => new Promise((resolve) => setTimeout(resolve, 300));
 
 afterAll(async () => {
   await app.close();
-  await new Promise((resolve) => mailgun.close(resolve));
+  await mailgun.close();
 });
 
-const linkIn = (mail: SentMail) => /https:\/\/\S+set-password\?token=[\w-]+/.exec(mail.text)?.[0] ?? '';
+const linkIn = (mail: ReceivedMail) => /https:\/\/\S+set-password\?token=[\w-]+/.exec(mail.text)?.[0] ?? '';
 
 function ownerCall(project: AppUsersProject, method: 'GET' | 'POST', path: string, payload?: object) {
   return app.inject({
@@ -197,7 +161,7 @@ describe('App User emails through Mailgun', () => {
   it('answers a known email as fast as an unknown one while Mailgun is slow', async () => {
     const project = await projectUsingAppUsers(app);
     await ownerCall(project, 'POST', '/app-users', { email: 'ada@example-org.com', password: 'the old password' });
-    sendDelayMs = 3000;
+    await mailgun.answer('sent', { delayMs: 3000 });
 
     const started = Date.now();
     const asked = await askForReset(project, 'ada@example-org.com');
@@ -214,16 +178,16 @@ describe('App User emails through Mailgun', () => {
     const user = (
       await ownerCall(project, 'POST', '/app-users', { email: 'ada@example-org.com', password: 'the old password' })
     ).json() as { id: string };
-    failSending = true;
+    await mailgun.answer('server-error');
 
     const owner = await ownerCall(project, 'POST', `/app-users/${user.id}/links`, { purpose: 'reset', send: true });
     expect(owner.statusCode).toBe(201);
     const link = owner.json() as { url: string; emailed: boolean; emailError?: string };
     expect(link).toMatchObject({ emailed: false });
     expect(link.emailError).toBeTruthy();
-    failSending = false;
+    await mailgun.answer('sent');
     expect((await choosePassword(link.url, 'a password from the shown link')).statusCode).toBe(200);
-    failSending = true;
+    await mailgun.answer('server-error');
 
     const visitor = await askForReset(project, 'ada@example-org.com');
     expect(visitor.statusCode).toBe(200);

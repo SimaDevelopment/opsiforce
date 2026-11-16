@@ -104,6 +104,7 @@
 **Operations** (`operations/`)
 - [Quickstart](operations/quickstart.md) — stand up the local stack with `yarn dev`
 - [Commands](operations/commands.md) — day-to-day checks, database tasks and local ports
+- [Outgoing email](operations/outgoing-email.md) — the four `MAILGUN_*` values, the Pulumi stack the deploy reads the key from, and local Mailpit
 - [Test the desktop in an image](operations/test-the-desktop.md) — the desktop manager's tests against a real X11 display
 - [Local orchestration](operations/local-orchestration.md) — the tunnel, Tilt and the static identity
 - [Test Custom domains locally](operations/test-custom-domains-locally.md) — point a domain you own at a local App, and where to look when a status gets stuck

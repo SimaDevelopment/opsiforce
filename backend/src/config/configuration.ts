@@ -139,6 +139,7 @@ export const configuration = () => {
     mailgunWebhookSigningKey: process.env.MAILGUN_WEBHOOK_SIGNING_KEY || '',
     mailgunSender: process.env.MAILGUN_SENDER || '',
     mailgunUrl: process.env.MAILGUN_URL || '',
+    mailgunTimeoutMs: parseInt(process.env.MAILGUN_TIMEOUT_MS || '30000', 10),
     whapiApiUrl: process.env.WHAPI_API_URL || 'https://gate.whapi.cloud',
     opsiforcePublicUrl: process.env.OPSIFORCE_PUBLIC_URL || '',
     externalServicesEncryptionKey: process.env.EXTERNAL_SERVICES_ENCRYPTION_KEY || '',

@@ -76,7 +76,7 @@ const STEPS = [
   { id: 'database', title: 'Create databases & migrate', detail: 'opsiforce + bifrost databases, drizzle migrate' },
   { id: 'bifrost', title: 'Install the LLM gateway', detail: 'helm Bifrost + admin secrets' },
   { id: 'llm', title: 'Connect an LLM', detail: 'ChatGPT subscription or OpenAI key' },
-  { id: 'email', title: 'Local email testing', detail: 'optional mail mock — off by default' },
+  { id: 'email', title: 'Local email testing', detail: 'optional Mailpit inbox — off by default' },
   { id: 'up', title: 'Bring the stack up', detail: 'tilt up — in-cluster + host processes' },
   { id: 'open', title: 'Open Opsiforce', detail: 'open https://opsiforce.localtest.me' },
 ];
@@ -158,7 +158,9 @@ const STEP_FINGERPRINTS = {
   images: () => hashFile(join(PACKAGE_ROOT, 'agent-config', 'agent-image-version.json')),
   database: () => hashDir(join(PACKAGE_ROOT, 'backend', 'db', 'migrations')),
   bifrost: (ctx) =>
-    sha256(`${hashFile(join(PACKAGE_ROOT, 'helm', 'bifrost', 'values.local.yaml'))}:${ctx.versions?.exact?.charts?.bifrost ?? ''}`),
+    sha256(
+      `${hashFile(join(PACKAGE_ROOT, 'helm', 'bifrost', 'values.local.yaml'))}:${ctx.versions?.exact?.charts?.bifrost ?? ''}`
+    ),
   llm: (ctx) => `${ctx.config.llm?.provider ?? 'none'}:${sha256(process.env.OPENAI_API_KEY ?? '')}`,
 };
 
@@ -373,9 +375,15 @@ async function run(versions, prompts, flags) {
 
   console.log('');
   console.log(`  ${green('✓')} Quickstart complete — the stack is up.`);
-  console.log(`  App:     ${bold('https://opsiforce.localtest.me')}  ${dim('(already signed in as the local dev user)')}`);
-  console.log(`  Tilt UI: ${bold('https://tilt.opsiforce.localtest.me')}  ${dim('(logs, status, per-service restart)')}`);
-  console.log(`  Bifrost: ${bold('https://bifrost.opsiforce.localtest.me')}  ${dim('(LLM gateway — opsiforce-admin / opsiforce-local-admin)')}`);
+  console.log(
+    `  App:     ${bold('https://opsiforce.localtest.me')}  ${dim('(already signed in as the local dev user)')}`
+  );
+  console.log(
+    `  Tilt UI: ${bold('https://tilt.opsiforce.localtest.me')}  ${dim('(logs, status, per-service restart)')}`
+  );
+  console.log(
+    `  Bifrost: ${bold('https://bifrost.opsiforce.localtest.me')}  ${dim('(LLM gateway — opsiforce-admin / opsiforce-local-admin)')}`
+  );
   console.log(`  Data:    ${dim('postgres localhost:5435 · redis localhost:6382 (Tilt port-forwards)')}`);
 }
 
