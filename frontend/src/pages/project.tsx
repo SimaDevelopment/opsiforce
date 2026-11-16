@@ -28,6 +28,7 @@ import {
   ProjectFailed,
 } from '~/components/project/project-states';
 import { EnvProdBanner } from '~/components/project/environments/env-prod-banner';
+import { OutOfBudgetBanner } from '~/components/project/out-of-budget-banner';
 import { useJobDock } from '~/components/project/jobs/job-dock-context';
 import { useOpenCodeConnection, type InitialPrompt } from '~/components/project/use-opencode-connection';
 import { usePaneStripSlot } from '~/components/ui/pane-strip';
@@ -242,6 +243,8 @@ export function ProjectView(props: ProjectViewProps) {
               />
             )}
           </Show>
+
+          <OutOfBudgetBanner projectId={props.projectId} />
 
           <Show when={!isDevelopmentActive()}>
             <EnvProdBanner

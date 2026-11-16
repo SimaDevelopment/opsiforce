@@ -5,7 +5,7 @@ terms: [Out of budget, Nearly out of budget, Warning threshold]
 
 # Out of budget
 
-> How does a [Project](../../GLOSSARY.md)'s sidebar row learn that a Budget it spends against is used up or nearly, and when does that sign clear?
+> How do a [Project](../../GLOSSARY.md)'s sidebar row and its banner learn that a Budget it spends against is used up or nearly, and when does that sign clear?
 
 ## How it works
 
@@ -30,15 +30,24 @@ terms: [Out of budget, Nearly out of budget, Warning threshold]
 - The row shows the most severe of the Project's own, chat and App Budgets, Out of budget before Nearly out of budget and then in that order; the Organization's Budget never marks a row, since it would mark every row the same.
 - Its tooltip names the Budget, its percent used and its reset date, as in "Out of budget: the chat Budget, 100% used. Resets Dec 2.", the Budget being "this Project’s Budget", "the chat Budget" or "the App’s Budget".
 
+### The banner
+
+- Every tab of a Project (Chat, Files, Code, DB, Preview) shows one strip under the Project header while a Budget it spends against is crossed, red for Out of budget and amber for Nearly out of budget, above the published-environment banner when both show; it is one line on a wide screen and wraps to about three on a phone.
+- It shows the most severe of all four Budgets: Out of budget before Nearly out of budget, then the Organization's, the Project's own, the chat's and the App's, because a broader Budget's consequence covers the narrower one's.
+- It names the Budget, says what stops working and what still works, and gives the reset date as "Mon D", as in "The chat budget is used up. The agent can’t answer until it resets on Dec 2. Your App keeps working."; the amber form adds the amounts, as in "$43.10 of $50.00 used (86%)."
+- Its raise action follows the Budget's level: "Raise the budget" opens [Project settings](../organization/settings.md) on the Budgets tab for holders of `can_manage_project_budget_settings`, and "Raise the Organization budget" opens Billing for holders of `can_manage_tenant_budget` ([Permissions](../organization/permissions.md)); everyone else reads whom to ask, "Ask someone who manages this Project’s budget to raise it." or "Ask an Organization admin to raise it." in red, "Someone who manages this Project’s budget can raise it." or "An Organization admin can raise it." in amber.
+- Red has no dismiss control. Amber can be dismissed for the browser tab's session, for that Budget and period only, so the red banner still shows when it runs out.
+- The chat's own error stays as opencode renders it, Bifrost's raw text; the banner carries the meaning.
+
 ## States
 
 A Budget's state, recomputed on every read of its stored row.
 
 | State | What happens |
 |---|---|
-| Fine | Spend below the threshold, no cap, or the reset moment has passed; no label. |
-| Nearly out of budget | Spend at or past the threshold and below the cap; an amber "Budget N%" label when it is the row's most severe. |
-| Out of budget | Spend at or past the cap; a red "Out of budget" label when it is the row's most severe. |
+| Fine | Spend below the threshold, no cap, or the reset moment has passed; no label, no banner. |
+| Nearly out of budget | Spend at or past the threshold and below the cap; an amber "Budget N%" label when it is the row's most severe, and a dismissible amber banner when it is the Project's most severe. |
+| Out of budget | Spend at or past the cap; a red "Out of budget" label when it is the row's most severe, and a red banner when it is the Project's most severe. |
 
 ## Edge cases
 
@@ -47,6 +56,7 @@ A Budget's state, recomputed on every read of its stored row.
 - When a customer, team or key no longer exists in Bifrost, its Budget is skipped and the others are still stored.
 - When Bifrost is not configured, nothing is checked and no row is ever crossed.
 - A run that ends while its Project's check is already running adds no second check.
+- When the Project is a Test Project shown beside its Builder chat, "Raise the budget" leaves the Builder for the Project's own page, where Project settings opens.
 
 ## Code
 
@@ -54,7 +64,8 @@ A Budget's state, recomputed on every read of its stored row.
 - `backend/src/bifrost/usage.controller.ts` — the Budget edits that check at once.
 - `backend/src/project/agent-status-stream.controller.ts` — the `budget` event on the agent-status stream.
 - `frontend/src/api/agent-status.ts` — the per-Project store of crossed Budgets and the minute clock that drops a reset one.
-- `frontend/src/lib/budget-sign.ts` — which Budget a row shows and its label and tooltip.
+- `frontend/src/lib/budget-sign.ts` — which Budget the row and the banner show, the row's label and tooltip, and the banner's copy.
+- `frontend/src/components/project/out-of-budget-banner.tsx` — the banner, its raise action and the amber dismissal.
 
 ## Related
 

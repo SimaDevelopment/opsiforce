@@ -1,4 +1,4 @@
-import { For, Show, createSignal, createEffect, createMemo } from 'solid-js';
+import { For, Show, createSignal, createEffect, createMemo, on } from 'solid-js';
 import { toast } from '~/lib/toast';
 import { useQueryClient } from '@tanstack/solid-query';
 import { projectKeys } from '~/api/projects';
@@ -56,6 +56,7 @@ export function ProjectSettings(props: {
   projectId: string;
   activeEnvironmentId?: string;
   open: boolean;
+  initialTab?: string;
   onOpenChange: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
@@ -70,6 +71,14 @@ export function ProjectSettings(props: {
     canBudgets() ? 'budgets' : canTimeouts() ? 'timeouts' : canPod() ? 'resources' : 'logging'
   );
   const [activeTab, setActiveTab] = createSignal(defaultTab());
+  createEffect(
+    on(
+      () => props.open,
+      (open) => {
+        if (open && props.initialTab) setActiveTab(props.initialTab);
+      }
+    )
+  );
   const [budgetDrafts, setBudgetDrafts] = createSignal<Record<string, BudgetDraft>>({});
   const [projectBudgetDraft, setProjectBudgetDraft] = createSignal('');
   const [projectDurationDraft, setProjectDurationDraft] = createSignal('1M');
@@ -459,7 +468,7 @@ export function ProjectSettings(props: {
       <SettingsDialog
         title="Project Settings"
         description="Configure budgets, timeouts, resources, request logging, and inactivity cleanup for this project."
-        open={props.open}
+        open={props.open && tabs().length > 0}
         onOpenChange={handleOpenChange}
         tabs={tabs()}
         activeTab={currentTab()}
