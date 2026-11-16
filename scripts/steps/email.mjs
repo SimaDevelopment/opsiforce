@@ -6,21 +6,21 @@ export async function run(ctx) {
     ctx.note(
       prior
         ? 'local email testing stays on (from a previous run).'
-        : 'local email testing off (the default) — no mail mock runs.'
+        : 'local email testing off (the default) — neither Mailpit nor the mail mock runs.'
     );
     return;
   }
 
   ctx.print('Off by default — enable this only if you are testing email flows.');
-  ctx.print('When on, a mail mock captures every outbound send at');
-  ctx.print('http://localhost:8089 instead of delivering it.');
+  ctx.print('When on, every email the stack sends lands in Mailpit at');
+  ctx.print('http://localhost:8025 instead of being delivered.');
   ctx.print('');
 
   const enable = await ctx.confirm('Enable local email testing?', { defaultYes: prior });
   ctx.config.emailTesting = enable;
   ctx.note(
     enable
-      ? 'local email testing on — the mail mock starts with the stack (Tilt: mail-mock).'
-      : 'local email testing off — start the mail-mock resource from the Tilt UI when you need it.'
+      ? 'local email testing on — Mailpit and the mail mock start with the stack (Tilt: mailpit, mail-mock).'
+      : 'local email testing off — start the mailpit and mail-mock resources from the Tilt UI when you need them.'
   );
 }

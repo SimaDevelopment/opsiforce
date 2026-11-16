@@ -166,3 +166,20 @@ token on every refresh, refusing a spent one with `refresh_token_reused`. It cou
 `delayRefreshes(ms)` holds each refresh so concurrent callers overlap. Tests that need the 5 s poll gap
 or the 15-minute expiry fake only `Date` (`vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })`)
 and move it with `vi.setSystemTime`.
+
+## The fake Mailgun
+
+`startFakeMailgun()` (`support/fake-mailgun.ts`) answers Mailgun's `POST /v3/<domain>/messages` on a real
+socket, so the backend's `Mailer` and `mailgun.js` run for real against it. Boot an app with its `env`
+(the three `MAILGUN_*` settings plus `MAILGUN_URL`; add `MAILGUN_TIMEOUT_MS` to make a timeout quick). It
+parses each multipart send into `to`, `from`, `subject`, `text`, `html`, `headers` (`h:`) and `variables`
+(`v:`), and records it in `received`, and in `sent` when it answered 2xx.
+
+```ts
+await mailgun.answer('sent'); // 200 with a fresh id, the default
+await mailgun.answer('rate-limited' | 'rejected' | 'server-error'); // 429, 400, 500
+await mailgun.answer('timeout'); // takes the send and never answers
+await mailgun.answer('refused'); // stops listening, so a send's connection is refused
+await mailgun.answer('sent', { delayMs: 3000 }); // answers after a delay
+await mailgun.reset(); // back to 'sent', both lists emptied
+```

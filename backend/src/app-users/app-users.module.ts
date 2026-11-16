@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { MailModule } from '../mail/mail.module';
 import { ProjectEnvironmentModule } from '../project-environment/project-environment.module';
 import { SealingModule } from '../sealing/sealing.module';
 import { AppUserLinksService } from './app-user-links.service';
@@ -10,7 +11,7 @@ import { AppUsersProviderService } from './app-users-provider.service';
 import { AppUsersService } from './app-users.service';
 
 @Module({
-  imports: [SealingModule, ProjectEnvironmentModule],
+  imports: [SealingModule, ProjectEnvironmentModule, MailModule],
   controllers: [AppUsersProviderController],
   providers: [
     AppUsersService,
