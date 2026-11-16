@@ -6,6 +6,7 @@ import type { ProjectResponse } from '../project/project.types';
 import { TenantService } from '../tenant/tenant.service';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
 import { UserService } from '../user/user.service';
+import { RequirePermission } from '../permission/permission.guard';
 import type {
   KeyType,
   BifrostBudget,
@@ -64,6 +65,7 @@ export class UsageController {
   }
 
   @Put('projects/:id/budgets')
+  @RequirePermission('can_manage_project_budget_settings')
   async updateProjectKeyBudget(
     @Param('id') id: string,
     @Body() body: UpdateBudgetRequest,
@@ -101,6 +103,7 @@ export class UsageController {
   }
 
   @Put('projects/:id/budget')
+  @RequirePermission('can_manage_project_budget_settings')
   async updateProjectBudgetLimit(
     @Param('id') id: string,
     @Body() body: UpdateProjectBudgetRequest,
@@ -144,6 +147,7 @@ export class UsageController {
   }
 
   @Put('tenant/budget')
+  @RequirePermission('can_manage_tenant_budget')
   async updateTenantBudgetConfig(
     @Body() body: UpdateTenantBudgetRequest,
     @CurrentTenant() tenant: TenantContext
