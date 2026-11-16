@@ -97,6 +97,7 @@ export async function createPublicApiTestApp(
     createHttpAdapter({ genReqId: () => randomUUID() })
   );
   await configurePublicApi(app);
+  await app.getHttpAdapter().getInstance().register(import('@fastify/multipart'));
 
   const problems: ObservedProblem[] = [];
   app

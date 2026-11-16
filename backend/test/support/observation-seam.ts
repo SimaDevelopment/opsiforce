@@ -23,6 +23,11 @@ import { waitFor } from './wait-for';
 })
 class ObservationRoutesModule {}
 
+export interface RunError {
+  type: string;
+  status?: number;
+}
+
 export interface ObservedProject {
   tenant: TenantFixture;
   member: MemberFixture;
@@ -40,7 +45,11 @@ export interface ObservationSeam {
   createRunningProject: () => Promise<ObservedProject>;
   observe: (gatewayKey: string | null, body: unknown) => ReturnType<NestFastifyApplication['inject']>;
   runStarted: (project: ObservedProject, sessionId: string) => ReturnType<NestFastifyApplication['inject']>;
-  runEnded: (project: ObservedProject, sessionId: string) => ReturnType<NestFastifyApplication['inject']>;
+  runEnded: (
+    project: ObservedProject,
+    sessionId: string,
+    error?: RunError
+  ) => ReturnType<NestFastifyApplication['inject']>;
   inputRequested: (project: ObservedProject, requestId: string) => ReturnType<NestFastifyApplication['inject']>;
   inputResolved: (project: ObservedProject, requestId: string) => ReturnType<NestFastifyApplication['inject']>;
   agentStatusOf: (project: ObservedProject) => Promise<string>;
@@ -114,8 +123,8 @@ export async function createObservationSeam(options: ObservationSeamOptions = {}
     return observe(project.gatewayKey, { kind: 'run.started', sessionId });
   }
 
-  function runEnded(project: ObservedProject, sessionId: string) {
-    return observe(project.gatewayKey, { kind: 'run.ended', sessionId });
+  function runEnded(project: ObservedProject, sessionId: string, error?: RunError) {
+    return observe(project.gatewayKey, { kind: 'run.ended', sessionId, ...(error && { error }) });
   }
 
   function inputRequested(project: ObservedProject, requestId: string) {

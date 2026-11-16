@@ -87,6 +87,7 @@ export interface FakeBifrost {
   becomeUnreachable: () => void;
   becomeReachable: () => void;
   setBudget: (owner: FakeBudgetOwner, setting: FakeBudgetSetting) => void;
+  setUnflushedSpend: (virtualKey: string, spent: number) => void;
   virtualKeyNamed: (name: string) => FakeVirtualKey | undefined;
   holdVirtualKeys: (ids: string[]) => void;
   chatKeyOf: (projectId: string) => FakeVirtualKey;
@@ -240,6 +241,7 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
   let unreachable = false;
   const keyedProviders = new Set<string>();
   const virtualKeys = new Map<string, FakeVirtualKey>();
+  const unflushedSpend = new Map<string, number>();
   const customers = new Map<string, JsonObject>();
   const teams = new Map<string, JsonObject>();
   const refusedProviderConfigKeys = new Set<string>();
@@ -273,7 +275,27 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     return parsed;
   }
 
-  function handleVirtualKeys(method: string, id: string | undefined, body: JsonObject, res: ServerResponse): void {
+  function keyInMemory(key: FakeVirtualKey): FakeVirtualKey {
+    const spent = unflushedSpend.get(key.id);
+    if (spent === undefined) return key;
+    return { ...key, budgets: key.budgets.map((budget) => ({ ...budget, current_usage: spent })) };
+  }
+
+  function transcribe(authorization: string | undefined, res: ServerResponse): void {
+    const key = [...virtualKeys.values()].find((candidate) => authorization === `Bearer ${candidate.value}`);
+    if (!key) return send(res, 401, { error: { message: 'invalid virtual key' } });
+    const usedUp = keyInMemory(key).budgets.some((budget) => budget.current_usage >= budget.max_limit);
+    if (usedUp) return send(res, 402, { error: { type: 'budget_exceeded', message: 'Budget exceeded' } });
+    send(res, 200, { text: 'fake transcript' });
+  }
+
+  function handleVirtualKeys(
+    method: string,
+    id: string | undefined,
+    body: JsonObject,
+    fromMemory: boolean,
+    res: ServerResponse
+  ): void {
     if (method === 'POST' && !id) {
       const configs = providerConfigsFrom(body.provider_configs);
       if ('invalid' in configs)
@@ -291,7 +313,9 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     }
     const key = id ? virtualKeys.get(id) : undefined;
     if (!key) return notFound(res);
-    if (method === 'GET') return send(res, 200, { virtual_key: key as unknown as JsonObject });
+    if (method === 'GET') {
+      return send(res, 200, { virtual_key: (fromMemory ? keyInMemory(key) : key) as unknown as JsonObject });
+    }
     if (method === 'DELETE') {
       virtualKeys.delete(key.id);
       return send(res, 200, { message: 'deleted' });
@@ -483,12 +507,13 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
-    const path = new URL(req.url ?? '/', 'http://fake-bifrost').pathname;
+    const { pathname: path, searchParams } = new URL(req.url ?? '/', 'http://fake-bifrost');
     const raw = await text(req);
     const body = (parseJson(raw) ?? {}) as JsonObject;
     requests.push({ method, path, body });
     if (method !== 'GET') writes.push({ method, path, body });
 
+    if (method === 'POST' && path === '/v1/audio/transcriptions') return transcribe(req.headers.authorization, res);
     const [, api, area, collection, id] = path.split('/');
     if (api !== 'api') return notFound(res);
 
@@ -508,7 +533,9 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     }
 
     if (area === 'governance') {
-      if (collection === 'virtual-keys') return handleVirtualKeys(method, id, body, res);
+      if (collection === 'virtual-keys') {
+        return handleVirtualKeys(method, id, body, searchParams.get('from_memory') === 'true', res);
+      }
       if (collection === 'customers') return handleGroup(customers, 'customer', method, id, body, res);
       if (collection === 'teams') return handleGroup(teams, 'team', method, id, body, res);
     }
@@ -604,12 +631,17 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
         const key = virtualKeys.get(owner.virtualKey);
         if (!key) throw new Error(`The fake Bifrost has no virtual key ${owner.virtualKey}`);
         key.budgets = settledBudget(key.budgets, setting);
+        if (setting.spent !== undefined) unflushedSpend.delete(key.id);
         return;
       }
       const [store, id] = 'customer' in owner ? [customers, owner.customer] : [teams, owner.team];
       const entity = store.get(id);
       if (!entity) throw new Error(`The fake Bifrost has no ${'customer' in owner ? 'customer' : 'team'} ${id}`);
       entity.budgets = settledBudget(budgetRowsOf(entity), setting) as unknown as JsonValue[];
+    },
+    setUnflushedSpend: (virtualKey, spent) => {
+      if (!virtualKeys.has(virtualKey)) throw new Error(`The fake Bifrost has no virtual key ${virtualKey}`);
+      unflushedSpend.set(virtualKey, spent);
     },
     virtualKeyNamed,
     holdVirtualKeys: (ids) => {

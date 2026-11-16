@@ -16,6 +16,10 @@ export type BudgetCrossing = 'out' | 'nearly';
 
 export type BudgetCheckScope = { projectId: string } | { tenantId: string };
 
+export interface BudgetCheckOptions {
+  keysFromMemory?: boolean;
+}
+
 export interface CrossedBudget {
   level: BudgetLevel;
   state: BudgetCrossing;

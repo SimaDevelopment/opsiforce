@@ -20,7 +20,7 @@ export class AgentObservationsService {
         return this.agentStatus.runStarted(env.projectId, env.environmentId, sessionId);
       case 'run.ended':
         this.agentStatus.runEnded(env.projectId, env.environmentId, sessionId);
-        return this.budgetChecks.checkAfterRun(env.projectId);
+        return this.budgetChecks.checkAfterRun(env.projectId, observation.error);
       case 'input.requested':
         if (typeof requestId === 'string' && requestId.length > 0) {
           this.agentStatus.inputRequested(env.projectId, env.environmentId, requestId);

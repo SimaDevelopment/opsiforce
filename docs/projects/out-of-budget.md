@@ -21,7 +21,9 @@ terms: [Out of budget, Nearly out of budget, Warning threshold]
 - A check of one Project reads its four Budgets; a check of one Organization reads its customer Budget once and every one of its Projects' three Budgets.
 - A Budget's period rolls from the moment Bifrost created it, never from the calendar: it resets at `created_at + (k+1)·d`, where `k` is the number of whole periods since then and a month (`1M`) is 30 days, a quarter 90 and a year 365.
 - A chat run that ends, whether it finished, failed or was interrupted, checks its Project 15 seconds later, on the `budget-checks` queue with the Project id as the job id, so a burst of run ends is one check and Bifrost has written the run's spend by then ([Agent Status](../agent-system/agent-status.md)).
-- Changing a Project's own or key Budget, and a [Reset (Test Project)](../agent-system/test-project.md), checks that Project at once; changing the Organization's Budget checks every Project of the Organization at once.
+- A chat run refused because a Budget ran out ends with the observer's `run.ended` carrying `error: {type: "provider.quota", status: 402}`, and that checks its Project at once, so the sign appears beside the chat's own error; the 15-second check still follows, and alone covers pods whose observer posts no `error`.
+- That immediate check reads the two key Budgets from Bifrost's memory (`from_memory=true`), the only Budgets Bifrost serves live; the Project's and the Organization's are read from Bifrost's database, which it writes every 10 seconds, as every other check reads all four.
+- Changing a Project's own or key Budget, a [Reset (Test Project)](../agent-system/test-project.md) and a [Dictation](dictation.md) refused with a 402 check that Project at once; changing the Organization's Budget checks every Project of the Organization at once.
 
 ### The sign
 
@@ -52,6 +54,8 @@ A Budget's state, recomputed on every read of its stored row.
 
 - `backend/src/budgets/` — `checkBudgets`, the `budget-checks` queue and its worker, the state rules and the stored states.
 - `backend/src/bifrost/usage.controller.ts` — the Budget edits that check at once.
+- `backend/src/transcription/transcription.controller.ts` — the refused Dictation that checks at once.
+- `opencode-plugins/observer/observe.ts` — the `error` a failed run's `run.ended` carries.
 - `backend/src/project/agent-status-stream.controller.ts` — the `budget` event on the agent-status stream.
 - `frontend/src/api/agent-status.ts` — the per-Project store of crossed Budgets and the minute clock that drops a reset one.
 - `frontend/src/lib/budget-sign.ts` — which Budget a row shows and its label and tooltip.
