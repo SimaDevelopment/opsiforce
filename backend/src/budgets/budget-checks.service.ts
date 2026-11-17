@@ -1,13 +1,13 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { projects, projectVirtualKeys, tenants } from '../../db/schema';
 import { BifrostApiError, BifrostService } from '../bifrost/bifrost.service';
-import type { BifrostBudget } from '../bifrost/bifrost.types';
+import type { BifrostBudget, BifrostBudgetRow, BifrostModelConfig } from '../bifrost/bifrost.types';
 import { ProjectEventsService } from '../project/project-events.service';
-import { crossedBudgetsOf, writeBudgetStates, type BudgetOwner, type BudgetReading } from './budget-states';
+import { chunked, crossedBudgetsOf, writeBudgetStates, type BudgetOwner, type BudgetReading } from './budget-states';
 import {
   BUDGET_CHECK_JOB,
   BUDGET_CHECK_QUEUE,
@@ -27,14 +27,38 @@ interface ProjectBudgetOwners {
   appKeyId: string | null;
 }
 
-function chunked<T>(items: readonly T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let start = 0; start < items.length; start += size) chunks.push(items.slice(start, start + size));
-  return chunks;
+function scopeName(scope: BudgetCheckScope): string {
+  if (scope === 'all') return 'every Project';
+  if ('projectId' in scope) return `Project ${scope.projectId}`;
+  if ('projectIds' in scope) return `${scope.projectIds.length} Project(s)`;
+  return `Organization ${scope.tenantId}`;
 }
 
-function scopeName(scope: BudgetCheckScope): string {
-  return 'projectId' in scope ? `Project ${scope.projectId}` : `Organization ${scope.tenantId}`;
+function customersOf(owners: readonly ProjectBudgetOwners[]): Map<string, string> {
+  return new Map(
+    owners.flatMap((owner) => (owner.tenantId && owner.customerId ? [[owner.tenantId, owner.customerId] as const] : []))
+  );
+}
+
+type BudgetHolder = `customer:${string}` | `team:${string}` | `key:${string}`;
+
+function holdersOf(rows: readonly BifrostBudgetRow[], configs: readonly BifrostModelConfig[]) {
+  const keyOfConfig = new Map(
+    configs.flatMap((config) => (config.model_name === '*' && config.scope_id ? [[config.id, config.scope_id]] : []))
+  );
+  const budgets = new Map<BudgetHolder, BifrostBudget>();
+  for (const row of rows) {
+    const keyId = row.model_config_id ? keyOfConfig.get(row.model_config_id) : undefined;
+    const holder: BudgetHolder | null = row.customer_id
+      ? `customer:${row.customer_id}`
+      : row.team_id
+        ? `team:${row.team_id}`
+        : keyId
+          ? `key:${keyId}`
+          : null;
+    if (holder && !budgets.has(holder)) budgets.set(holder, row);
+  }
+  return (holder: BudgetHolder): BifrostBudget | null => budgets.get(holder) ?? null;
 }
 
 @Injectable()
@@ -70,7 +94,7 @@ export class BudgetChecks {
     if (!this.bifrost.isEnabled()) return;
     const owners = await budgetOwnersIn(scope);
     if (owners.length === 0) return;
-    const readings = await this.read(owners);
+    const readings = scope === 'all' ? await this.readAll(owners) : await this.read(owners);
     const projectIds = owners.map((owner) => owner.projectId);
     const now = new Date();
     const before = await crossedBudgetsOf(projectIds, now);
@@ -83,13 +107,8 @@ export class BudgetChecks {
   }
 
   private async read(owners: readonly ProjectBudgetOwners[]): Promise<BudgetReading[]> {
-    const customers = new Map(
-      owners.flatMap((owner) =>
-        owner.tenantId && owner.customerId ? [[owner.tenantId, owner.customerId] as const] : []
-      )
-    );
     const readings: BudgetReading[] = [];
-    for (const [tenantId, customerId] of customers) {
+    for (const [tenantId, customerId] of customersOf(owners)) {
       readings.push(
         ...this.reading({ tenantId }, await this.budgetOf(() => this.bifrost.getCustomerBudget(customerId)))
       );
@@ -97,6 +116,21 @@ export class BudgetChecks {
     for (const chunk of chunked(owners, PROJECTS_READ_AT_ONCE)) {
       const read = await Promise.all(chunk.map((owner) => this.readProject(owner)));
       readings.push(...read.flat());
+    }
+    return readings;
+  }
+
+  private async readAll(owners: readonly ProjectBudgetOwners[]): Promise<BudgetReading[]> {
+    const [rows, configs] = await Promise.all([this.bifrost.getAllBudgets(), this.bifrost.getVirtualKeyModelConfigs()]);
+    const budgetOf = holdersOf(rows, configs);
+    const readings: BudgetReading[] = [...customersOf(owners)].map(([tenantId, customerId]) => ({
+      owner: { tenantId },
+      budget: budgetOf(`customer:${customerId}`),
+    }));
+    for (const { projectId, teamId, chatKeyId, appKeyId } of owners) {
+      if (teamId) readings.push({ owner: { projectId, level: 'project' }, budget: budgetOf(`team:${teamId}`) });
+      if (chatKeyId) readings.push({ owner: { projectId, level: 'chat' }, budget: budgetOf(`key:${chatKeyId}`) });
+      if (appKeyId) readings.push({ owner: { projectId, level: 'app' }, budget: budgetOf(`key:${appKeyId}`) });
     }
     return readings;
   }
@@ -129,7 +163,15 @@ export class BudgetChecks {
   }
 }
 
+function projectsIn(scope: BudgetCheckScope): SQL | undefined {
+  if (scope === 'all') return undefined;
+  if ('projectId' in scope) return eq(projects.id, scope.projectId);
+  if ('projectIds' in scope) return inArray(projects.id, [...scope.projectIds]);
+  return eq(projects.tenantId, scope.tenantId);
+}
+
 async function budgetOwnersIn(scope: BudgetCheckScope): Promise<ProjectBudgetOwners[]> {
+  if (scope !== 'all' && 'projectIds' in scope && scope.projectIds.length === 0) return [];
   const rows = await db
     .select({
       projectId: projects.id,
@@ -139,7 +181,7 @@ async function budgetOwnersIn(scope: BudgetCheckScope): Promise<ProjectBudgetOwn
     })
     .from(projects)
     .leftJoin(tenants, eq(tenants.id, projects.tenantId))
-    .where('projectId' in scope ? eq(projects.id, scope.projectId) : eq(projects.tenantId, scope.tenantId));
+    .where(projectsIn(scope));
   if (rows.length === 0) return [];
   const keys = await db
     .select({
@@ -151,15 +193,22 @@ async function budgetOwnersIn(scope: BudgetCheckScope): Promise<ProjectBudgetOwn
     .from(projectVirtualKeys)
     .where(
       and(
-        inArray(
-          projectVirtualKeys.projectId,
-          rows.map((row) => row.projectId)
-        ),
+        scope === 'all'
+          ? undefined
+          : inArray(
+              projectVirtualKeys.projectId,
+              rows.map((row) => row.projectId)
+            ),
         eq(projectVirtualKeys.status, 'active')
       )
     );
+  const keysOf = new Map<string, typeof keys>();
+  for (const key of keys) {
+    const group = `${key.projectId}:${key.keyType}`;
+    keysOf.set(group, [...(keysOf.get(group) ?? []), key]);
+  }
   const keyOf = (projectId: string, keyType: 'chat' | 'backend') => {
-    const candidates = keys.filter((key) => key.projectId === projectId && key.keyType === keyType);
+    const candidates = keysOf.get(`${projectId}:${keyType}`) ?? [];
     return (candidates.find((key) => key.projectEnvironmentId === null) ?? candidates[0])?.bifrostKeyId ?? null;
   };
   return rows.map(({ projectId, tenantId, customerId, teamId }) => ({

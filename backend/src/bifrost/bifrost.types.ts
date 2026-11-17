@@ -89,6 +89,20 @@ export interface BifrostBudget {
   created_at?: string;
 }
 
+export interface BifrostBudgetRow extends BifrostBudget {
+  id: string;
+  customer_id?: string | null;
+  team_id?: string | null;
+  model_config_id?: string | null;
+}
+
+export interface BifrostModelConfig {
+  id: string;
+  model_name: string;
+  scope: string;
+  scope_id?: string | null;
+}
+
 export interface CreateVirtualKeyRequest {
   name: string;
   description?: string;

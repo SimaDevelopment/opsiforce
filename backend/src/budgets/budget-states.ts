@@ -14,6 +14,14 @@ export interface BudgetReading {
   budget: BifrostBudget | null;
 }
 
+const ROWS_WRITTEN_AT_ONCE = 1000;
+
+export function chunked<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let start = 0; start < items.length; start += size) chunks.push(items.slice(start, start + size));
+  return chunks;
+}
+
 function rowOf({ owner, budget }: BudgetReading, now: Date) {
   const period = budget ? periodOf(budget.created_at, budget.reset_duration, now) : null;
   return {
@@ -41,20 +49,20 @@ export async function writeBudgetStates(readings: readonly BudgetReading[], now:
     checkedAt: sql`excluded.checked_at`,
   };
   await db.transaction(async (tx) => {
-    if (tenantRows.length > 0) {
+    for (const chunk of chunked(tenantRows, ROWS_WRITTEN_AT_ONCE)) {
       await tx
         .insert(budgetStates)
-        .values(tenantRows)
+        .values(chunk)
         .onConflictDoUpdate({
           target: [budgetStates.tenantId, budgetStates.scope],
           targetWhere: eq(budgetStates.scope, 'tenant'),
           set: updated,
         });
     }
-    if (projectRows.length > 0) {
+    for (const chunk of chunked(projectRows, ROWS_WRITTEN_AT_ONCE)) {
       await tx
         .insert(budgetStates)
-        .values(projectRows)
+        .values(chunk)
         .onConflictDoUpdate({
           target: [budgetStates.projectId, budgetStates.scope],
           targetWhere: ne(budgetStates.scope, 'tenant'),

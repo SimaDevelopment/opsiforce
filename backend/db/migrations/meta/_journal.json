@@ -680,6 +680,13 @@
       "when": 1792200003005,
       "tag": "0096_budget-states",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1792200003006,
+      "tag": "0097_budget-hourly-pass",
+      "breakpoints": true
     }
   ]
 }

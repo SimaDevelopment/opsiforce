@@ -9,6 +9,8 @@ import type { BudgetDefaults } from '../defaults/defaults.types';
 import type {
   KeyType,
   BifrostBudget,
+  BifrostBudgetRow,
+  BifrostModelConfig,
   BifrostProviderConfig,
   BifrostProviderResponse,
   BifrostProviderSummary,
@@ -24,6 +26,8 @@ import type {
   BifrostProviderKeySummary,
   UpdateBifrostProviderRequest,
 } from './bifrost.types';
+
+const MODEL_CONFIGS_PAGE_SIZE = 100;
 
 function providerSummaryOf(provider: BifrostProviderResponse): BifrostProviderSummary {
   return {
@@ -341,6 +345,34 @@ export class BifrostService {
   async getTeamBudget(teamId: string): Promise<BifrostBudget | null> {
     const data = await this.request<{ team: { budgets?: BifrostBudget[] } }>('GET', `/api/governance/teams/${teamId}`);
     return data.team.budgets?.[0] ?? null;
+  }
+
+  async getAllBudgets(): Promise<BifrostBudgetRow[]> {
+    const data = await this.request<{ budgets: BifrostBudgetRow[] }>('GET', '/api/governance/budgets');
+    return data.budgets;
+  }
+
+  async getVirtualKeyModelConfigs(): Promise<BifrostModelConfig[]> {
+    const configs: BifrostModelConfig[] = [];
+    for (;;) {
+      const query = new URLSearchParams({
+        scope: 'virtual_key',
+        limit: String(MODEL_CONFIGS_PAGE_SIZE),
+        offset: String(configs.length),
+      });
+      const page = await this.request<{ model_configs: BifrostModelConfig[]; total_count: number }>(
+        'GET',
+        `/api/governance/model-configs?${query}`
+      );
+      configs.push(...page.model_configs);
+      if (page.model_configs.length === 0 || configs.length >= page.total_count) return configs;
+    }
+  }
+
+  async getVirtualKeysUsedSince(since: Date): Promise<string[]> {
+    const query = new URLSearchParams({ dimension: 'virtual_key', all: 'true', start_time: since.toISOString() });
+    const data = await this.request<{ rankings: { id: string }[] }>('GET', `/api/logs/rankings/by-dimension?${query}`);
+    return data.rankings.map((ranking) => ranking.id);
   }
 
   async createProjectKey(

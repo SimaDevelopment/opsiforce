@@ -14,7 +14,9 @@ export const BUDGET_LEVELS: readonly BudgetLevel[] = ['tenant', 'project', 'chat
 
 export type BudgetCrossing = 'out' | 'nearly';
 
-export type BudgetCheckScope = { projectId: string } | { tenantId: string };
+export type BudgetCheckScope = { projectId: string } | { projectIds: readonly string[] } | { tenantId: string } | 'all';
+
+export const BUDGET_HOURLY_PASS_QUEUE = 'budget-hourly-pass';
 
 export interface CrossedBudget {
   level: BudgetLevel;

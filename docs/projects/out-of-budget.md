@@ -22,6 +22,19 @@ terms: [Out of budget, Nearly out of budget, Warning threshold]
 - A Budget's period rolls from the moment Bifrost created it, never from the calendar: it resets at `created_at + (k+1)·d`, where `k` is the number of whole periods since then and a month (`1M`) is 30 days, a quarter 90 and a year 365.
 - A chat run that ends, whether it finished, failed or was interrupted, checks its Project 15 seconds later, on the `budget-checks` queue with the Project id as the job id, so a burst of run ends is one check and Bifrost has written the run's spend by then ([Agent Status](../agent-system/agent-status.md)).
 - Changing a Project's own or key Budget, and a [Reset (Test Project)](../agent-system/test-project.md), checks that Project at once; changing the Organization's Budget checks every Project of the Organization at once.
+- An hourly pass (`budget-hourly-pass` queue, at minute 43 UTC) asks Bifrost's request log which keys made requests since five minutes before the last pass (`rankings/by-dimension` with `all=true`, a UTC `start_time` and no `end_time`) and checks the Projects behind them; refused requests are logged too, so a published App spending while nobody chats, or one being refused, is found, and a `run.ended` that never arrived is caught up. Its cost follows the traffic since the last pass, not the number of Projects. The time of the last pass that finished is kept in `budget_hourly_pass`.
+- A check of every Project reads all of Bifrost's Budgets in one call and maps key Budgets back to their keys through the virtual-key model configs, read 100 a page. The hourly pass runs it instead when no pass has finished yet, as on the first deploy, and when the request log can't be read.
+
+### How quickly a crossing is noticed
+
+| What spent | Noticed |
+|---|---|
+| A chat run | 15 seconds after the run ends |
+| One of our Budget edits or a Reset | at once |
+| A published App, or anything whose run end never arrived | by the next hourly pass, within the hour |
+| Anything at all, after the first deploy | by the first hourly pass, within the hour |
+
+An App-only Budget that jumps past both the Warning threshold and its cap within one hour is seen once, already Out of budget.
 
 ### The sign
 
@@ -43,14 +56,14 @@ A Budget's state, recomputed on every read of its stored row.
 ## Edge cases
 
 - When the reset moment passes, the backend and the frontend both treat the Budget as fine without reading Bifrost again; the frontend re-evaluates once a minute.
-- When Bifrost cannot be read, the check writes nothing and every stored state keeps its last check time, so the sign shows what was last read.
-- When a customer, team or key no longer exists in Bifrost, its Budget is skipped and the others are still stored.
+- When Bifrost cannot be read, the check writes nothing and every stored state keeps its last check time, so the sign shows what was last read; an hourly pass that fails this way records no pass, so the next one reads the request log from the same point.
+- When a customer, team or key no longer exists in Bifrost, a check of one Project or Organization skips its Budget and still stores the others; a check of every Project, which only sees the Budgets Bifrost lists, stores it as having no cap.
 - When Bifrost is not configured, nothing is checked and no row is ever crossed.
 - A run that ends while its Project's check is already running adds no second check.
 
 ## Code
 
-- `backend/src/budgets/` — `checkBudgets`, the `budget-checks` queue and its worker, the state rules and the stored states.
+- `backend/src/budgets/` — `checkBudgets`, the `budget-checks` queue and its worker, the hourly pass, the state rules and the stored states.
 - `backend/src/bifrost/usage.controller.ts` — the Budget edits that check at once.
 - `backend/src/project/agent-status-stream.controller.ts` — the `budget` event on the agent-status stream.
 - `frontend/src/api/agent-status.ts` — the per-Project store of crossed Budgets and the minute clock that drops a reset one.

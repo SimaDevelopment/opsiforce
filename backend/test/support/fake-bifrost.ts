@@ -68,6 +68,11 @@ export interface RecordedBifrostWrite {
   body: JsonValue;
 }
 
+export interface FakeLoggedRequest {
+  virtualKeyId: string;
+  at: Date;
+}
+
 export interface FakeBifrost {
   url: string;
   env: Record<string, string>;
@@ -96,10 +101,30 @@ export interface FakeBifrost {
   acceptProviderConfigWrites: () => void;
   refuseKeyWritesTo: (provider: string | null) => void;
   refuseKeyReadsOf: (provider: string | null) => void;
+  logRequests: (virtualKeyId: string, at: Date, count?: number) => void;
+  rankingsRequests: URLSearchParams[];
+  failRankings: (failing: boolean) => void;
+  limitModelConfigPages: (size: number) => void;
   close: () => Promise<void>;
 }
 
 export const DOCK_BASE_URL = 'https://codex-oauth-dock.example.test/api/openai-oauth/v1';
+
+const RANKINGS_DEFAULT_LIMIT = 100;
+
+const MODEL_CONFIGS_DEFAULT_LIMIT = 25;
+
+const MODEL_CONFIGS_MAX_LIMIT = 100;
+
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+function rfc3339(value: string | null): Date | null {
+  return value !== null && RFC3339.test(value) ? new Date(value) : null;
+}
+
+function modelConfigIdOf(key: FakeVirtualKey): string {
+  return `mc-${key.id}`;
+}
 
 const STANDARD_PROVIDER_NAMES = new Set(['openai', 'anthropic', 'azure', 'bedrock', 'cohere', 'gemini', 'vertex']);
 
@@ -246,6 +271,10 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
   let refuseEveryProviderConfigWrite = false;
   let keyWritesRefusedTo: string | null = null;
   let keyReadsRefusedOf: string | null = null;
+  const loggedRequests: FakeLoggedRequest[] = [];
+  const rankingsRequests: URLSearchParams[] = [];
+  let rankingsFailing = false;
+  let modelConfigsMaxLimit = MODEL_CONFIGS_MAX_LIMIT;
 
   function send(res: ServerResponse, status: number, body: JsonValue): void {
     res.writeHead(status, { 'content-type': 'application/json' });
@@ -481,9 +510,55 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     notFound(res);
   }
 
+  function budgetRowsWithOwners(): JsonObject[] {
+    return [
+      ...[...customers.values()].flatMap((customer) =>
+        budgetRowsOf(customer).map((row) => ({ ...row, customer_id: customer.id as string }))
+      ),
+      ...[...teams.values()].flatMap((team) =>
+        budgetRowsOf(team).map((row) => ({ ...row, team_id: team.id as string }))
+      ),
+      ...[...virtualKeys.values()].flatMap((key) =>
+        key.budgets.map((row) => ({ ...row, model_config_id: modelConfigIdOf(key) }))
+      ),
+    ];
+  }
+
+  function listModelConfigs(query: URLSearchParams, res: ServerResponse): void {
+    const configs = [...virtualKeys.values()]
+      .filter((key) => key.budgets.length > 0 && query.get('scope') === 'virtual_key')
+      .map((key) => ({ id: modelConfigIdOf(key), model_name: '*', scope: 'virtual_key', scope_id: key.id }));
+    const requested = Number(query.get('limit') ?? MODEL_CONFIGS_DEFAULT_LIMIT);
+    const limit = Math.min(requested > 0 ? requested : MODEL_CONFIGS_DEFAULT_LIMIT, modelConfigsMaxLimit);
+    const offset = Number(query.get('offset') ?? 0);
+    const page = configs.slice(offset, offset + limit);
+    send(res, 200, { model_configs: page, count: page.length, total_count: configs.length, limit, offset });
+  }
+
+  function rankVirtualKeys(query: URLSearchParams, res: ServerResponse): void {
+    rankingsRequests.push(query);
+    if (rankingsFailing) return send(res, 500, { error: { message: 'log store unavailable' } });
+    if (query.get('dimension') !== 'virtual_key') return send(res, 400, { error: { message: 'invalid dimension' } });
+    const start = rfc3339(query.get('start_time'));
+    const end = rfc3339(query.get('end_time'));
+    const counts = new Map<string, number>();
+    for (const request of loggedRequests) {
+      if (start && request.at < start) continue;
+      if (end && request.at > end) continue;
+      counts.set(request.virtualKeyId, (counts.get(request.virtualKeyId) ?? 0) + 1);
+    }
+    const limit = query.get('all') === 'true' ? Infinity : Number(query.get('limit') ?? RANKINGS_DEFAULT_LIMIT);
+    const rankings = [...counts.entries()]
+      .toSorted(([, a], [, b]) => b - a)
+      .slice(0, limit)
+      .map(([id, total]) => ({ id, name: virtualKeys.get(id)?.name ?? id, total_requests: total, total_cost: 0 }));
+    send(res, 200, { rankings, dimension: 'virtual_key' });
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
-    const path = new URL(req.url ?? '/', 'http://fake-bifrost').pathname;
+    const requestUrl = new URL(req.url ?? '/', 'http://fake-bifrost');
+    const path = requestUrl.pathname;
     const raw = await text(req);
     const body = (parseJson(raw) ?? {}) as JsonObject;
     requests.push({ method, path, body });
@@ -507,7 +582,18 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
       return notFound(res);
     }
 
+    if (area === 'logs' && method === 'GET' && collection === 'rankings' && id === 'by-dimension') {
+      return rankVirtualKeys(requestUrl.searchParams, res);
+    }
+
     if (area === 'governance') {
+      if (method === 'GET' && collection === 'budgets' && !id) {
+        const rows = budgetRowsWithOwners();
+        return send(res, 200, { budgets: rows, count: rows.length });
+      }
+      if (method === 'GET' && collection === 'model-configs' && !id) {
+        return listModelConfigs(requestUrl.searchParams, res);
+      }
       if (collection === 'virtual-keys') return handleVirtualKeys(method, id, body, res);
       if (collection === 'customers') return handleGroup(customers, 'customer', method, id, body, res);
       if (collection === 'teams') return handleGroup(teams, 'team', method, id, body, res);
@@ -640,6 +726,16 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     },
     refuseKeyReadsOf: (name) => {
       keyReadsRefusedOf = name;
+    },
+    logRequests: (virtualKeyId, at, count = 1) => {
+      for (let n = 0; n < count; n++) loggedRequests.push({ virtualKeyId, at });
+    },
+    rankingsRequests,
+    failRankings: (failing) => {
+      rankingsFailing = failing;
+    },
+    limitModelConfigPages: (size) => {
+      modelConfigsMaxLimit = size;
     },
     close: () =>
       new Promise<void>((resolve, reject) => {

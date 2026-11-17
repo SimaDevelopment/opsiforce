@@ -5,10 +5,11 @@ import type { Job } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { callerIdentityHeader } from '@opsiforce/external-service-sdk/server';
 import { db } from '../../../db';
-import { agents, projects, tenants } from '../../../db/schema';
+import { agents, budgetHourlyPass, projects, tenants } from '../../../db/schema';
 import { BifrostService } from '../../../src/bifrost/bifrost.service';
 import { UsageController } from '../../../src/bifrost/usage.controller';
 import { BudgetCheckProcessor } from '../../../src/budgets/budget-check.processor';
+import { BudgetHourlyPassProcessor } from '../../../src/budgets/budget-hourly-pass.processor';
 import { BUDGET_CHECK_QUEUE } from '../../../src/budgets/budgets.types';
 import { GatewayKeyService } from '../../../src/gateway/gateway-key.service';
 import { seedLiveAgent } from '../../support/agent-fixtures';
@@ -35,7 +36,7 @@ export type BudgetLevel = 'tenant' | 'project' | 'chat' | 'app';
 
 export const RUN_ENDED_CHECK_DELAY_MS = 15_000;
 
-@Module({ controllers: [UsageController], providers: [BudgetCheckProcessor] })
+@Module({ controllers: [UsageController], providers: [BudgetCheckProcessor, BudgetHourlyPassProcessor] })
 class BudgetRoutesModule {}
 
 export interface TestProjectFixture {
@@ -55,6 +56,9 @@ export interface BudgetsHarness {
   runEnded: (project: ObservedProject) => Promise<void>;
   runChecksDueWithin: (ms: number) => Promise<void>;
   checkAfterRun: (project: ObservedProject) => Promise<void>;
+  hourlyPass: () => Promise<void>;
+  forgetHourlyPasses: () => Promise<void>;
+  lastHourlyPassWas: (at: Date) => Promise<void>;
   openStream: (member: MemberFixture) => Promise<AgentStatusStream>;
   latestBudgets: (stream: AgentStatusStream, projectId: string, count?: number) => Promise<CrossedBudgetEvent[]>;
   close: () => Promise<void>;
@@ -145,6 +149,14 @@ export async function createBudgetsHarness(): Promise<BudgetsHarness> {
     checkAfterRun: async (project) => {
       await runEnded(project);
       await runChecksDueWithin(RUN_ENDED_CHECK_DELAY_MS);
+    },
+    hourlyPass: () => app.get(BudgetHourlyPassProcessor).process(),
+    forgetHourlyPasses: async () => {
+      await db.delete(budgetHourlyPass);
+    },
+    lastHourlyPassWas: async (at) => {
+      await db.delete(budgetHourlyPass);
+      await db.insert(budgetHourlyPass).values({ id: 'default', lastPassAt: at });
     },
     openStream: (member) => seam.openAgentStatusStream(member),
     latestBudgets,
