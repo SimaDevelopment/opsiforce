@@ -71,8 +71,8 @@ Two things to know before writing a test:
 ## The public-API app
 
 `createPublicApiTestApp()` boots a Nest Fastify application over `PublicApiModule` with the real
-domain services behind it, the same UUID request ids, global prefix and URI versioning `main.ts`
-sets up, and the two global guards production registers: `TenantGuard` then `PermissionGuard`, with
+domain services behind it, the same UUID request ids, global prefix, URI versioning and multipart
+parser `main.ts` sets up, and the two global guards production registers: `TenantGuard` then `PermissionGuard`, with
 `PublicApiGuard` running after them on the public controllers. Requests go in through
 `app.inject()`, so nothing listens on a socket.
 
@@ -142,6 +142,7 @@ bifrost.keepProvidersOnDelete(); // DELETE answers 200 but the provider stays, l
 bifrost.requests; // every request, reads included, e.g. to see a delete confirmed with a GET
 bifrost.holdVirtualKeys(ids); // the gateway also holds keys earlier files' fakes created, for a sync across every Organization
 bifrost.setBudget({ virtualKey: id }, { spent: 40, cap: 40, duration: '1M', createdAt }); // one Budget's row; { customer } and { team } too, cap null removes it
+bifrost.setUnflushedSpend(keyId, 40); // a key's spend in Bifrost's memory, ahead of its database copy until setBudget sets spent
 bifrost.logRequests(keyId, at, count); // requests in the request log that rankings/by-dimension counts
 bifrost.failRankings(true); // 500 on rankings/by-dimension until failRankings(false)
 bifrost.rankingsRequests; // the query of every rankings/by-dimension call
@@ -151,13 +152,17 @@ bifrost.limitModelConfigPages(1); // model-configs pages hold at most this many 
 Every customer, team and virtual key Budget is stored as Bifrost returns it, with `current_usage`,
 `created_at` and `last_reset`. A write with the same `reset_duration` keeps the row's spend and
 `created_at`, a new duration starts a fresh row, and `reset_budget_usage: true` zeroes the spend.
+A virtual key read with `?from_memory=true` shows the key's unflushed spend, and
+`POST /v1/audio/transcriptions` answers 402 when the bearer key's spend in memory is at its cap,
+otherwise a fixed transcript.
 `GET /api/governance/budgets` lists every one of them with its owner column (`customer_id`,
 `team_id`, or `model_config_id` for a key), `GET /api/governance/model-configs?scope=virtual_key`
 pages the keys' model configs (25 by default, at most 100), and `rankings/by-dimension` counts the
 logged requests per key since `start_time`, ignoring a `start_time` that isn't RFC 3339 and dropping
 rows past 100 unless `all=true`, as Bifrost does.
 `test/budgets/support/budgets.ts` builds on it: the observation seam with the real `BifrostService`,
-`setBudget(projectId, 'tenant' | 'project' | 'chat' | 'app', …)`, `runEnded(project)` and
+`setBudget(projectId, 'tenant' | 'project' | 'chat' | 'app', …)`, `setUnflushedSpend(projectId, 'chat' | 'app', spent)`,
+`runEnded(project, error?)`, `dictate(project)` (a Dictation through the real transcription route) and
 `runChecksDueWithin(ms)`, which drains the `budget-checks` queue up to that far ahead, so the
 15-second delay needs no real waiting; `hourlyPass()` runs the hourly pass's processor, and
 `lastHourlyPassWas(at)` / `forgetHourlyPasses()` set the pass it starts from.

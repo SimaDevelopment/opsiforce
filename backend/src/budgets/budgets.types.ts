@@ -18,6 +18,10 @@ export type BudgetCheckScope = { projectId: string } | { projectIds: readonly st
 
 export const BUDGET_HOURLY_PASS_QUEUE = 'budget-hourly-pass';
 
+export interface BudgetCheckOptions {
+  keysFromMemory?: boolean;
+}
+
 export interface CrossedBudget {
   level: BudgetLevel;
   state: BudgetCrossing;

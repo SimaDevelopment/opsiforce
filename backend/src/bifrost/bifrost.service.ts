@@ -527,10 +527,10 @@ export class BifrostService {
     );
   }
 
-  async getVirtualKeyBudget(keyId: string): Promise<BifrostBudget | null> {
+  async getVirtualKeyBudget(keyId: string, { fromMemory = false } = {}): Promise<BifrostBudget | null> {
     const data = await this.request<{ virtual_key: { budgets?: BifrostBudget[] } }>(
       'GET',
-      `/api/governance/virtual-keys/${keyId}`
+      `/api/governance/virtual-keys/${keyId}${fromMemory ? '?from_memory=true' : ''}`
     );
     return data.virtual_key.budgets?.[0] ?? null;
   }

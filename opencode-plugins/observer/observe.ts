@@ -10,14 +10,16 @@ const RESUBSCRIBE_DELAY_MS = 1000;
 const RUN_KINDS: Partial<Record<string, 'run.started' | 'run.ended'>> = {
   'session.execution.started': 'run.started',
   'session.execution.succeeded': 'run.ended',
-  'session.execution.failed': 'run.ended',
   'session.execution.interrupted': 'run.ended',
 };
 
 export type OpencodeEvent = { readonly type: string; readonly data?: unknown };
 
+type RunError = { type: string; status?: number };
+
 type Observation =
-  | { kind: 'run.started' | 'run.ended'; sessionId: string }
+  | { kind: 'run.started'; sessionId: string }
+  | { kind: 'run.ended'; sessionId: string; error?: RunError }
   | { kind: 'input.requested'; sessionId: string; requestId: string; input: 'permission' | 'question' }
   | { kind: 'input.resolved'; sessionId: string; requestId: string }
   | { kind: 'titled'; sessionId: string; root: boolean; title: string }
@@ -97,6 +99,7 @@ type EventData = {
   id?: unknown;
   requestID?: unknown;
   form?: { id?: unknown; sessionID?: unknown };
+  error?: { type?: unknown; status?: unknown };
 };
 
 async function observationFor(event: OpencodeEvent, getSession: GetSession): Promise<Observation | undefined> {
@@ -107,6 +110,10 @@ async function observationFor(event: OpencodeEvent, getSession: GetSession): Pro
   if (typeof sessionId !== 'string') return undefined;
   const isRoot = async () => (await getSession(sessionId)).parentID === undefined;
   const runKind = RUN_KINDS[event.type];
+  if (event.type === 'session.execution.failed') {
+    const error = runErrorOf(data.error);
+    return { kind: 'run.ended', sessionId, ...(error && { error }) };
+  }
   if (runKind) return { kind: runKind, sessionId };
   if (event.type === 'session.renamed' && typeof title === 'string') {
     return { kind: 'titled', sessionId, root: await isRoot(), title };
@@ -115,6 +122,11 @@ async function observationFor(event: OpencodeEvent, getSession: GetSession): Pro
     return { kind: 'prompted', sessionId, root: await isRoot() };
   }
   return undefined;
+}
+
+function runErrorOf(error: EventData['error']): RunError | undefined {
+  if (typeof error?.type !== 'string') return undefined;
+  return typeof error.status === 'number' ? { type: error.type, status: error.status } : { type: error.type };
 }
 
 function inputObservationFor(type: string, data: EventData): Observation | undefined {

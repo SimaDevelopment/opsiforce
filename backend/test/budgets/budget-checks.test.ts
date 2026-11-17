@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ObservedProject } from '../support/observation-seam';
-import { createBudgetsHarness, RUN_ENDED_CHECK_DELAY_MS, type BudgetsHarness } from './support/budgets';
+import {
+  createBudgetsHarness,
+  REFUSED_FOR_BUDGET,
+  RUN_ENDED_CHECK_DELAY_MS,
+  type BudgetsHarness,
+} from './support/budgets';
 
 let budgets: BudgetsHarness;
 
@@ -59,6 +64,78 @@ describe('a chat run that ends', () => {
     await budgets.checkAfterRun(project);
 
     expect(chatKeyReadsOf(project)).toBe(2);
+  });
+});
+
+describe('a chat run refused because a Budget ran out', () => {
+  it('checks the Project at once, reading the chat key’s Budget from Bifrost’s memory', async () => {
+    const project = await budgets.createProject();
+    await budgets.setBudget(project.projectId, 'chat', { spent: 30, cap: 40 });
+    budgets.setUnflushedSpend(project.projectId, 'chat', 40);
+    const stream = await budgets.openStream(project.member);
+    expect(await budgets.latestBudgets(stream, project.projectId)).toEqual([]);
+
+    await budgets.runEnded(project, REFUSED_FOR_BUDGET);
+
+    expect(await budgets.latestBudgets(stream, project.projectId, 2)).toMatchObject([
+      { level: 'chat', state: 'out', spent: 40, cap: 40 },
+    ]);
+  });
+
+  it('still checks 15 seconds later as the backstop', async () => {
+    const project = await budgets.createProject();
+
+    await budgets.runEnded(project, REFUSED_FOR_BUDGET);
+    expect(chatKeyReadsOf(project)).toBe(1);
+    await budgets.runChecksDueWithin(RUN_ENDED_CHECK_DELAY_MS);
+
+    expect(chatKeyReadsOf(project)).toBe(2);
+  });
+
+  it.each([
+    ['a rate limit', { type: 'provider.rate-limit', status: 429 }],
+    ['a quota error without a status', { type: 'provider.quota' }],
+    ['another 402', { type: 'provider.auth', status: 402 }],
+    ['an error without a status', { type: 'unknown' }],
+  ])('a run that ends with %s is checked only 15 seconds later', async (_name, error) => {
+    const project = await budgets.createProject();
+
+    await budgets.runEnded(project, error);
+    expect(chatKeyReadsOf(project)).toBe(0);
+    await budgets.runChecksDueWithin(RUN_ENDED_CHECK_DELAY_MS);
+
+    expect(chatKeyReadsOf(project)).toBe(1);
+  });
+
+  it('leaves the Project idle, as any run end does', async () => {
+    const project = await budgets.createProject();
+    await budgets.seam.runStarted(project, 'ses_budget');
+    expect(await budgets.seam.agentStatusOf(project)).toBe('working');
+
+    await budgets.runEnded(project, REFUSED_FOR_BUDGET);
+
+    expect(await budgets.seam.agentStatusOf(project)).toBe('idle');
+  });
+});
+
+describe('dictation refused because a Budget ran out', () => {
+  it('checks the Project at once', async () => {
+    const project = await budgets.createProject();
+    await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
+    const stream = await budgets.openStream(project.member);
+    expect(await budgets.latestBudgets(stream, project.projectId)).toEqual([]);
+
+    expect(await budgets.dictate(project)).toBe(402);
+
+    expect(await budgets.latestBudgets(stream, project.projectId, 2)).toMatchObject([{ level: 'chat', state: 'out' }]);
+  });
+
+  it('checks nothing when the dictation goes through', async () => {
+    const project = await budgets.createProject();
+
+    expect(await budgets.dictate(project)).toBe(201);
+
+    expect(chatKeyReadsOf(project)).toBe(0);
   });
 });
 

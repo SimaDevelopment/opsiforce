@@ -12,6 +12,8 @@ import { BudgetCheckProcessor } from '../../../src/budgets/budget-check.processo
 import { BudgetHourlyPassProcessor } from '../../../src/budgets/budget-hourly-pass.processor';
 import { BUDGET_CHECK_QUEUE } from '../../../src/budgets/budgets.types';
 import { GatewayKeyService } from '../../../src/gateway/gateway-key.service';
+import { TranscriptionController } from '../../../src/transcription/transcription.controller';
+import { TranscriptionService } from '../../../src/transcription/transcription.service';
 import { seedLiveAgent } from '../../support/agent-fixtures';
 import type { AgentStatusStream, CrossedBudgetEvent } from '../../support/agent-status-stream';
 import {
@@ -21,7 +23,12 @@ import {
   type FakeBudgetSetting,
 } from '../../support/fake-bifrost';
 import type { FakeCoalescingQueue } from '../../support/infra-fakes';
-import { createObservationSeam, type ObservationSeam, type ObservedProject } from '../../support/observation-seam';
+import {
+  createObservationSeam,
+  type ObservationSeam,
+  type ObservedProject,
+  type RunError,
+} from '../../support/observation-seam';
 import {
   addMember,
   callerIdentityFor,
@@ -36,7 +43,24 @@ export type BudgetLevel = 'tenant' | 'project' | 'chat' | 'app';
 
 export const RUN_ENDED_CHECK_DELAY_MS = 15_000;
 
-@Module({ controllers: [UsageController], providers: [BudgetCheckProcessor, BudgetHourlyPassProcessor] })
+export const REFUSED_FOR_BUDGET: RunError = { type: 'provider.quota', status: 402 };
+
+const DICTATION_BOUNDARY = 'budgets-dictation';
+
+const DICTATION_BODY = [
+  `--${DICTATION_BOUNDARY}`,
+  'Content-Disposition: form-data; name="file"; filename="dictation.webm"',
+  'Content-Type: audio/webm',
+  '',
+  'fake-audio',
+  `--${DICTATION_BOUNDARY}--`,
+  '',
+].join('\r\n');
+
+@Module({
+  controllers: [UsageController, TranscriptionController],
+  providers: [BudgetCheckProcessor, BudgetHourlyPassProcessor, TranscriptionService],
+})
 class BudgetRoutesModule {}
 
 export interface TestProjectFixture {
@@ -53,7 +77,9 @@ export interface BudgetsHarness {
   createTestProject: () => Promise<TestProjectFixture>;
   memberWith: (project: ObservedProject, permissions: string[]) => Promise<MemberFixture>;
   setBudget: (projectId: string, level: BudgetLevel, setting: FakeBudgetSetting) => Promise<void>;
-  runEnded: (project: ObservedProject) => Promise<void>;
+  setUnflushedSpend: (projectId: string, level: 'chat' | 'app', spent: number) => void;
+  runEnded: (project: ObservedProject, error?: RunError) => Promise<void>;
+  dictate: (project: ObservedProject) => Promise<number>;
   runChecksDueWithin: (ms: number) => Promise<void>;
   checkAfterRun: (project: ObservedProject) => Promise<void>;
   hourlyPass: () => Promise<void>;
@@ -130,8 +156,8 @@ export async function createBudgetsHarness(): Promise<BudgetsHarness> {
     };
   }
 
-  async function runEnded(project: ObservedProject): Promise<void> {
-    const res = await seam.runEnded(project, 'ses_budget');
+  async function runEnded(project: ObservedProject, error?: RunError): Promise<void> {
+    const res = await seam.runEnded(project, 'ses_budget', error);
     if (res.statusCode !== 204) throw new Error(`run.ended answered ${res.statusCode}: ${res.body}`);
   }
 
@@ -144,7 +170,23 @@ export async function createBudgetsHarness(): Promise<BudgetsHarness> {
     createTestProject,
     memberWith: (project, permissions) => addMember(app, project.tenant, permissions),
     setBudget: async (projectId, level, setting) => bifrost.setBudget(await ownerOf(projectId, level), setting),
+    setUnflushedSpend: (projectId, level, spent) => {
+      const key = level === 'chat' ? bifrost.chatKeyOf(projectId) : bifrost.backendKeyOf(projectId);
+      bifrost.setUnflushedSpend(key.id, spent);
+    },
     runEnded,
+    dictate: async (project) =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: `/api/projects/${project.projectId}/transcription`,
+          headers: {
+            ...project.member.headers,
+            'content-type': `multipart/form-data; boundary=${DICTATION_BOUNDARY}`,
+          },
+          payload: DICTATION_BODY,
+        })
+      ).statusCode,
     runChecksDueWithin,
     checkAfterRun: async (project) => {
       await runEnded(project);
