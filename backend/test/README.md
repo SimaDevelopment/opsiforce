@@ -46,7 +46,10 @@ module provides.
 Faked, because they leave the process: Kubernetes (`PodService`, `PodCacheService`,
 `ProjectAuthService`), Redis (`TimeoutService`, `ProjectEventsService`, the BullMQ queues) and the
 HTTP services (`BifrostService`, `ScheduleService`, `ProjectPoolService`). Every fake records what it
-was called with: `harness.fakes.pods.callsTo('createAssignedPod')`. `CustomDomainCluster` stays real and
+was called with: `harness.fakes.pods.callsTo('createAssignedPod')`. `FakeCoalescingQueue` keeps its jobs until
+a test drains them up to a chosen time; a job added with `attempts` and an exponential `backoff` is
+run again after each throw, `backoff · 2^(n-1)` later, until its last attempt, with `job.attemptsMade`
+counting as BullMQ's does. `CustomDomainCluster` stays real and
 reaches Kubernetes only for environments that have Custom domains, so every test that adds one fakes
 the Kubernetes client itself with `vi.mock('../../src/common/k8s-client', …)` over
 `test/custom-domains/support/fake-kube.ts`.
@@ -166,6 +169,13 @@ rows past 100 unless `all=true`, as Bifrost does.
 `runChecksDueWithin(ms)`, which drains the `budget-checks` queue up to that far ahead, so the
 15-second delay needs no real waiting; `hourlyPass()` runs the hourly pass's processor, and
 `lastHourlyPassWas(at)` / `forgetHourlyPasses()` set the pass it starts from.
+`createProject()` makes the Project's member its author, with an email address, and
+`createTestProject()` gives the human creator one. `createBudgetsHarness({ mailgun })` points the
+`Mailer` at a fake Mailgun (with a 500 ms `MAILGUN_TIMEOUT_MS`); without it mail isn't configured.
+`sendEmailsDueWithin(ms)` drains the `budget-emails` queue, retries included, up to that far ahead,
+`sendEmailsWhile(during)` drains it while `during` runs, `runEmailJobAgain(id)` queues a row's job a
+second time and runs it, and `notificationsOf(projectId)` / `queuedEmails()` / `emailOf(userId)` read
+the `budget_notifications` rows, the queued sends and an author's address.
 
 Created providers take keys (`POST /api/providers/{p}/keys`, names unique across providers) and key
 replacements (`PUT /api/providers/{p}/keys/{id}` with the whole key), a standard name is refused with
@@ -196,8 +206,8 @@ and move it with `vi.setSystemTime`.
 `startFakeMailgun()` (`support/fake-mailgun.ts`) answers Mailgun's `POST /v3/<domain>/messages` on a real
 socket, so the backend's `Mailer` and `mailgun.js` run for real against it. Boot an app with its `env`
 (the three `MAILGUN_*` settings plus `MAILGUN_URL`; add `MAILGUN_TIMEOUT_MS` to make a timeout quick). It
-parses each multipart send into `to`, `from`, `subject`, `text`, `html`, `headers` (`h:`) and `variables`
-(`v:`), and records it in `received`, and in `sent` when it answered 2xx.
+parses each multipart send into `to`, `from`, `bcc`, `subject`, `text`, `html`, `headers` (`h:`),
+`variables` (`v:`) and `options` (`o:`), and records it in `received`, and in `sent` when it answered 2xx.
 
 ```ts
 await mailgun.answer('sent'); // 200 with a fresh id, the default

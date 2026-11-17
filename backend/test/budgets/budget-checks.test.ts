@@ -214,3 +214,19 @@ describe('a Test Project Reset', () => {
     expect(await budgets.latestBudgets(stream, project.projectId, 2)).toEqual([]);
   });
 });
+
+describe('a Budget that runs out while mail isn’t configured', () => {
+  it('is recorded as skipped, and nothing is queued to send', async () => {
+    const project = await budgets.createProject();
+    await budgets.setBudget(project.projectId, 'chat', { spent: 10, cap: 40 });
+    await budgets.checkAfterRun(project);
+
+    await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
+    await budgets.checkAfterRun(project);
+
+    expect(await budgets.notificationsOf(project.projectId)).toMatchObject([
+      { budget: 'chat', kind: 'out', status: 'skipped', skipReason: 'mail_not_configured' },
+    ]);
+    expect(budgets.queuedEmails()).toEqual([]);
+  });
+});

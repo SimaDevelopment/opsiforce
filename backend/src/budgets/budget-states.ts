@@ -4,10 +4,22 @@ import { db } from '../../db';
 import { budgetStates, projects } from '../../db/schema';
 import type { BifrostBudget } from '../bifrost/bifrost.types';
 import { crossingOf, percentUsed, periodOf } from './budget-state';
-import { BUDGET_LEVELS, type BudgetLevel, type CrossedBudget } from './budgets.types';
+import { BUDGET_LEVELS, type CrossedBudget, type ProjectBudgetLevel } from './budgets.types';
 import { effectiveNotificationSettings } from './notification-settings';
 
-export type BudgetOwner = { tenantId: string } | { projectId: string; level: Exclude<BudgetLevel, 'tenant'> };
+export type BudgetOwner = { tenantId: string } | { projectId: string; level: ProjectBudgetLevel };
+
+export type BudgetTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export interface StoredProjectBudget {
+  projectId: string;
+  level: ProjectBudgetLevel;
+  spent: number;
+  cap: number | null;
+  periodStart: Date | null;
+  resetsAt: Date | null;
+  firstSight: boolean;
+}
 
 export interface BudgetReading {
   owner: BudgetOwner;
@@ -37,7 +49,11 @@ function rowOf({ owner, budget }: BudgetReading, now: Date) {
   };
 }
 
-export async function writeBudgetStates(readings: readonly BudgetReading[], now: Date): Promise<void> {
+export async function writeBudgetStates<T>(
+  readings: readonly BudgetReading[],
+  now: Date,
+  afterWrite: (tx: BudgetTransaction, stored: StoredProjectBudget[]) => Promise<T>
+): Promise<T> {
   const rows = readings.map((reading) => rowOf(reading, now));
   const tenantRows = rows.filter((row) => row.scope === 'tenant');
   const projectRows = rows.filter((row) => row.scope !== 'tenant');
@@ -48,7 +64,7 @@ export async function writeBudgetStates(readings: readonly BudgetReading[], now:
     resetsAt: sql`excluded.resets_at`,
     checkedAt: sql`excluded.checked_at`,
   };
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     for (const chunk of chunked(tenantRows, ROWS_WRITTEN_AT_ONCE)) {
       await tx
         .insert(budgetStates)
@@ -59,16 +75,38 @@ export async function writeBudgetStates(readings: readonly BudgetReading[], now:
           set: updated,
         });
     }
+    const stored: StoredProjectBudget[] = [];
     for (const chunk of chunked(projectRows, ROWS_WRITTEN_AT_ONCE)) {
-      await tx
+      const written = await tx
         .insert(budgetStates)
         .values(chunk)
         .onConflictDoUpdate({
           target: [budgetStates.projectId, budgetStates.scope],
           targetWhere: ne(budgetStates.scope, 'tenant'),
           set: updated,
+        })
+        .returning({
+          projectId: budgetStates.projectId,
+          scope: budgetStates.scope,
+          spent: budgetStates.spent,
+          cap: budgetStates.cap,
+          periodStart: budgetStates.periodStart,
+          resetsAt: budgetStates.resetsAt,
+          firstSight: sql<boolean>`xmax = 0`,
         });
+      stored.push(
+        ...written.map((row) => ({
+          projectId: row.projectId as string,
+          level: row.scope as ProjectBudgetLevel,
+          spent: row.spent,
+          cap: row.cap,
+          periodStart: row.periodStart,
+          resetsAt: row.resetsAt,
+          firstSight: row.firstSight,
+        }))
+      );
     }
+    return afterWrite(tx, stored);
   });
 }
 

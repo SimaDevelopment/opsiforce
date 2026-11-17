@@ -18,6 +18,24 @@ export type BudgetCheckScope = { projectId: string } | { projectIds: readonly st
 
 export const BUDGET_HOURLY_PASS_QUEUE = 'budget-hourly-pass';
 
+export const BUDGET_EMAIL_QUEUE = 'budget-emails';
+
+export const BUDGET_EMAIL_JOB = 'send';
+
+export const BUDGET_EMAIL_ATTEMPTS = 5;
+
+export const BUDGET_EMAIL_FIRST_RETRY_MS = 60_000;
+
+export interface BudgetEmailJobData {
+  notificationId: string;
+}
+
+export type ProjectBudgetLevel = Exclude<BudgetLevel, 'tenant'>;
+
+export type BudgetNotificationKind = 'warning' | 'out';
+
+export type BudgetNotificationSkipReason = 'email_off' | 'first_sight' | 'mail_not_configured';
+
 export interface BudgetCheckOptions {
   keysFromMemory?: boolean;
 }

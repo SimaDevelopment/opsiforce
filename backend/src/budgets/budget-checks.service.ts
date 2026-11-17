@@ -6,13 +6,20 @@ import { db } from '../../db';
 import { projects, projectVirtualKeys, tenants } from '../../db/schema';
 import { BifrostApiError, BifrostService } from '../bifrost/bifrost.service';
 import type { BifrostBudget, BifrostBudgetRow, BifrostModelConfig } from '../bifrost/bifrost.types';
+import { Mailer } from '../mail/mailer';
 import { ProjectEventsService } from '../project/project-events.service';
+import { recordCrossings } from './budget-notifications';
 import { chunked, crossedBudgetsOf, writeBudgetStates, type BudgetOwner, type BudgetReading } from './budget-states';
 import {
   BUDGET_CHECK_JOB,
   BUDGET_CHECK_QUEUE,
+  BUDGET_EMAIL_ATTEMPTS,
+  BUDGET_EMAIL_FIRST_RETRY_MS,
+  BUDGET_EMAIL_JOB,
+  BUDGET_EMAIL_QUEUE,
   RUN_ENDED_CHECK_DELAY_MS,
   type BudgetCheckJobData,
+  type BudgetEmailJobData,
   type BudgetCheckOptions,
   type BudgetCheckScope,
   type CrossedBudget,
@@ -76,7 +83,9 @@ export class BudgetChecks {
   constructor(
     private readonly bifrost: BifrostService,
     private readonly projectEvents: ProjectEventsService,
-    @InjectQueue(BUDGET_CHECK_QUEUE) private readonly queue: Queue<BudgetCheckJobData>
+    private readonly mailer: Mailer,
+    @InjectQueue(BUDGET_CHECK_QUEUE) private readonly queue: Queue<BudgetCheckJobData>,
+    @InjectQueue(BUDGET_EMAIL_QUEUE) private readonly emails: Queue<BudgetEmailJobData>
   ) {}
 
   async checkAfterRun(projectId: string, error?: unknown): Promise<void> {
@@ -107,8 +116,29 @@ export class BudgetChecks {
     const projectIds = owners.map((owner) => owner.projectId);
     const now = new Date();
     const before = await crossedBudgetsOf(projectIds, now);
-    await writeBudgetStates(readings, now);
+    const pending = await writeBudgetStates(readings, now, (tx, stored) =>
+      recordCrossings(tx, stored, now, this.mailer.enabled)
+    );
     await this.publishChanged(projectIds, before, await crossedBudgetsOf(projectIds, now));
+    await Promise.all(pending.map((notificationId) => this.enqueueEmail(notificationId)));
+  }
+
+  private async enqueueEmail(notificationId: string): Promise<void> {
+    await this.emails
+      .add(
+        BUDGET_EMAIL_JOB,
+        { notificationId },
+        {
+          jobId: `budget-email-${notificationId}`,
+          attempts: BUDGET_EMAIL_ATTEMPTS,
+          backoff: { type: 'exponential', delay: BUDGET_EMAIL_FIRST_RETRY_MS },
+          removeOnComplete: true,
+          removeOnFail: true,
+        }
+      )
+      .catch((err: Error) => {
+        this.logger.warn(`Could not queue budget email ${notificationId}: ${err.message}`);
+      });
   }
 
   async checkAfterSettingsChange<T>(scope: BudgetCheckScope, change: () => Promise<T>): Promise<T> {

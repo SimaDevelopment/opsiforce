@@ -455,12 +455,17 @@ export interface QueuedJob {
   name: string;
   data: JsonObject;
   dueAt: number;
+  attempts?: number;
+  backoffMs?: number;
+  attemptsMade?: number;
 }
 
 export interface FakeJob {
   id: string;
   name: string;
   data: JsonObject;
+  attemptsMade: number;
+  opts: { attempts?: number };
   updateData(data: JsonObject): Promise<void>;
   moveToDelayed(timestamp: number, token?: string): Promise<void>;
 }
@@ -516,7 +521,11 @@ export class FakeCoalescingQueue extends RecordingFake {
     this.unavailable = error;
   }
 
-  async add(name: string, data: JsonObject, opts: { jobId?: string; delay?: number } = {}): Promise<{ id: string }> {
+  async add(
+    name: string,
+    data: JsonObject,
+    opts: { jobId?: string; delay?: number; attempts?: number; backoff?: { type: 'exponential'; delay: number } } = {}
+  ): Promise<{ id: string }> {
     this.record('add', { name, data, opts: opts as JsonObject });
     const unavailable = this.unavailable;
     this.unavailable = null;
@@ -524,7 +533,11 @@ export class FakeCoalescingQueue extends RecordingFake {
     if (opts.jobId !== undefined) assertBullMqJobId(opts.jobId);
     const id = opts.jobId ?? `job-${this.nextId++}`;
     if (!this.queued.has(id)) {
-      this.queued.set(id, { id, name, data, dueAt: Date.now() + (opts.delay ?? 0) });
+      const retries =
+        opts.attempts === undefined
+          ? {}
+          : { attempts: opts.attempts, backoffMs: opts.backoff?.delay ?? 0, attemptsMade: 0 };
+      this.queued.set(id, { id, name, data, dueAt: Date.now() + (opts.delay ?? 0), ...retries });
       this.delays.set(id, []);
     }
     return { id };
@@ -556,6 +569,8 @@ export class FakeCoalescingQueue extends RecordingFake {
         id: job.id,
         name: job.name,
         data: job.data,
+        attemptsMade: job.attemptsMade ?? 0,
+        opts: { attempts: job.attempts },
         updateData: async (data) => {
           job.data = data;
           handle.data = data;
@@ -573,6 +588,11 @@ export class FakeCoalescingQueue extends RecordingFake {
         this.queued.delete(job.id);
       } catch (error) {
         if (delayed && (error as Error).name === 'DelayedError') continue;
+        if (job.attempts !== undefined && (job.attemptsMade ?? 0) + 1 < job.attempts) {
+          job.attemptsMade = (job.attemptsMade ?? 0) + 1;
+          job.dueAt = Math.max(Date.now(), job.dueAt) + (job.backoffMs ?? 0) * 2 ** (job.attemptsMade - 1);
+          continue;
+        }
         this.queued.delete(job.id);
         throw error;
       } finally {

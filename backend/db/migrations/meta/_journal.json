@@ -694,6 +694,13 @@
       "when": 1792200003007,
       "tag": "0098_budget-notification-settings",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1792200003008,
+      "tag": "0099_budget-notifications",
+      "breakpoints": true
     }
   ]
 }

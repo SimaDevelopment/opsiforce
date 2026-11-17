@@ -10,6 +10,8 @@ export interface MailMessage {
   text: string;
   html: string;
   tags?: Record<string, string>;
+  headers?: Record<string, string>;
+  tracking?: boolean;
 }
 
 export type MailSendResult =
@@ -43,6 +45,9 @@ function outcomeOf(error: unknown): Exclude<MailSendResult, { kind: 'sent' }> {
   return { kind: 'unknown', reason };
 }
 
+const prefixed = (prefix: string, values: Record<string, string> = {}) =>
+  Object.fromEntries(Object.entries(values).map(([name, value]) => [`${prefix}${name}`, value]));
+
 @Injectable()
 export class Mailer {
   private readonly logger = new Logger(Mailer.name);
@@ -75,9 +80,10 @@ export class Mailer {
 
   async send(message: MailMessage): Promise<MailSendResult> {
     if (!this.client) return { kind: 'rejected', retryable: false, reason: 'Mailgun is not configured' };
-    const variables = Object.fromEntries(
-      Object.entries(message.tags ?? {}).map(([name, value]) => [`v:${name}`, value])
-    );
+    const trackingOff =
+      message.tracking === false
+        ? { 'o:tracking': 'no' as const, 'o:tracking-clicks': 'no' as const, 'o:tracking-opens': 'no' as const }
+        : {};
     try {
       const answer = await this.client.messages.create(this.domain, {
         from: this.sender,
@@ -85,7 +91,9 @@ export class Mailer {
         subject: message.subject,
         text: message.text,
         html: message.html,
-        ...variables,
+        ...prefixed('v:', message.tags),
+        ...prefixed('h:', message.headers),
+        ...trackingOff,
       });
       return { kind: 'sent', id: answer.id ?? '' };
     } catch (error) {

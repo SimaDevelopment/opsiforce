@@ -5,12 +5,13 @@ import type { Job } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { callerIdentityHeader } from '@opsiforce/external-service-sdk/server';
 import { db } from '../../../db';
-import { agents, budgetHourlyPass, projects, tenants } from '../../../db/schema';
+import { agents, budgetHourlyPass, budgetNotifications, projects, tenants, users } from '../../../db/schema';
 import { BifrostService } from '../../../src/bifrost/bifrost.service';
 import { UsageController } from '../../../src/bifrost/usage.controller';
 import { BudgetCheckProcessor } from '../../../src/budgets/budget-check.processor';
+import { BudgetEmailProcessor } from '../../../src/budgets/budget-email.processor';
 import { BudgetHourlyPassProcessor } from '../../../src/budgets/budget-hourly-pass.processor';
-import { BUDGET_CHECK_QUEUE } from '../../../src/budgets/budgets.types';
+import { BUDGET_CHECK_QUEUE, BUDGET_EMAIL_JOB, BUDGET_EMAIL_QUEUE } from '../../../src/budgets/budgets.types';
 import { DefaultsController } from '../../../src/defaults/defaults.controller';
 import { GatewayKeyService } from '../../../src/gateway/gateway-key.service';
 import { TranscriptionController } from '../../../src/transcription/transcription.controller';
@@ -23,7 +24,8 @@ import {
   type FakeBudgetOwner,
   type FakeBudgetSetting,
 } from '../../support/fake-bifrost';
-import type { FakeCoalescingQueue } from '../../support/infra-fakes';
+import type { FakeCoalescingQueue, QueuedJob } from '../../support/infra-fakes';
+import type { FakeMailgun } from '../../support/fake-mailgun';
 import {
   createObservationSeam,
   type ObservationSeam,
@@ -60,9 +62,17 @@ const DICTATION_BODY = [
 
 @Module({
   controllers: [UsageController, DefaultsController, TranscriptionController],
-  providers: [BudgetCheckProcessor, BudgetHourlyPassProcessor, TranscriptionService],
+  providers: [BudgetCheckProcessor, BudgetHourlyPassProcessor, BudgetEmailProcessor, TranscriptionService],
 })
 class BudgetRoutesModule {}
+
+export const PLATFORM_URL = 'https://opsiforce.example-org.test';
+
+export type BudgetNotification = typeof budgetNotifications.$inferSelect;
+
+export interface BudgetsHarnessOptions {
+  mailgun?: FakeMailgun;
+}
 
 export interface TestProjectFixture {
   project: ObservedProject;
@@ -82,6 +92,12 @@ export interface BudgetsHarness {
   runEnded: (project: ObservedProject, error?: RunError) => Promise<void>;
   dictate: (project: ObservedProject) => Promise<number>;
   runChecksDueWithin: (ms: number) => Promise<void>;
+  sendEmailsDueWithin: (ms: number) => Promise<void>;
+  sendEmailsWhile: (during: () => Promise<void>) => Promise<void>;
+  runEmailJobAgain: (notificationId: string) => Promise<void>;
+  queuedEmails: () => QueuedJob[];
+  notificationsOf: (projectId: string) => Promise<BudgetNotification[]>;
+  emailOf: (userId: string) => Promise<string>;
   checkAfterRun: (project: ObservedProject) => Promise<void>;
   hourlyPass: () => Promise<void>;
   forgetHourlyPasses: () => Promise<void>;
@@ -96,12 +112,29 @@ async function latestBudgets(stream: AgentStatusStream, projectId: string, count
   return stream.budgetsOf(projectId).at(-1) ?? [];
 }
 
-export async function createBudgetsHarness(): Promise<BudgetsHarness> {
+async function giveEmail(member: MemberFixture): Promise<void> {
+  await db
+    .update(users)
+    .set({ email: `author-${member.userId.slice(0, 8)}@example.test` })
+    .where(eq(users.id, member.userId));
+}
+
+async function giveAuthor(project: ObservedProject): Promise<ObservedProject> {
+  await giveEmail(project.member);
+  await db.update(projects).set({ createdBy: project.member.userId }).where(eq(projects.id, project.projectId));
+  return project;
+}
+
+export async function createBudgetsHarness(options: BudgetsHarnessOptions = {}): Promise<BudgetsHarness> {
   const bifrost = await startFakeBifrost();
   let seam: ObservationSeam;
   try {
     seam = await createObservationSeam({
-      env: bifrost.env,
+      env: {
+        ...bifrost.env,
+        ...(options.mailgun ? { ...options.mailgun.env, MAILGUN_TIMEOUT_MS: '500' } : {}),
+        OPSIFORCE_PUBLIC_URL: PLATFORM_URL,
+      },
       modules: [BudgetRoutesModule],
       realServices: [BifrostService],
     });
@@ -112,6 +145,8 @@ export async function createBudgetsHarness(): Promise<BudgetsHarness> {
   const { app } = seam;
   const checks = app.get<FakeCoalescingQueue>(getQueueToken(BUDGET_CHECK_QUEUE));
   const processor = app.get(BudgetCheckProcessor);
+  const emails = app.get<FakeCoalescingQueue>(getQueueToken(BUDGET_EMAIL_QUEUE));
+  const emailProcessor = app.get(BudgetEmailProcessor);
 
   async function ownerOf(projectId: string, level: BudgetLevel): Promise<FakeBudgetOwner> {
     if (level === 'chat') return { virtualKey: bifrost.chatKeyOf(projectId).id };
@@ -126,6 +161,10 @@ export async function createBudgetsHarness(): Promise<BudgetsHarness> {
     return level === 'project' ? { team: id } : { customer: id };
   }
 
+  function sendEmails(until: number): Promise<void> {
+    return emails.drain((job) => emailProcessor.process(job as unknown as Job), until);
+  }
+
   function runChecksDueWithin(ms: number): Promise<void> {
     return checks.drain((job) => processor.process(job as unknown as Job), Date.now() + ms);
   }
@@ -133,6 +172,7 @@ export async function createBudgetsHarness(): Promise<BudgetsHarness> {
   async function createTestProject(): Promise<TestProjectFixture> {
     const tenant = await createTenant(app);
     const member = await addMember(app, tenant, ['can_use_public_api', 'can_manage_agents']);
+    await giveEmail(member);
     const builderAgent = await seedLiveAgent(tenant.tenantId, member.userId);
     const testedAgent = await seedLiveAgent(tenant.tenantId, member.userId, { visibility: 'private' });
     const chatId = await createProject(app, tenant, { agentId: builderAgent.id, createdBy: member.userId });
@@ -166,7 +206,7 @@ export async function createBudgetsHarness(): Promise<BudgetsHarness> {
     app,
     bifrost,
     seam,
-    createProject: () => seam.createRunningProject(),
+    createProject: async () => giveAuthor(await seam.createRunningProject()),
     createSiblingProject: (project) => createProject(app, project.tenant, { title: 'Sibling' }),
     createTestProject,
     memberWith: (project, permissions) => addMember(app, project.tenant, permissions),
@@ -189,6 +229,28 @@ export async function createBudgetsHarness(): Promise<BudgetsHarness> {
         })
       ).statusCode,
     runChecksDueWithin,
+    sendEmailsDueWithin: (ms) => sendEmails(Date.now() + ms),
+    sendEmailsWhile: async (during) => {
+      const sending = sendEmails(Date.now());
+      await during();
+      await sending;
+    },
+    queuedEmails: () => emails.jobs(),
+    runEmailJobAgain: async (notificationId) => {
+      await emails.add(BUDGET_EMAIL_JOB, { notificationId }, { jobId: `budget-email-${notificationId}` });
+      await sendEmails(Date.now());
+    },
+    notificationsOf: (projectId) =>
+      db
+        .select()
+        .from(budgetNotifications)
+        .where(eq(budgetNotifications.projectId, projectId))
+        .orderBy(budgetNotifications.createdAt),
+    emailOf: async (userId) => {
+      const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId));
+      if (!user?.email) throw new Error(`User ${userId} has no email`);
+      return user.email;
+    },
     checkAfterRun: async (project) => {
       await runEnded(project);
       await runChecksDueWithin(RUN_ENDED_CHECK_DELAY_MS);

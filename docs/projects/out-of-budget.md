@@ -5,7 +5,7 @@ terms: [Out of budget, Nearly out of budget, Warning threshold]
 
 # Out of budget
 
-> How do a [Project](../../GLOSSARY.md)'s sidebar row and its banner learn that a Budget it spends against is used up or nearly, and when does that sign clear?
+> How do a [Project](../../GLOSSARY.md)'s sidebar row and its banner learn that a Budget it spends against is used up or nearly, when does that sign clear, and who is emailed about it?
 
 ## How it works
 
@@ -48,9 +48,19 @@ An App-only Budget that jumps past both the Warning threshold and its cap within
 - `GET` and `PUT /defaults/global/budget-notifications` read and set the three platform values and need `can_manage_platform_defaults` ([Permissions](../organization/permissions.md)).
 - A threshold outside 1 to 99, or not a whole number, is refused with a 400.
 - A change shows at once: the stream sends every Project whose sign the new values change from the stored states, even when Bifrost can't be read, and then the change's check reads Bifrost, so a threshold lowered below today's spend turns the Project amber right away.
-- The two email settings are stored and shown; no budget email is sent yet.
+- The out-of-budget email setting decides whether a used-up Budget is emailed ([Budget emails](#budget-emails)); the warning email is stored and shown, and no warning email is sent yet.
 - [Project settings](../organization/settings.md) shows them on the Budgets tab under the Budget rows, as "Budget notifications": "Warning email", "Warning threshold" (a number then "% of each Budget", with the note that the sidebar and the banner turn amber at this point whether or not the warning email is on) and "Out-of-budget email". Each row's footer reads "Platform default", or "Changed for this Project · Use the platform default (off|80%|on)", whose link sets it back to follow the platform; the change is kept on Save.
 - The Defaults page's New organizations tab has its own "Budget notifications" card with the same three rows for "each Project’s author" and no footers, under its own caption, since the tab's "These seed every new organization" is false for values followed live.
+
+### Budget emails
+
+- Only the Project's author is emailed, the user in `projects.created_by`; for a Project an agent created, that is the human who asked for it ([ADR-0062](../adr/0062-a-pod-calls-the-platform-api-as-the-human-who-created-its-project-bounded-to-what-it-created-or-names.md)). The Organization's Budget never emails, and a pool slot, which has no author, is never emailed about.
+- When the Project's own, chat or App Budget runs out, the author gets one email with the subject `"<Project>" is out of budget`. It names the Budget ("The Project’s budget", "The chat budget" or "The App budget"), gives its spend of its cap, says what stops working and that it "resets on <date> (UTC) or someone raises it", and has an "Open Project Settings" button to `<OPSIFORCE_PUBLIC_URL>/projects/<id>?settings=budgets`. Its footer says the author gets it for creating the Project in that Organization, that someone who manages the Project's budget can change or turn off these emails in Project settings, and that replies aren't read. Amounts and dates come from the stored `budget_states` row.
+- At most one email goes out per Budget, kind, period and cap. Each check inserts a `budget_notifications` row for every crossing it sees, unique on Project, Budget, kind, period start and cap, so a repeat check inserts nothing, and only the insert that succeeds queues a send. The Budget's next period, or a raised cap that runs out again, is a new key and emails again ([ADR-0110](../adr/0110-budget-crossings-are-found-by-reading-bifrost-after-activity-and-in-an-hourly-pass-and-each-email-is-a-unique-notification-row.md)).
+- A row is born `skipped`, with its `skip_reason`, and is never sent: `email_off` when the Project's out-of-budget email is off, `first_sight` when the check is the first to see that Budget at all, so the first deploy emails nothing about crossings that already exist, and `mail_not_configured` when the `Mailer` is disabled ([Outgoing email](../operations/outgoing-email.md)). Turning the email on or configuring mail later never sends an old crossing.
+- The send runs on the `budget-emails` queue, never inside a request: job id `budget-email-<row id>`, five attempts, exponential backoff from one minute. The worker first moves the row from `pending` to `sending` in one conditional update, and a job that claims nothing sends nothing.
+- Mailgun's answer settles the row: accepted becomes `sent` with Mailgun's id and `sent_at`; a 429, a refused connection or a DNS failure goes back to `pending` and the job is retried, and becomes `failed` when the fifth attempt is still refused that way; any other 4xx becomes `failed`; a 5xx or a timeout becomes `unknown` and is never retried.
+- Each email has a hand-written plain-text part, the header `Auto-Submitted: auto-generated`, the Mailgun variable `v:notification-id=<row id>`, tracking off and no BCC.
 
 ### The sign
 
@@ -85,11 +95,16 @@ A Budget's state, recomputed on every read of its stored row.
 - When a customer, team or key no longer exists in Bifrost, a check of one Project or Organization skips its Budget and still stores the others; a check of every Project, which only sees the Budgets Bifrost lists, stores it as having no cap.
 - When Bifrost is not configured, nothing is checked and no row is ever crossed.
 - A run that ends while its Project's check is already running adds no second check.
+- A budget email whose author has no email address, or whose Budget has no stored row, becomes `failed` without a send.
+- When the `budget-emails` queue can't take a send, the backend logs a warning and the row stays `pending` with no job behind it.
 - When the Project is a Test Project shown beside its Builder chat, "Raise the budget" leaves the Builder for the Project's own page, where Project settings opens.
 
 ## Code
 
 - `backend/src/budgets/` — `checkBudgets`, the `budget-checks` queue and its worker, the hourly pass, the state rules and the stored states.
+- `backend/src/budgets/budget-notifications.ts` — the `budget_notifications` rows a check inserts and why one is born `skipped`.
+- `backend/src/budgets/budget-email.processor.ts` — the `budget-emails` worker: the claim, the send and the row's outcome.
+- `backend/src/budgets/budget-emails.ts` — the out-of-budget email's subject, text and HTML.
 - `backend/src/bifrost/usage.controller.ts` — the Budget and notification setting edits that check at once.
 - `backend/src/budgets/notification-settings.ts` — the effective settings, a Project's overrides and the platform defaults.
 - `backend/src/defaults/defaults.controller.ts` — the platform notification defaults' routes.
@@ -106,4 +121,5 @@ A Budget's state, recomputed on every read of its stored row.
 - [LLM Gateway](../gateways/llm-gateway.md) — where the four Budgets live and how Bifrost enforces them.
 - [Agent Status](../agent-system/agent-status.md) — the stream the `budget` event rides and the `run.ended` that schedules a check.
 - [Test Project](../agent-system/test-project.md) — the Reset that clears spend and checks at once.
+- [Outgoing email](../operations/outgoing-email.md) — the `Mailer` the budget emails go through, and reading them in Mailpit.
 - [Defaults](../organization/defaults.md) — the caps a new Budget starts from, and the platform notification defaults.

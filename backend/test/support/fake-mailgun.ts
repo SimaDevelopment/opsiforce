@@ -14,6 +14,8 @@ export interface ReceivedMail {
   html: string;
   headers: Record<string, string>;
   variables: Record<string, string>;
+  options: Record<string, string>;
+  bcc: string;
   answer: MailgunReply;
 }
 
@@ -66,6 +68,8 @@ async function parse(req: IncomingMessage): Promise<Omit<ReceivedMail, 'answer'>
     html: field('html'),
     headers: prefixed(form, 'h:'),
     variables: prefixed(form, 'v:'),
+    options: prefixed(form, 'o:'),
+    bcc: field('bcc'),
   };
 }
 
