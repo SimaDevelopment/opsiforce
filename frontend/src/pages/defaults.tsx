@@ -1,16 +1,17 @@
-import { Show, createMemo, createSignal, onMount, type JSX } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onMount, type JSX } from 'solid-js';
 import { useQueryClient } from '@tanstack/solid-query';
 import { createAppQuery } from '~/lib/create-app-query';
 import { toast } from '~/lib/toast';
-import { api, type TimeoutDefaults, type BudgetDefaults } from '~/api/client';
+import { api, type TimeoutDefaults, type BudgetDefaults, type BudgetNotificationSettings } from '~/api/client';
 import { usePermissions } from '~/api/permissions';
-import { Archive, Clock, CircleDollarSign, SlidersHorizontal } from '~/components/icons';
+import { Archive, Clock, CircleDollarSign, Mail, SlidersHorizontal } from '~/components/icons';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '~/components/ui/tabs';
 import { Button } from '~/components/ui/button';
 import { SettingsSection } from '~/components/settings/settings-section';
 import { TimeoutRow } from '~/components/ui/timeout-row';
 import { BudgetRow } from '~/components/ui/budget-row';
 import { InactivityCleanupFields, createInactivityCleanupDraft } from '~/components/inactivity-cleanup-fields';
+import { BudgetNotificationFields, createBudgetNotificationDraft } from '~/components/budget-notification-fields';
 import { MIN_IDLE_TIMEOUT_LABEL, MIN_IDLE_TIMEOUT_MS, msToUnit, unitToMs } from '~/lib/duration-units';
 
 type Scope = 'global' | 'tenant';
@@ -86,6 +87,9 @@ function DefaultsForm(props: { scope: Scope }) {
         {(data) => <InactivityCleanupSection scope={props.scope} base={base()} data={data()} onSaved={invalidate} />}
       </Show>
       <Show when={budgets.data}>{(data) => <BudgetsSection base={base()} data={data()} onSaved={invalidate} />}</Show>
+      <Show when={props.scope === 'global'}>
+        <BudgetNotificationsSection />
+      </Show>
     </div>
   );
 }
@@ -311,6 +315,56 @@ function BudgetsSection(props: { base: string; data: BudgetDefaults; onSaved: ()
         }}
       />
     </SectionCard>
+  );
+}
+
+function BudgetNotificationsSection() {
+  const qc = useQueryClient();
+  const queryKey = ['defaults', 'global', 'budget-notifications'];
+  const draft = createBudgetNotificationDraft();
+  const [saving, setSaving] = createSignal(false);
+  const settings = createAppQuery(() => ({
+    queryKey,
+    queryFn: () => api.get<BudgetNotificationSettings>('/defaults/global/budget-notifications'),
+  }));
+
+  createEffect(() => {
+    if (settings.data) draft.loadPlatform(settings.data);
+  });
+
+  async function save() {
+    if (draft.invalid()) return;
+    setSaving(true);
+    try {
+      const saved = await api.put<BudgetNotificationSettings>(
+        '/defaults/global/budget-notifications',
+        draft.toOverrides()
+      );
+      draft.loadPlatform(saved);
+      await qc.invalidateQueries({ queryKey });
+      toast.success('Budget notifications updated');
+    } catch {
+      toast.error('Failed to save budget notifications');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Show when={settings.data}>
+      <SectionCard
+        icon={<Mail class="w-4 h-4 text-muted-foreground" />}
+        title="Budget notifications"
+        saving={saving()}
+        dirty={draft.dirty() && !draft.invalid()}
+        onSave={save}
+      >
+        <p class="text-xs text-muted-foreground text-pretty">
+          Every Project follows these unless its own settings change them. Changes apply right away.
+        </p>
+        <BudgetNotificationFields draft={draft} author="each Project’s author" disabled={saving()} />
+      </SectionCard>
+    </Show>
   );
 }
 

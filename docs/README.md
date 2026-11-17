@@ -34,7 +34,7 @@
 - [Desktop](projects/desktops.md) — the pod's one GUI display, how it streams to the preview panel and how the Agent hands it over
 - [File Downloads](projects/file-downloads.md) — how a `/workspace/...` chat link becomes a download
 - [Dictation](projects/dictation.md) — speech into the prompt draft and what decides availability
-- [Out of budget](projects/out-of-budget.md) — reading a Project's four Budgets back from Bifrost, Nearly out and Out of budget, the sidebar row's sign and the banner under the Project header
+- [Out of budget](projects/out-of-budget.md) — reading a Project's four Budgets back from Bifrost, Nearly out and Out of budget, the notification settings and their platform defaults, the sidebar row's sign and the banner under the Project header
 
 **Agent system** (`agent-system/`)
 - [Agent](agent-system/agent.md) — the profile, how it reaches a workspace, the model and the model catalog

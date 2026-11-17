@@ -363,7 +363,12 @@ export const projectSettings = pgTable("project_settings", {
   timezone: text("timezone").notNull().default("UTC"),
   requestLogMode: requestLogModeEnum("request_log_mode").notNull().default("full"),
   requestLogBodyLimit: integer("request_log_body_limit").notNull().default(256 * 1024),
-})
+  warningEmail: boolean("warning_email"),
+  warningThresholdPercent: integer("warning_threshold_percent"),
+  outOfBudgetEmail: boolean("out_of_budget_email"),
+}, (table) => [
+  check("project_settings_warning_threshold_check", sql`${table.warningThresholdPercent} between 1 and 99`),
+])
 
 export const projectPodSettings = pgTable("project_pod_settings", {
   projectId: text("project_id")

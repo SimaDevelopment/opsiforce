@@ -15,6 +15,7 @@ import {
   type BudgetCheckJobData,
   type BudgetCheckOptions,
   type BudgetCheckScope,
+  type CrossedBudget,
 } from './budgets.types';
 
 const PROJECTS_READ_AT_ONCE = 10;
@@ -107,7 +108,23 @@ export class BudgetChecks {
     const now = new Date();
     const before = await crossedBudgetsOf(projectIds, now);
     await writeBudgetStates(readings, now);
-    const after = await crossedBudgetsOf(projectIds, now);
+    await this.publishChanged(projectIds, before, await crossedBudgetsOf(projectIds, now));
+  }
+
+  async checkAfterSettingsChange<T>(scope: BudgetCheckScope, change: () => Promise<T>): Promise<T> {
+    const projectIds = (await projectsOf(scope)).map((project) => project.projectId);
+    const before = await crossedBudgetsOf(projectIds);
+    const result = await change();
+    await this.publishChanged(projectIds, before, await crossedBudgetsOf(projectIds));
+    await this.checkAfterChange(scope);
+    return result;
+  }
+
+  private async publishChanged(
+    projectIds: readonly string[],
+    before: Map<string, CrossedBudget[]>,
+    after: Map<string, CrossedBudget[]>
+  ): Promise<void> {
     const changed = projectIds.filter(
       (projectId) => JSON.stringify(before.get(projectId)) !== JSON.stringify(after.get(projectId))
     );
@@ -179,9 +196,9 @@ function projectsIn(scope: BudgetCheckScope): SQL | undefined {
   return eq(projects.tenantId, scope.tenantId);
 }
 
-async function budgetOwnersIn(scope: BudgetCheckScope): Promise<ProjectBudgetOwners[]> {
+async function projectsOf(scope: BudgetCheckScope) {
   if (scope !== 'all' && 'projectIds' in scope && scope.projectIds.length === 0) return [];
-  const rows = await db
+  return db
     .select({
       projectId: projects.id,
       tenantId: projects.tenantId,
@@ -191,6 +208,10 @@ async function budgetOwnersIn(scope: BudgetCheckScope): Promise<ProjectBudgetOwn
     .from(projects)
     .leftJoin(tenants, eq(tenants.id, projects.tenantId))
     .where(projectsIn(scope));
+}
+
+async function budgetOwnersIn(scope: BudgetCheckScope): Promise<ProjectBudgetOwners[]> {
+  const rows = await projectsOf(scope);
   if (rows.length === 0) return [];
   const keys = await db
     .select({

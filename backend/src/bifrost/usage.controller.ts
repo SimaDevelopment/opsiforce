@@ -8,6 +8,11 @@ import { CurrentUser, type UserContext } from '../user/user.decorator';
 import { UserService } from '../user/user.service';
 import { RequirePermission } from '../permission/permission.guard';
 import { BudgetChecks } from '../budgets/budget-checks.service';
+import {
+  projectNotificationSettings,
+  updateProjectNotificationSettings,
+  type ProjectBudgetNotificationSettings,
+} from '../budgets/notification-settings';
 import type {
   KeyType,
   BifrostBudget,
@@ -134,6 +139,31 @@ export class UsageController {
     await this.budgetChecks.checkAfterChange({ projectId: id });
 
     return toBudgetResponse(budget ?? null);
+  }
+
+  @Get('projects/:id/budget-notifications')
+  async getProjectBudgetNotifications(
+    @Param('id') id: string,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ): Promise<ProjectBudgetNotificationSettings> {
+    await this.requireVisibleProject(id, tenant, user);
+    return projectNotificationSettings(id);
+  }
+
+  @Put('projects/:id/budget-notifications')
+  @RequirePermission('can_manage_project_budget_settings')
+  async updateProjectBudgetNotifications(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ): Promise<ProjectBudgetNotificationSettings> {
+    await this.requireVisibleProject(id, tenant, user);
+    await this.budgetChecks.checkAfterSettingsChange({ projectId: id }, () =>
+      updateProjectNotificationSettings(id, body)
+    );
+    return projectNotificationSettings(id);
   }
 
   @Get('tenant/budget')

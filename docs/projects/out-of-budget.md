@@ -13,7 +13,7 @@ terms: [Out of budget, Nearly out of budget, Warning threshold]
 
 - A Project spends against four [Budgets](../../GLOSSARY.md) at once: its [Organization](../../GLOSSARY.md)'s, its own, its chat side's (the `chat` key) and its App side's (the `backend` key), each a Bifrost customer, team or virtual key Budget ([LLM Gateway](../gateways/llm-gateway.md)).
 - A Budget is [Out of budget](../../GLOSSARY.md) when its spend is at or past its cap, Bifrost's own rule, and [Nearly out of budget](../../GLOSSARY.md) when its spend is at or past the [Warning threshold](../../GLOSSARY.md) share of its cap; a Budget with no cap is never either.
-- The Warning threshold is the platform's, a whole percent from 1 to 99 kept in `global_budget_notification_defaults` and seeded at 80%; the Organization's Budget is judged by each Project's threshold, so one Organization Budget can be crossed for one Project and not another.
+- The Warning threshold is a whole percent from 1 to 99, the Project's own or the platform default it follows ([Notification settings](#notification-settings)); the Organization's Budget is judged by each Project's threshold, so one Organization Budget can be crossed for one Project and not another.
 
 ### Reading the Budgets back
 
@@ -23,7 +23,7 @@ terms: [Out of budget, Nearly out of budget, Warning threshold]
 - A chat run that ends, whether it finished, failed or was interrupted, checks its Project 15 seconds later, on the `budget-checks` queue with the Project id as the job id, so a burst of run ends is one check and Bifrost has written the run's spend by then ([Agent Status](../agent-system/agent-status.md)).
 - A chat run refused because a Budget ran out ends with the observer's `run.ended` carrying `error: {type: "provider.quota", status: 402}`, and that checks its Project at once, so the sign appears beside the chat's own error; the 15-second check still follows, and alone covers pods whose observer posts no `error`.
 - That immediate check reads the two key Budgets from Bifrost's memory (`from_memory=true`), the only Budgets Bifrost serves live; the Project's and the Organization's are read from Bifrost's database, which it writes every 10 seconds, as every other check reads all four.
-- Changing a Project's own or key Budget, a [Reset (Test Project)](../agent-system/test-project.md) and a [Dictation](dictation.md) refused with a 402 check that Project at once; changing the Organization's Budget checks every Project of the Organization at once.
+- Changing a Project's own or key Budget or its notification settings, a [Reset (Test Project)](../agent-system/test-project.md) and a [Dictation](dictation.md) refused with a 402 check that Project at once; changing the Organization's Budget checks every Project of the Organization at once, and changing a platform notification default checks every Project.
 - An hourly pass (`budget-hourly-pass` queue, at minute 43 UTC) asks Bifrost's request log which keys made requests since five minutes before the last pass (`rankings/by-dimension` with `all=true`, a UTC `start_time` and no `end_time`) and checks the Projects behind them; refused requests are logged too, so a published App spending while nobody chats, or one being refused, is found, and a `run.ended` that never arrived is caught up. Its cost follows the traffic since the last pass, not the number of Projects. The time of the last pass that finished is kept in `budget_hourly_pass`.
 - A check of every Project reads all of Bifrost's Budgets in one call and maps key Budgets back to their keys through the virtual-key model configs, read 100 a page. The hourly pass runs it instead when no pass has finished yet, as on the first deploy, and when the request log can't be read.
 
@@ -33,11 +33,24 @@ terms: [Out of budget, Nearly out of budget, Warning threshold]
 |---|---|
 | A chat run | 15 seconds after the run ends |
 | A chat run or a Dictation refused with a 402 | at once |
-| One of our Budget edits or a Reset | at once |
+| One of our Budget or notification setting edits, or a Reset | at once |
 | A published App, or anything whose run end never arrived | by the next hourly pass, within the hour |
 | Anything at all, after the first deploy | by the first hourly pass, within the hour |
 
 An App-only Budget that jumps past both the Warning threshold and its cap within one hour is seen once, already Out of budget.
+
+### Notification settings
+
+- Three settings decide a Project's budget emails and its amber sign: the warning email (on or off), the Warning threshold, and the out-of-budget email (on or off). One set covers the Project's own, chat and App Budgets; the Organization's Budget never emails, and there is no Organization layer.
+- The platform defaults live in `global_budget_notification_defaults`, one row seeded warning email off, 80% and out-of-budget email on, and every Project follows them live: they seed nothing, so a change reaches every Project that has not changed its own at once ([Defaults](../organization/defaults.md)).
+- A Project's own values are three nullable columns on `project_settings`; NULL follows the platform, a value overrides it, the follow-unless-overridden rule of [ADR-0076](../adr/0076-organization-limits-are-key-value-rows-that-follow-the-platform-value-unless-overridden.md).
+- `GET /usage/projects/:id/budget-notifications` answers each setting's effective value, its source (`platform` or `project`) and the platform default, to any member who can see the Project; `PUT` takes all three, each a value or `null` to follow the platform again, and needs `can_manage_project_budget_settings`.
+- `GET` and `PUT /defaults/global/budget-notifications` read and set the three platform values and need `can_manage_platform_defaults` ([Permissions](../organization/permissions.md)).
+- A threshold outside 1 to 99, or not a whole number, is refused with a 400.
+- A change shows at once: the stream sends every Project whose sign the new values change from the stored states, even when Bifrost can't be read, and then the change's check reads Bifrost, so a threshold lowered below today's spend turns the Project amber right away.
+- The two email settings are stored and shown; no budget email is sent yet.
+- [Project settings](../organization/settings.md) shows them on the Budgets tab under the Budget rows, as "Budget notifications": "Warning email", "Warning threshold" (a number then "% of each Budget", with the note that the sidebar and the banner turn amber at this point whether or not the warning email is on) and "Out-of-budget email". Each row's footer reads "Platform default", or "Changed for this Project · Use the platform default (off|80%|on)", whose link sets it back to follow the platform; the change is kept on Save.
+- The Defaults page's New organizations tab has its own "Budget notifications" card with the same three rows for "each Project’s author" and no footers, under its own caption, since the tab's "These seed every new organization" is false for values followed live.
 
 ### The sign
 
@@ -77,17 +90,20 @@ A Budget's state, recomputed on every read of its stored row.
 ## Code
 
 - `backend/src/budgets/` — `checkBudgets`, the `budget-checks` queue and its worker, the hourly pass, the state rules and the stored states.
-- `backend/src/bifrost/usage.controller.ts` — the Budget edits that check at once.
+- `backend/src/bifrost/usage.controller.ts` — the Budget and notification setting edits that check at once.
+- `backend/src/budgets/notification-settings.ts` — the effective settings, a Project's overrides and the platform defaults.
+- `backend/src/defaults/defaults.controller.ts` — the platform notification defaults' routes.
 - `backend/src/transcription/transcription.controller.ts` — the refused Dictation that checks at once.
 - `opencode-plugins/observer/observe.ts` — the `error` a failed run's `run.ended` carries.
 - `backend/src/project/agent-status-stream.controller.ts` — the `budget` event on the agent-status stream.
 - `frontend/src/api/agent-status.ts` — the per-Project store of crossed Budgets and the minute clock that drops a reset one.
 - `frontend/src/lib/budget-sign.ts` — which Budget the row and the banner show, the row's label and tooltip, and the banner's copy.
 - `frontend/src/components/project/out-of-budget-banner.tsx` — the banner, its raise action and the amber dismissal.
+- `frontend/src/components/budget-notification-fields.tsx` — the three notification rows Project settings and the Defaults page share.
 
 ## Related
 
 - [LLM Gateway](../gateways/llm-gateway.md) — where the four Budgets live and how Bifrost enforces them.
 - [Agent Status](../agent-system/agent-status.md) — the stream the `budget` event rides and the `run.ended` that schedules a check.
 - [Test Project](../agent-system/test-project.md) — the Reset that clears spend and checks at once.
-- [Defaults](../organization/defaults.md) — the caps a new Budget starts from.
+- [Defaults](../organization/defaults.md) — the caps a new Budget starts from, and the platform notification defaults.

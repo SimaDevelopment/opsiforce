@@ -4,7 +4,14 @@ import { useQueryClient } from '@tanstack/solid-query';
 import { projectKeys } from '~/api/projects';
 import { workspaceKeys } from '~/api/workspaces';
 import { createAppQuery } from '~/lib/create-app-query';
-import { api, podClassApi, type InactivityCleanup, type Project, type RequestLogMode } from '~/api/client';
+import {
+  api,
+  podClassApi,
+  type InactivityCleanup,
+  type Project,
+  type ProjectBudgetNotificationSettings,
+  type RequestLogMode,
+} from '~/api/client';
 import { usePermissions } from '~/api/permissions';
 import { useRestartProjectEnvironment } from '~/api/environments';
 import { Archive, CircleDollarSign, Clock, Cpu, RotateCcw, ScrollText, Trash2 } from '~/components/icons';
@@ -17,6 +24,7 @@ import { RequestLoggingControls } from '~/components/ui/request-logging-controls
 import { ResourcesSelector } from '~/components/resources/resources-selector';
 import { createResourcesDraft } from '~/components/resources/resources-draft';
 import { InactivityCleanupFields, createInactivityCleanupDraft } from '~/components/inactivity-cleanup-fields';
+import { BudgetNotificationFields, createBudgetNotificationDraft } from '~/components/budget-notification-fields';
 import { usePodClassCatalog } from '~/api/pod-classes';
 import {
   CLEANUP_STEPS,
@@ -90,6 +98,7 @@ export function ProjectSettings(props: {
   const [loggingBodyLimitKb, setLoggingBodyLimitKb] = createSignal('');
   const podDraft = createResourcesDraft();
   const cleanupDraft = createInactivityCleanupDraft();
+  const notificationDraft = createBudgetNotificationDraft();
   const [budgetsDirty, setBudgetsDirty] = createSignal(false);
   const [timeoutsDirty, setTimeoutsDirty] = createSignal(false);
   const [loggingDirty, setLoggingDirty] = createSignal(false);
@@ -141,6 +150,17 @@ export function ProjectSettings(props: {
     }
   });
 
+  const budgetNotifications = createAppQuery(() => ({
+    queryKey: ['projects', props.projectId, 'budget-notifications'],
+    queryFn: () =>
+      api.get<ProjectBudgetNotificationSettings>(`/usage/projects/${props.projectId}/budget-notifications`),
+    enabled: props.open,
+  }));
+
+  createEffect(() => {
+    if (budgetNotifications.data) notificationDraft.loadProject(budgetNotifications.data);
+  });
+
   createEffect(() => {
     if (project.data) {
       const agent = msToUnit(project.data.timeoutIdle);
@@ -178,7 +198,7 @@ export function ProjectSettings(props: {
 
   const isDirty = () =>
     currentTab() === 'budgets'
-      ? budgetsDirty()
+      ? budgetsDirty() || notificationDraft.dirty()
       : currentTab() === 'timeouts'
         ? timeoutsDirty()
         : currentTab() === 'logging'
@@ -207,7 +227,7 @@ export function ProjectSettings(props: {
       if (currentTab() === 'budgets') {
         const updates: Promise<unknown>[] = [];
         const projectBudgetValue = parseFloat(projectBudgetDraft());
-        if (!isNaN(projectBudgetValue)) {
+        if (budgetsDirty() && !isNaN(projectBudgetValue)) {
           updates.push(
             api.put(`/usage/projects/${props.projectId}/budget`, {
               maxBudget: projectBudgetValue,
@@ -215,7 +235,7 @@ export function ProjectSettings(props: {
             })
           );
         }
-        for (const [keyType, draft] of Object.entries(budgetDrafts())) {
+        for (const [keyType, draft] of budgetsDirty() ? Object.entries(budgetDrafts()) : []) {
           updates.push(
             api.put(`/usage/projects/${props.projectId}/budgets`, {
               keyType,
@@ -224,10 +244,21 @@ export function ProjectSettings(props: {
             })
           );
         }
+        if (notificationDraft.dirty()) {
+          updates.push(
+            api
+              .put<ProjectBudgetNotificationSettings>(
+                `/usage/projects/${props.projectId}/budget-notifications`,
+                notificationDraft.toOverrides()
+              )
+              .then(notificationDraft.loadProject)
+          );
+        }
         await Promise.all(updates);
         await Promise.all([
           qc.invalidateQueries({ queryKey: ['projects', props.projectId, 'budgets'] }),
           qc.invalidateQueries({ queryKey: ['projects', props.projectId, 'budget'] }),
+          qc.invalidateQueries({ queryKey: ['projects', props.projectId, 'budget-notifications'] }),
         ]);
         toast.success('Budgets updated');
       } else if (currentTab() === 'timeouts') {
@@ -349,6 +380,13 @@ export function ProjectSettings(props: {
             )}
           </For>
         </Show>
+        <div class="space-y-0.5 pt-3">
+          <h3 class="text-xs font-medium text-foreground">Budget notifications</h3>
+          <p class="text-xs text-muted-foreground text-pretty">
+            One setting covers the Project, chat and App Budgets. The Organization budget never emails.
+          </p>
+        </div>
+        <BudgetNotificationFields draft={notificationDraft} author="the Project’s author" disabled={saving()} />
       </div>
     );
   }
@@ -459,9 +497,11 @@ export function ProjectSettings(props: {
   }
 
   const tabInvalid = () =>
-    currentTab() === 'resources'
-      ? Boolean(podDraft.limitError())
-      : currentTab() === 'cleanup' && cleanupDraft.invalid();
+    currentTab() === 'budgets'
+      ? notificationDraft.invalid()
+      : currentTab() === 'resources'
+        ? Boolean(podDraft.limitError())
+        : currentTab() === 'cleanup' && cleanupDraft.invalid();
 
   return (
     <>

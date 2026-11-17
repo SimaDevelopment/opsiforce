@@ -11,6 +11,7 @@ import { UsageController } from '../../../src/bifrost/usage.controller';
 import { BudgetCheckProcessor } from '../../../src/budgets/budget-check.processor';
 import { BudgetHourlyPassProcessor } from '../../../src/budgets/budget-hourly-pass.processor';
 import { BUDGET_CHECK_QUEUE } from '../../../src/budgets/budgets.types';
+import { DefaultsController } from '../../../src/defaults/defaults.controller';
 import { GatewayKeyService } from '../../../src/gateway/gateway-key.service';
 import { TranscriptionController } from '../../../src/transcription/transcription.controller';
 import { TranscriptionService } from '../../../src/transcription/transcription.service';
@@ -58,7 +59,7 @@ const DICTATION_BODY = [
 ].join('\r\n');
 
 @Module({
-  controllers: [UsageController, TranscriptionController],
+  controllers: [UsageController, DefaultsController, TranscriptionController],
   providers: [BudgetCheckProcessor, BudgetHourlyPassProcessor, TranscriptionService],
 })
 class BudgetRoutesModule {}

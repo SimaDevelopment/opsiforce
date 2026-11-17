@@ -687,6 +687,13 @@
       "when": 1792200003006,
       "tag": "0097_budget-hourly-pass",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1792200003007,
+      "tag": "0098_budget-notification-settings",
+      "breakpoints": true
     }
   ]
 }
