@@ -174,7 +174,7 @@ rows past 100 unless `all=true`, as Bifrost does.
 `Mailer` at a fake Mailgun (with a 500 ms `MAILGUN_TIMEOUT_MS`); without it mail isn't configured.
 `sendEmailsDueWithin(ms)` drains the `budget-emails` queue, retries included, up to that far ahead,
 `sendEmailsWhile(during)` drains it while `during` runs, `runEmailJobAgain(id)` queues a row's job a
-second time and runs it, and `notificationsOf(projectId)` / `queuedEmails()` / `emailOf(userId)` read
+second time and runs it, and `notificationsOf(projectId, kind?)` / `queuedEmails()` / `emailOf(userId)` read
 the `budget_notifications` rows, the queued sends and an author's address.
 
 Created providers take keys (`POST /api/providers/{p}/keys`, names unique across providers) and key

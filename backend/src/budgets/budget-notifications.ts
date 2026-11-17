@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
+import { db } from '../../db';
 import { budgetNotifications, projects } from '../../db/schema';
 import { crossingOf } from './budget-state';
 import { chunked, type BudgetTransaction, type StoredProjectBudget } from './budget-states';
@@ -11,6 +12,7 @@ const ROWS_INSERTED_AT_ONCE = 1000;
 interface Crossing {
   kind: BudgetNotificationKind;
   emailOn: boolean;
+  jumpedPastBoth?: boolean;
 }
 
 interface CurrentBudget extends StoredProjectBudget {
@@ -23,8 +25,13 @@ function isCurrentAndCapped(budget: StoredProjectBudget, now: Date): budget is C
 }
 
 function crossingsOf(budget: CurrentBudget, settings: BudgetNotificationSettings): Crossing[] {
-  if (crossingOf(budget.spent, budget.cap, settings.warningThresholdPercent) !== 'out') return [];
-  return [{ kind: 'out', emailOn: settings.outOfBudgetEmail }];
+  const crossing = crossingOf(budget.spent, budget.cap, settings.warningThresholdPercent);
+  if (crossing === 'nearly') return [{ kind: 'warning', emailOn: settings.warningEmail }];
+  if (crossing !== 'out') return [];
+  return [
+    { kind: 'warning', emailOn: settings.warningEmail, jumpedPastBoth: true },
+    { kind: 'out', emailOn: settings.outOfBudgetEmail },
+  ];
 }
 
 function skipReasonOf(
@@ -35,6 +42,7 @@ function skipReasonOf(
   if (!crossing.emailOn) return 'email_off';
   if (budget.firstSight) return 'first_sight';
   if (!mailEnabled) return 'mail_not_configured';
+  if (crossing.jumpedPastBoth) return 'jumped_past_both';
   return null;
 }
 
@@ -84,4 +92,8 @@ export async function recordCrossings(
     pending.push(...inserted.filter((row) => row.status === 'pending').map((row) => row.id));
   }
   return pending;
+}
+
+export async function forgetNotifications(projectId: string): Promise<void> {
+  await db.delete(budgetNotifications).where(eq(budgetNotifications.projectId, projectId));
 }

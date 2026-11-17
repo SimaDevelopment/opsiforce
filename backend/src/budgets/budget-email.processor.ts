@@ -6,7 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { budgetNotifications, budgetStates, projects, tenants, users } from '../../db/schema';
 import { Mailer, type MailMessage } from '../mail/mailer';
-import { outOfBudgetEmail } from './budget-emails';
+import { nearlyOutOfBudgetEmail, outOfBudgetEmail } from './budget-emails';
 import { BUDGET_EMAIL_QUEUE, type BudgetEmailJobData } from './budgets.types';
 
 type BudgetNotification = typeof budgetNotifications.$inferSelect;
@@ -93,7 +93,8 @@ export class BudgetEmailProcessor extends WorkerHost {
       )
       .where(eq(projects.id, notification.projectId));
     if (!facts?.to || facts.cap === null || facts.resetsAt === null) return null;
-    const email = outOfBudgetEmail({
+    const compose = notification.kind === 'warning' ? nearlyOutOfBudgetEmail : outOfBudgetEmail;
+    const email = compose({
       projectTitle: facts.title?.trim() || UNTITLED_PROJECT,
       organizationName: facts.organizationName,
       budget: notification.budget,

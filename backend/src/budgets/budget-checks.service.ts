@@ -8,7 +8,7 @@ import { BifrostApiError, BifrostService } from '../bifrost/bifrost.service';
 import type { BifrostBudget, BifrostBudgetRow, BifrostModelConfig } from '../bifrost/bifrost.types';
 import { Mailer } from '../mail/mailer';
 import { ProjectEventsService } from '../project/project-events.service';
-import { recordCrossings } from './budget-notifications';
+import { forgetNotifications, recordCrossings } from './budget-notifications';
 import { chunked, crossedBudgetsOf, writeBudgetStates, type BudgetOwner, type BudgetReading } from './budget-states';
 import {
   BUDGET_CHECK_JOB,
@@ -139,6 +139,11 @@ export class BudgetChecks {
       .catch((err: Error) => {
         this.logger.warn(`Could not queue budget email ${notificationId}: ${err.message}`);
       });
+  }
+
+  async checkAfterTestProjectReset(projectId: string): Promise<void> {
+    await forgetNotifications(projectId);
+    await this.checkAfterChange({ projectId });
   }
 
   async checkAfterSettingsChange<T>(scope: BudgetCheckScope, change: () => Promise<T>): Promise<T> {

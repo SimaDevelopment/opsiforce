@@ -224,7 +224,7 @@ describe('a Budget that runs out while mail isn’t configured', () => {
     await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
     await budgets.checkAfterRun(project);
 
-    expect(await budgets.notificationsOf(project.projectId)).toMatchObject([
+    expect(await budgets.notificationsOf(project.projectId, 'out')).toMatchObject([
       { budget: 'chat', kind: 'out', status: 'skipped', skipReason: 'mail_not_configured' },
     ]);
     expect(budgets.queuedEmails()).toEqual([]);

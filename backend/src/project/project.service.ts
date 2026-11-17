@@ -1627,7 +1627,7 @@ export class ProjectService implements OnApplicationBootstrap {
     await this.deliveryService.redeliverIntoWipedWorkspace(env.id);
     await this.projectEnvironmentService.patch(env.id, { sessionId: null });
     await this.bifrostService.resetProjectSpend(env.projectId);
-    await this.budgetChecks.checkAfterChange({ projectId: env.projectId });
+    await this.budgetChecks.checkAfterTestProjectReset(env.projectId);
 
     await this.requestEnvironmentStartup(await this.projectEnvironmentService.findById(env.id), {
       deleteExistingPod: false,

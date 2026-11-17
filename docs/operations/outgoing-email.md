@@ -26,3 +26,4 @@ The backend sends every email through one `Mailer` in `backend/src/mail/`, which
 - Locally, invite an App User from a Project's Users tab with the email box ticked: the invite appears in Mailpit, and the `mail-mock` resource logs its subject and Mailpit id.
 - With `mailpit` stopped, the same invite shows on the Users tab as an email that failed, with the link to copy.
 - Locally, run a Project's chat Budget out: one `"<Project>" is out of budget` email reaches its author in Mailpit, its "Open Project Settings" button opens Project settings on the Budgets tab, and the matching `budget_notifications` row is `sent`.
+- Locally, turn on a Project's warning email and run its chat Budget past the Warning threshold but not its cap: one `"<Project>" is nearly out of budget` email reaches its author in Mailpit, naming the percent used, the spend of the cap and the reset date.

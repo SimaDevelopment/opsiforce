@@ -34,7 +34,7 @@ export type ProjectBudgetLevel = Exclude<BudgetLevel, 'tenant'>;
 
 export type BudgetNotificationKind = 'warning' | 'out';
 
-export type BudgetNotificationSkipReason = 'email_off' | 'first_sight' | 'mail_not_configured';
+export type BudgetNotificationSkipReason = 'email_off' | 'first_sight' | 'mail_not_configured' | 'jumped_past_both';
 
 export interface BudgetCheckOptions {
   keysFromMemory?: boolean;

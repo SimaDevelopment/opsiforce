@@ -1,4 +1,5 @@
 import { mailButton, mailCard, mailHeading, mailLinkFallback, mailParagraph } from '../mail/mail-layout';
+import { percentUsed } from './budget-state';
 import type { ProjectBudgetLevel } from './budgets.types';
 
 export interface BudgetEmailFacts {
@@ -23,6 +24,12 @@ const BUDGET_NAMES: Record<ProjectBudgetLevel, string> = {
   app: 'The App budget',
 };
 
+const OWN_BUDGET_NAMES: Record<ProjectBudgetLevel, string> = {
+  project: 'its budget',
+  chat: 'its chat budget',
+  app: 'its App budget',
+};
+
 const WHAT_STOPS: Record<ProjectBudgetLevel, { stops: string; still: string }> = {
   project: { stops: 'The agent can’t answer and the App’s AI calls fail', still: '' },
   chat: { stops: 'The agent can’t answer', still: ' The App keeps working.' },
@@ -35,16 +42,12 @@ const RESET_DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZ
 
 const SETTINGS_ACTION = 'Open Project Settings';
 
-export function outOfBudgetEmail(facts: BudgetEmailFacts): BudgetEmail {
-  const subject = `"${facts.projectTitle}" is out of budget`;
-  const resets = `${RESET_DATE.format(facts.resetsAt)} (UTC)`;
-  const { stops, still } = WHAT_STOPS[facts.budget];
-  const body = `${BUDGET_NAMES[facts.budget]} is used up: ${usd.format(facts.spent)} of ${usd.format(facts.cap)} spent. ${stops} until it resets on ${resets} or someone raises it.${still}`;
+function budgetEmail(facts: BudgetEmailFacts, subject: string, body: string, preview: string): BudgetEmail {
   const footnote = `You’re getting this because you created ${facts.projectTitle} in ${facts.organizationName}. Someone who manages this Project’s budget can change or turn off these emails in the Project’s settings. Replies aren’t read.`;
   const text = [subject, '', body, '', `${SETTINGS_ACTION}: ${facts.settingsUrl}`, '', footnote].join('\n');
   const html = mailCard({
     title: subject,
-    preview: `${BUDGET_NAMES[facts.budget]} is used up. It resets on ${resets}.`,
+    preview,
     content: [
       mailHeading(subject),
       mailParagraph(body),
@@ -54,4 +57,31 @@ export function outOfBudgetEmail(facts: BudgetEmailFacts): BudgetEmail {
     footnote,
   });
   return { subject, text, html };
+}
+
+function resetDateOf(facts: BudgetEmailFacts): string {
+  return `${RESET_DATE.format(facts.resetsAt)} (UTC)`;
+}
+
+export function outOfBudgetEmail(facts: BudgetEmailFacts): BudgetEmail {
+  const resets = resetDateOf(facts);
+  const { stops, still } = WHAT_STOPS[facts.budget];
+  return budgetEmail(
+    facts,
+    `"${facts.projectTitle}" is out of budget`,
+    `${BUDGET_NAMES[facts.budget]} is used up: ${usd.format(facts.spent)} of ${usd.format(facts.cap)} spent. ${stops} until it resets on ${resets} or someone raises it.${still}`,
+    `${BUDGET_NAMES[facts.budget]} is used up. It resets on ${resets}.`
+  );
+}
+
+export function nearlyOutOfBudgetEmail(facts: BudgetEmailFacts): BudgetEmail {
+  const used = `${facts.projectTitle} has used ${percentUsed(facts.spent, facts.cap)}% of ${OWN_BUDGET_NAMES[facts.budget]}`;
+  const { stops, still } = WHAT_STOPS[facts.budget];
+  const whenItRunsOut = `${stops.charAt(0).toLowerCase()}${stops.slice(1)}`;
+  return budgetEmail(
+    facts,
+    `"${facts.projectTitle}" is nearly out of budget`,
+    `${used} (${usd.format(facts.spent)} of ${usd.format(facts.cap)}). It resets on ${resetDateOf(facts)}. When it runs out, ${whenItRunsOut} until it resets or someone raises it.${still}`,
+    `${used}.`
+  );
 }
