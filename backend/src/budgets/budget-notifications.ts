@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../../db';
 import { budgetNotifications, projects } from '../../db/schema';
-import { crossingOf } from './budget-state';
-import { chunked, type BudgetTransaction, type StoredProjectBudget } from './budget-states';
+import { chunked } from '../common/chunked';
+import { crossingOf, isCurrentAndCapped, type CurrentAndCapped } from './budget-state';
+import type { BudgetTransaction, StoredProjectBudget } from './budget-states';
 import type { BudgetNotificationKind, BudgetNotificationSkipReason } from './budgets.types';
 import { effectiveNotificationSettings, type BudgetNotificationSettings } from './notification-settings';
 
@@ -15,14 +16,7 @@ interface Crossing {
   jumpedPastBoth?: boolean;
 }
 
-interface CurrentBudget extends StoredProjectBudget {
-  cap: number;
-  periodStart: Date;
-}
-
-function isCurrentAndCapped(budget: StoredProjectBudget, now: Date): budget is CurrentBudget {
-  return budget.cap !== null && budget.periodStart !== null && budget.resetsAt !== null && budget.resetsAt > now;
-}
+type CurrentBudget = CurrentAndCapped<StoredProjectBudget>;
 
 function crossingsOf(budget: CurrentBudget, settings: BudgetNotificationSettings): Crossing[] {
   const crossing = crossingOf(budget.spent, budget.cap, settings.warningThresholdPercent);

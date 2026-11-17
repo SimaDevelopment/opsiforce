@@ -109,12 +109,12 @@ export function BudgetNotificationFields(props: {
     return (
       <Show when={platform()}>
         {(defaults) => (
-          <p class="text-xs text-muted-foreground/70">
+          <p class="text-xs t-sub">
             <Show when={draft()[name] !== null} fallback="Platform default">
               Changed for this Project ·{' '}
               <button
                 type="button"
-                class="text-foreground underline underline-offset-2 disabled:opacity-50"
+                class="text-[var(--ink-default)] underline underline-offset-2 disabled:opacity-50"
                 disabled={props.disabled}
                 onClick={() => props.draft.set(name, null)}
               >
@@ -129,7 +129,7 @@ export function BudgetNotificationFields(props: {
 
   function emailRow(name: 'warningEmail' | 'outOfBudgetEmail', label: string, description: string) {
     return (
-      <div class="rounded-lg border border-border p-3 space-y-2">
+      <div class="rounded-lg border border-[var(--border-subtle)] p-3 space-y-2">
         <KobalteSwitch
           checked={shownSwitch(name)}
           disabled={props.disabled}
@@ -137,10 +137,10 @@ export function BudgetNotificationFields(props: {
           class="flex items-start justify-between gap-3"
         >
           <div class="min-w-0 space-y-0.5">
-            <KobalteSwitch.Label class="block text-xs font-medium text-foreground">{label}</KobalteSwitch.Label>
-            <KobalteSwitch.Description class="block text-xs text-muted-foreground text-pretty">
-              {description}
-            </KobalteSwitch.Description>
+            <KobalteSwitch.Label class="block text-xs font-medium text-[var(--ink-default)]">
+              {label}
+            </KobalteSwitch.Label>
+            <KobalteSwitch.Description class="block text-xs t-sub text-pretty">{description}</KobalteSwitch.Description>
           </div>
           <SwitchControl class="mt-0.5">
             <SwitchThumb />
@@ -154,7 +154,7 @@ export function BudgetNotificationFields(props: {
   return (
     <div class="space-y-3">
       {emailRow('warningEmail', 'Warning email', `Email ${props.author} when a Budget reaches the Warning threshold.`)}
-      <div class="rounded-lg border border-border p-3 space-y-2">
+      <div class="rounded-lg border border-[var(--border-subtle)] p-3 space-y-2">
         <NumberField
           class="gap-1.5"
           minValue={1}
@@ -168,20 +168,20 @@ export function BudgetNotificationFields(props: {
           validationState={props.draft.invalid() ? 'invalid' : 'valid'}
           disabled={props.disabled}
         >
-          <NumberFieldLabel class="text-xs font-medium text-foreground">Warning threshold</NumberFieldLabel>
+          <NumberFieldLabel class="text-xs font-medium text-[var(--ink-default)]">Warning threshold</NumberFieldLabel>
           <div class="flex items-center gap-2">
             <NumberFieldGroup class="w-20">
               <NumberFieldInput
                 name="warningThresholdPercent"
                 autocomplete="off"
                 inputMode="numeric"
-                class="pr-2.5 aria-[invalid=true]:border-destructive"
+                class="pr-2.5 aria-[invalid=true]:border-[var(--job-failed)]"
               />
             </NumberFieldGroup>
-            <span class="text-xs text-muted-foreground">% of each Budget</span>
+            <span class="text-xs t-sub">% of each Budget</span>
           </div>
         </NumberField>
-        <p class="text-xs text-muted-foreground text-pretty">
+        <p class="text-xs t-sub text-pretty">
           The sidebar and the banner above the chat turn amber at this point, whether or not the warning email is on.
         </p>
         {footer('warningThresholdPercent')}

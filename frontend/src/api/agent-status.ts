@@ -45,7 +45,6 @@ export function isAgentWaiting(projectId: string): boolean {
   return waitingForInput[projectId] === true;
 }
 
-/** Every Budget this Project spends against that is Nearly out or Out of budget and has not reset yet. */
 export function crossedBudgetsOf(projectId: string): CrossedBudget[] {
   const now = budgetClock();
   return (crossedBudgets[projectId] ?? []).filter((budget) => isStillCrossed(budget, now));

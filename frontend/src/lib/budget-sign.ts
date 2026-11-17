@@ -42,8 +42,12 @@ export function mostSevere(budgets: readonly CrossedBudget[], levels: readonly B
   );
 }
 
+export function budgetTone(state: BudgetCrossing): string {
+  return state === 'out' ? 'of-tone-failed' : 'of-tone-needs-you';
+}
+
 export function formatResetDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 export function rowBudgetSign(budgets: readonly CrossedBudget[]): RowBudgetSign | null {

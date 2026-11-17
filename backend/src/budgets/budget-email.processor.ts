@@ -41,14 +41,17 @@ export class BudgetEmailProcessor extends WorkerHost {
 
   async process(job: Job<BudgetEmailJobData>): Promise<void> {
     const { notificationId } = job.data;
+    const isPending = and(eq(budgetNotifications.id, notificationId), eq(budgetNotifications.status, 'pending'));
+    const [notification] = await db.select().from(budgetNotifications).where(isPending);
+    if (!notification) return;
+    const message = await this.messageFor(notification);
     const [claimed] = await db
       .update(budgetNotifications)
       .set({ status: 'sending' })
-      .where(and(eq(budgetNotifications.id, notificationId), eq(budgetNotifications.status, 'pending')))
-      .returning();
+      .where(isPending)
+      .returning({ id: budgetNotifications.id });
     if (!claimed) return;
 
-    const message = await this.messageFor(claimed);
     if (!message) {
       this.logger.warn(`Budget email ${notificationId} has no recipient address or stored Budget; not sent`);
       await settle(notificationId, { status: 'failed' });
@@ -78,7 +81,7 @@ export class BudgetEmailProcessor extends WorkerHost {
     const [facts] = await db
       .select({
         title: projects.title,
-        organizationName: tenants.displayName,
+        tenantName: tenants.displayName,
         to: users.email,
         spent: budgetStates.spent,
         cap: budgetStates.cap,
@@ -96,7 +99,7 @@ export class BudgetEmailProcessor extends WorkerHost {
     const compose = notification.kind === 'warning' ? nearlyOutOfBudgetEmail : outOfBudgetEmail;
     const email = compose({
       projectTitle: facts.title?.trim() || UNTITLED_PROJECT,
-      organizationName: facts.organizationName,
+      tenantName: facts.tenantName,
       budget: notification.budget,
       spent: facts.spent,
       cap: facts.cap,

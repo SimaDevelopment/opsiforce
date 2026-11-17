@@ -23,7 +23,7 @@ adrs: [0045]
 - When dictation is unavailable, the mic is hidden: on the standalone subscription path the real `openai` provider has no key and chat goes to a signed-in ChatGPT account ([Linked-account Proxy](../gateways/linked-account-proxy.md)), and an Organization that switched its built-in `openai` off loses it even while another OpenAI-format Model provider serves its chat.
 - Until the frontend has the availability answer, or when it cannot get one, the mic stays disabled.
 - When transcription fails, a toast names the reason (budget exhaustion as the Project's AI budget) and the browser keeps the recording in memory for one retry.
-- When the gateway refuses it for budget, the backend answers 402 only after checking the Project's Budgets, so its sidebar row shows [Out of budget](out-of-budget.md) at the same time.
+- When the gateway refuses it for budget, the backend answers 402 only after [checking the Project's Budgets](budget-checks.md), so its sidebar row shows [Out of budget](out-of-budget.md) at the same time.
 - When no speech is recognised, the prompt shows a "nothing recognized" hint.
 - When the prompt editor cannot be found, the transcript is copied to the clipboard.
 

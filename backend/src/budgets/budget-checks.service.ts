@@ -3,13 +3,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { projects, projectVirtualKeys, tenants } from '../../db/schema';
+import { budgetNotifications, projects, projectVirtualKeys, tenants } from '../../db/schema';
 import { BifrostApiError, BifrostService } from '../bifrost/bifrost.service';
 import type { BifrostBudget, BifrostBudgetRow, BifrostModelConfig } from '../bifrost/bifrost.types';
+import { chunked } from '../common/chunked';
 import { Mailer } from '../mail/mailer';
 import { ProjectEventsService } from '../project/project-events.service';
 import { forgetNotifications, recordCrossings } from './budget-notifications';
-import { chunked, crossedBudgetsOf, writeBudgetStates, type BudgetOwner, type BudgetReading } from './budget-states';
+import { crossedBudgetsOf, writeBudgetStates, type BudgetOwner, type BudgetReading } from './budget-states';
 import {
   BUDGET_CHECK_JOB,
   BUDGET_CHECK_QUEUE,
@@ -113,7 +114,7 @@ export class BudgetChecks {
     const owners = await budgetOwnersIn(scope);
     if (owners.length === 0) return;
     const readings = scope === 'all' ? await this.readAll(owners) : await this.read(owners, options);
-    const projectIds = owners.map((owner) => owner.projectId);
+    const projectIds = scope === 'all' ? owners.map((owner) => owner.projectId) : await projectsReachedBy(owners);
     const now = new Date();
     const before = await crossedBudgetsOf(projectIds, now);
     const pending = await writeBudgetStates(readings, now, (tx, stored) =>
@@ -121,6 +122,14 @@ export class BudgetChecks {
     );
     await this.publishChanged(projectIds, before, await crossedBudgetsOf(projectIds, now));
     await Promise.all(pending.map((notificationId) => this.enqueueEmail(notificationId)));
+  }
+
+  async queuePendingEmails(): Promise<void> {
+    const pending = await db
+      .select({ id: budgetNotifications.id })
+      .from(budgetNotifications)
+      .where(eq(budgetNotifications.status, 'pending'));
+    await Promise.all(pending.map(({ id }) => this.enqueueEmail(id)));
   }
 
   private async enqueueEmail(notificationId: string): Promise<void> {
@@ -243,6 +252,15 @@ async function projectsOf(scope: BudgetCheckScope) {
     .from(projects)
     .leftJoin(tenants, eq(tenants.id, projects.tenantId))
     .where(projectsIn(scope));
+}
+
+async function projectsReachedBy(owners: readonly ProjectBudgetOwners[]): Promise<string[]> {
+  const tenantIds = [...customersOf(owners).keys()];
+  const siblings =
+    tenantIds.length === 0
+      ? []
+      : await db.select({ projectId: projects.id }).from(projects).where(inArray(projects.tenantId, tenantIds));
+  return [...new Set([...owners.map((owner) => owner.projectId), ...siblings.map((row) => row.projectId)])];
 }
 
 async function budgetOwnersIn(scope: BudgetCheckScope): Promise<ProjectBudgetOwners[]> {

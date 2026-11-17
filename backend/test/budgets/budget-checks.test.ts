@@ -57,6 +57,21 @@ describe('a chat run that ends', () => {
     expect(chatKeyReadsOf(project)).toBe(1);
   });
 
+  it('tells every Project of the Organization when the Organization’s Budget runs out', async () => {
+    const project = await budgets.createProject();
+    const siblingId = await budgets.createSiblingProject(project);
+    await budgets.setBudget(project.projectId, 'tenant', { spent: 500, cap: 500 });
+    const stream = await budgets.openStream(project.member);
+    expect(await budgets.latestBudgets(stream, project.projectId)).toEqual([]);
+    expect(await budgets.latestBudgets(stream, siblingId)).toEqual([]);
+
+    await budgets.checkAfterRun(project);
+
+    for (const projectId of [project.projectId, siblingId]) {
+      expect(await budgets.latestBudgets(stream, projectId, 2)).toMatchObject([{ level: 'tenant', state: 'out' }]);
+    }
+  });
+
   it('checks again for a run that ends after the last check', async () => {
     const project = await budgets.createProject();
     await budgets.checkAfterRun(project);

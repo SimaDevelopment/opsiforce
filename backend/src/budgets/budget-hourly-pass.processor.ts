@@ -56,6 +56,9 @@ export class BudgetHourlyPassProcessor extends WorkerHost {
     } catch (err) {
       this.logger.warn(`Hourly Budget pass failed: ${(err as Error).message}`);
     }
+    await this.budgetChecks.queuePendingEmails().catch((err: Error) => {
+      this.logger.warn(`Could not queue the pending budget emails: ${err.message}`);
+    });
   }
 
   private async scopeSince(lastPassAt: Date): Promise<BudgetCheckScope> {

@@ -48,6 +48,18 @@ describe('a Budget’s state on the agent-status stream', () => {
     ]);
   });
 
+  it('shows at most 100% used when spend runs past the cap', async () => {
+    const project = await budgets.createProject();
+    await budgets.setBudget(project.projectId, 'chat', { spent: 56, cap: 40 });
+
+    await budgets.checkAfterRun(project);
+    const stream = await budgets.openStream(project.member);
+
+    expect(await budgets.latestBudgets(stream, project.projectId)).toMatchObject([
+      { level: 'chat', state: 'out', spent: 56, cap: 40, percent: 100 },
+    ]);
+  });
+
   it('is Nearly out of budget once spend reaches the platform’s Warning threshold of 80%', async () => {
     const project = await budgets.createProject();
     const createdAt = daysAgo(3);

@@ -4,7 +4,7 @@ import { crossedBudgetsOf } from '~/api/agent-status';
 import { usePermissions } from '~/api/permissions';
 import { Wallet, X } from '~/components/icons';
 import type { Permission } from '~/constants/permissions';
-import { bannerBudgetSign, type BannerBudgetSign, type BudgetRaise } from '~/lib/budget-sign';
+import { bannerBudgetSign, budgetTone, type BannerBudgetSign, type BudgetRaise } from '~/lib/budget-sign';
 import { cn } from '~/lib/cn';
 
 const DISMISSED_STORAGE_KEY = 'opsiforce:budget-banner:dismissed';
@@ -49,10 +49,7 @@ export function OutOfBudgetBanner(props: { projectId: string }) {
       {(shown) => (
         <div
           role={shown().budget.state === 'out' ? 'alert' : 'status'}
-          class={cn(
-            'of-banner shrink-0 px-3 py-2',
-            shown().budget.state === 'out' ? 'of-tone-failed' : 'of-tone-needs-you'
-          )}
+          class={cn('of-banner shrink-0 px-3 py-2', budgetTone(shown().budget.state))}
         >
           <div class="flex items-start gap-2.5">
             <Wallet class="mt-0.5 h-3.5 w-3.5 shrink-0" />

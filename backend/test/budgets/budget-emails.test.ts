@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from '../../db';
 import { startFakeMailgun, type FakeMailgun } from '../support/fake-mailgun';
 import type { ObservedProject } from '../support/observation-seam';
 import { clearProjectCreator } from '../support/project-fixtures';
@@ -31,6 +32,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   budgets.bifrost.becomeReachable();
 });
 
@@ -314,6 +316,35 @@ describe('sending a budget email', () => {
 
     expect(mailgun.received).toHaveLength(1);
     expect(await statusOf(project)).toBe('unknown');
+  });
+
+  it('is queued again by the next hourly pass when queueing it failed', async () => {
+    const project = await budgets.createProject();
+    await seenFine(project);
+    budgets.failNextEmailQueueing();
+    await runOut(project);
+    expect(budgets.queuedEmails()).toEqual([]);
+
+    await budgets.hourlyPass();
+    await budgets.sendEmailsDueWithin(0);
+
+    const author = await budgets.emailOf(project.member.userId);
+    expect(await statusOf(project)).toBe('sent');
+    expect(mailgun.received.filter((mail) => mail.to === author)).toHaveLength(1);
+  });
+
+  it('stays pending and is retried when the email can’t be built', async () => {
+    const project = await usedUpBudget();
+    vi.spyOn(db, 'select').mockImplementationOnce(() => {
+      throw new Error('Connection terminated unexpectedly');
+    });
+
+    await budgets.sendEmailsDueWithin(0);
+    expect(await statusOf(project)).toBe('pending');
+    await budgets.sendEmailsDueWithin(MINUTE_MS);
+
+    expect(await statusOf(project)).toBe('sent');
+    expect(mailgun.received).toHaveLength(1);
   });
 
   it('sends nothing when the same job runs again', async () => {

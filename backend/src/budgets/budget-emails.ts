@@ -4,7 +4,7 @@ import type { ProjectBudgetLevel } from './budgets.types';
 
 export interface BudgetEmailFacts {
   projectTitle: string;
-  organizationName: string;
+  tenantName: string;
   budget: ProjectBudgetLevel;
   spent: number;
   cap: number;
@@ -43,7 +43,7 @@ const RESET_DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZ
 const SETTINGS_ACTION = 'Open Project Settings';
 
 function budgetEmail(facts: BudgetEmailFacts, subject: string, body: string, preview: string): BudgetEmail {
-  const footnote = `You’re getting this because you created ${facts.projectTitle} in ${facts.organizationName}. Someone who manages this Project’s budget can change or turn off these emails in the Project’s settings. Replies aren’t read.`;
+  const footnote = `You’re getting this because you created ${facts.projectTitle} in ${facts.tenantName}. Someone who manages this Project’s budget can change or turn off these emails in the Project’s settings. Replies aren’t read.`;
   const text = [subject, '', body, '', `${SETTINGS_ACTION}: ${facts.settingsUrl}`, '', footnote].join('\n');
   const html = mailCard({
     title: subject,

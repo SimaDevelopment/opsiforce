@@ -1,7 +1,7 @@
 import { Show, createSignal } from 'solid-js';
 import { crossedBudgetsOf, isAgentWaiting, isAgentWorking } from '~/api/agent-status';
 import type { Project } from '~/api/client';
-import { rowBudgetSign } from '~/lib/budget-sign';
+import { budgetTone, rowBudgetSign } from '~/lib/budget-sign';
 import { cn } from '~/lib/cn';
 import { projectDisplayTitle } from '~/lib/project-display';
 import { EnvironmentBadges } from './project/environment-badges';
@@ -130,13 +130,7 @@ export function ProjectCard(props: {
               </Show>
               <Show when={budgetSign()}>
                 {(sign) => (
-                  <span
-                    class={cn(
-                      'text-xs of-ink whitespace-nowrap',
-                      sign().state === 'out' ? 'of-tone-failed' : 'of-tone-needs-you'
-                    )}
-                    title={sign().tooltip}
-                  >
+                  <span class={cn('text-xs of-ink whitespace-nowrap', budgetTone(sign().state))} title={sign().tooltip}>
                     {sign().label}
                   </span>
                 )}

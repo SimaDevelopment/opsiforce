@@ -100,6 +100,7 @@ export interface BudgetsHarness {
   sendEmailsDueWithin: (ms: number) => Promise<void>;
   sendEmailsWhile: (during: () => Promise<void>) => Promise<void>;
   runEmailJobAgain: (notificationId: string) => Promise<void>;
+  failNextEmailQueueing: () => void;
   queuedEmails: () => QueuedJob[];
   notificationsOf: (projectId: string, kind?: BudgetNotificationKind) => Promise<BudgetNotification[]>;
   emailOf: (userId: string) => Promise<string>;
@@ -240,6 +241,7 @@ export async function createBudgetsHarness(options: BudgetsHarnessOptions = {}):
       await during();
       await sending;
     },
+    failNextEmailQueueing: () => emails.failNextAdd(new Error('Redis is unreachable')),
     queuedEmails: () => emails.jobs(),
     runEmailJobAgain: async (notificationId) => {
       await emails.add(BUDGET_EMAIL_JOB, { notificationId }, { jobId: `budget-email-${notificationId}` });

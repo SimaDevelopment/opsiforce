@@ -1,7 +1,3 @@
----
-status: proposed
----
-
 # Budget crossings are found by reading Bifrost after activity and in an hourly pass, and each email is a unique notification row
 
 The Out of budget sign needs to know, for each Budget a Project spends against, whether it is Nearly out of budget or used up and when it resets. The author's email needs to know when that changed. Bifrost enforces every Budget but pushes nothing: alerting is enterprise-only, and a refused call only tells whoever made it.
@@ -19,14 +15,15 @@ The Out of budget sign needs to know, for each Budget a Project spends against, 
   - The pass also catches up on any `run.ended` that never arrived.
 - **A full check of every Budget** runs once after the first deploy, and whenever the request log cannot be read. A Budget seen for the first time is recorded without emailing about a crossing it already has, so the first deploy sends nothing for old crossings.
 - **Clearing needs no read.** The reset time is computed from the Budget's period start and length, and every reader treats a Budget as fine once that time has passed. A raised cap or a Reset clears the sign through the check that follows our own change.
-- **Level changes are pushed** to the sidebar and chat over the existing agent-status stream.
+- **Level changes are pushed** to the sidebar and chat over the existing agent-status stream. A change to the Organization's stored Budget is pushed to every Project of that Organization, also those the check did not read, since each one's sign follows it.
 - **The notification row is both the edge and the guard.** It is keyed by Project, Budget, kind, period start and cap, so a repeat check inserts nothing, and a new period or a raised cap re-arms the email by itself.
   - A row is born `skipped`, never sending, when the email is off for the Project, when the Budget is seen for the first time, when mail is not configured, and for the warning when the same check also finds the Budget used up. Turning an email on or configuring mail later never sends an old crossing.
   - A Test Project Reset deletes the Project's rows.
   - The Organization's Budget and pool slots, which have no author, get no rows.
 - **Emails are sent from the `budget-emails` queue, never inside a request.** One job per row, five attempts with exponential backoff.
-  - **Claim first.** The worker moves the row from `pending` to `sending` in one conditional update. A job that claims nothing stops without sending, so a retried or repeated job never emails twice.
-  - **Mailgun's answer settles the row.** Accepted becomes `sent` with Mailgun's id. A rejection where the request never landed (rate limited, connection refused, name not resolved) goes back to `pending` and the job is retried. Any other rejection becomes `failed`. A server error, or a timeout after the request went out, becomes `unknown` and is never retried, since the email may have been delivered. When the fifth attempt is still a retryable rejection, the row becomes `failed`, so no row stays `pending` with no job behind it.
+  - **Claim before sending.** The worker builds the email from a `pending` row, then moves the row from `pending` to `sending` in one conditional update. A job that claims nothing stops without sending, so a retried or repeated job never emails twice, and an error before the claim leaves the row `pending` for the job's next attempt.
+  - **Mailgun's answer settles the row.** Accepted becomes `sent` with Mailgun's id. A rejection where the request never landed (rate limited, connection refused, name not resolved) goes back to `pending` and the job is retried. Any other rejection becomes `failed`. A server error, or a timeout after the request went out, becomes `unknown` and is never retried, since the email may have been delivered. When the fifth attempt is still a retryable rejection, the row becomes `failed`.
+  - **The hourly pass requeues.** It queues every `pending` row again under the row's job id, which adds nothing while that job still waits, so a row whose send could not be queued, or whose last attempt failed before the claim, is picked up within the hour and no row stays `pending` with no job behind it.
   - Every send carries the row's id as a Mailgun variable, so an `unknown` row can be found in Mailgun's event log.
 - **When Bifrost cannot be read, nothing changes.** The check writes nothing, the stored levels stay, nothing is emailed, and the next check or pass catches up.
 

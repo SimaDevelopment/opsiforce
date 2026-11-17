@@ -3,7 +3,8 @@ import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { budgetStates, projects } from '../../db/schema';
 import type { BifrostBudget } from '../bifrost/bifrost.types';
-import { crossingOf, percentUsed, periodOf } from './budget-state';
+import { chunked } from '../common/chunked';
+import { crossingOf, isCurrentAndCapped, percentUsed, periodOf } from './budget-state';
 import { BUDGET_LEVELS, type CrossedBudget, type ProjectBudgetLevel } from './budgets.types';
 import { effectiveNotificationSettings } from './notification-settings';
 
@@ -27,12 +28,6 @@ export interface BudgetReading {
 }
 
 const ROWS_WRITTEN_AT_ONCE = 1000;
-
-export function chunked<T>(items: readonly T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let start = 0; start < items.length; start += size) chunks.push(items.slice(start, start + size));
-  return chunks;
-}
 
 function rowOf({ owner, budget }: BudgetReading, now: Date) {
   const period = budget ? periodOf(budget.created_at, budget.reset_duration, now) : null;
@@ -123,6 +118,7 @@ export async function crossedBudgetsOf(
         scope: budgetStates.scope,
         spent: budgetStates.spent,
         cap: budgetStates.cap,
+        periodStart: budgetStates.periodStart,
         resetsAt: budgetStates.resetsAt,
       })
       .from(projects)
@@ -137,7 +133,7 @@ export async function crossedBudgetsOf(
     effectiveNotificationSettings(projectIds),
   ]);
   for (const row of rows.toSorted((a, b) => BUDGET_LEVELS.indexOf(a.scope) - BUDGET_LEVELS.indexOf(b.scope))) {
-    if (row.cap === null || row.resetsAt === null || row.resetsAt <= now) continue;
+    if (!isCurrentAndCapped(row, now)) continue;
     const threshold = settings.get(row.projectId)?.warningThresholdPercent;
     const state = threshold === undefined ? null : crossingOf(row.spent, row.cap, threshold);
     if (!state) continue;
