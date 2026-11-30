@@ -255,3 +255,15 @@ describe('a Budget that runs out while mail isn’t configured', () => {
     expect(budgets.queuedEmails()).toEqual([]);
   });
 });
+
+describe('many checks at once', () => {
+  it('finish without waiting on more database connections than the pool has', { timeout: 20_000 }, async () => {
+    const project = await budgets.createProject();
+    await budgets.setBudget(project.projectId, 'chat', { spent: 10, cap: 40 });
+
+    await Promise.all(Array.from({ length: 15 }, () => budgets.checkEveryProjectOnStart()));
+    const stream = await budgets.openStream(project.member);
+
+    expect(await budgets.latestBudgets(stream, project.projectId)).toEqual([]);
+  });
+});

@@ -5,6 +5,8 @@ import { globalBudgetNotificationDefaults, projectSettings } from '../../db/sche
 
 const GLOBAL_ID = 'default';
 
+type Reader = Pick<typeof db, 'select'>;
+
 export interface BudgetNotificationSettings {
   warningEmail: boolean;
   warningThresholdPercent: number;
@@ -39,8 +41,8 @@ const overrideColumns = {
   outOfBudgetEmail: projectSettings.outOfBudgetEmail,
 };
 
-export async function platformNotificationDefaults(): Promise<BudgetNotificationSettings> {
-  const [row] = await db
+export async function platformNotificationDefaults(reader: Reader = db): Promise<BudgetNotificationSettings> {
+  const [row] = await reader
     .select()
     .from(globalBudgetNotificationDefaults)
     .where(eq(globalBudgetNotificationDefaults.id, GLOBAL_ID));
@@ -57,9 +59,12 @@ export async function updatePlatformNotificationDefaults(body: unknown): Promise
   return platformNotificationDefaults();
 }
 
-async function overridesOf(projectIds: readonly string[]): Promise<Map<string, BudgetNotificationOverrides>> {
+async function overridesOf(
+  projectIds: readonly string[],
+  reader: Reader
+): Promise<Map<string, BudgetNotificationOverrides>> {
   if (projectIds.length === 0) return new Map();
-  const rows = await db
+  const rows = await reader
     .select({ projectId: projectSettings.projectId, ...overrideColumns })
     .from(projectSettings)
     .where(inArray(projectSettings.projectId, [...projectIds]));
@@ -67,9 +72,11 @@ async function overridesOf(projectIds: readonly string[]): Promise<Map<string, B
 }
 
 export async function effectiveNotificationSettings(
-  projectIds: readonly string[]
+  projectIds: readonly string[],
+  reader: Reader = db
 ): Promise<Map<string, BudgetNotificationSettings>> {
-  const [platform, overrides] = await Promise.all([platformNotificationDefaults(), overridesOf(projectIds)]);
+  const platform = await platformNotificationDefaults(reader);
+  const overrides = await overridesOf(projectIds, reader);
   return new Map(
     projectIds.map((projectId) => {
       const own = overrides.get(projectId);
@@ -85,7 +92,7 @@ function settingOf<T>(own: T | null | undefined, platformDefault: T): BudgetNoti
 }
 
 export async function projectNotificationSettings(projectId: string): Promise<ProjectBudgetNotificationSettings> {
-  const [platform, overrides] = await Promise.all([platformNotificationDefaults(), overridesOf([projectId])]);
+  const [platform, overrides] = await Promise.all([platformNotificationDefaults(), overridesOf([projectId], db)]);
   const own = overrides.get(projectId);
   return eachSetting((name) => settingOf(own?.[name], platform[name])) as ProjectBudgetNotificationSettings;
 }

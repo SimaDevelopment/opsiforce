@@ -65,13 +65,11 @@ export async function claimCrossings(
   const current = stored.filter((budget) => isCurrentAndCapped(budget, now));
   const projectIds = [...new Set(current.map((budget) => budget.projectId))];
   if (projectIds.length === 0) return [];
-  const [authored, settings] = await Promise.all([
-    tx
-      .select({ projectId: projects.id })
-      .from(projects)
-      .where(and(inArray(projects.id, projectIds), isNotNull(projects.createdBy))),
-    effectiveNotificationSettings(projectIds),
-  ]);
+  const authored = await tx
+    .select({ projectId: projects.id })
+    .from(projects)
+    .where(and(inArray(projects.id, projectIds), isNotNull(projects.createdBy)));
+  const settings = await effectiveNotificationSettings(projectIds, tx);
   const hasAuthor = new Set(authored.map((row) => row.projectId));
   const crossings = current.flatMap((budget) => {
     const own = settings.get(budget.projectId);
