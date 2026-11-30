@@ -20,7 +20,8 @@ interface Crossing {
 
 function crossingsOf(budget: CurrentAndCapped<StoredProjectBudget>, settings: BudgetNotificationSettings): Crossing[] {
   const crossing = crossingOf(budget.spent, budget.cap, settings.warningThresholdPercent);
-  if (crossing === 'nearly') return [{ budget, kind: 'warning', emailOn: settings.warningEmail, jumpedPastBoth: false }];
+  if (crossing === 'nearly')
+    return [{ budget, kind: 'warning', emailOn: settings.warningEmail, jumpedPastBoth: false }];
   if (crossing !== 'out') return [];
   return [
     { budget, kind: 'warning', emailOn: settings.warningEmail, jumpedPastBoth: true },
@@ -59,7 +60,7 @@ export async function claimCrossings(
   tx: BudgetTransaction,
   stored: readonly StoredProjectBudget[],
   now: Date,
-  mailEnabled: boolean
+  { mailEnabled, quietOnFirstSight }: { mailEnabled: boolean; quietOnFirstSight: boolean }
 ): Promise<BudgetEmailJobData[]> {
   const current = stored.filter((budget) => isCurrentAndCapped(budget, now));
   const projectIds = [...new Set(current.map((budget) => budget.projectId))];
@@ -83,7 +84,7 @@ export async function claimCrossings(
     const claimed = await claim(tx, kind, ofKind, now);
     for (const { budget, emailOn, jumpedPastBoth } of ofKind) {
       if (!claimed.has(keyOf(budget.projectId, budget.level))) continue;
-      if (!emailOn || budget.firstSight || !mailEnabled || jumpedPastBoth) continue;
+      if (!emailOn || (quietOnFirstSight && budget.firstSight) || !mailEnabled || jumpedPastBoth) continue;
       emails.push({ projectId: budget.projectId, budget: budget.level, kind });
     }
   }

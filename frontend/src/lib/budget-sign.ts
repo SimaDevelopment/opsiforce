@@ -73,13 +73,15 @@ export interface BannerBudgetSign {
 
 const BANNER_LEVELS: readonly BudgetLevel[] = ['tenant', 'project', 'chat', 'app'];
 
+const OTHER_SIDE: Partial<Record<BudgetLevel, BudgetLevel>> = { chat: 'app', app: 'chat' };
+
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 function amountsOf(budget: CrossedBudget): string {
   return `${usd.format(budget.spent)} of ${usd.format(budget.cap)} used (${budget.percent}%).`;
 }
 
-type BannerCopy = (budget: CrossedBudget, resets: string) => [headline: string, detail: string];
+type BannerCopy = (budget: CrossedBudget, resets: string, otherSideOut: boolean) => [headline: string, detail: string];
 
 const BANNER_COPY: Record<BudgetCrossing, Record<BudgetLevel, BannerCopy>> = {
   out: {
@@ -91,13 +93,13 @@ const BANNER_COPY: Record<BudgetCrossing, Record<BudgetLevel, BannerCopy>> = {
       'This Project is out of budget.',
       `The agent can’t answer and your App’s AI calls fail until it resets on ${resets}.`,
     ],
-    chat: (_, resets) => [
+    chat: (_, resets, otherSideOut) => [
       'The chat budget is used up.',
-      `The agent can’t answer until it resets on ${resets}. Your App keeps working.`,
+      `The agent can’t answer until it resets on ${resets}.${otherSideOut ? '' : ' Your App keeps working.'}`,
     ],
-    app: (_, resets) => [
+    app: (_, resets, otherSideOut) => [
       'Your App’s AI budget is used up.',
-      `Your App’s AI calls fail until it resets on ${resets}. Chat still works.`,
+      `Your App’s AI calls fail until it resets on ${resets}.${otherSideOut ? '' : ' Chat still works.'}`,
     ],
   },
   nearly: {
@@ -139,7 +141,13 @@ const RAISE_LABELS: Record<BudgetRaise, string> = {
 export function bannerBudgetSign(budgets: readonly CrossedBudget[]): BannerBudgetSign | null {
   const budget = mostSevere(budgets, BANNER_LEVELS);
   if (!budget) return null;
-  const [headline, detail] = BANNER_COPY[budget.state][budget.level](budget, formatResetDate(budget.resetsAt));
+  const otherSide = OTHER_SIDE[budget.level];
+  const otherSideOut = budgets.some((other) => other.level === otherSide && other.state === 'out');
+  const [headline, detail] = BANNER_COPY[budget.state][budget.level](
+    budget,
+    formatResetDate(budget.resetsAt),
+    otherSideOut
+  );
   const raise: BudgetRaise = budget.level === 'tenant' ? 'tenant' : 'project';
   return { budget, headline, detail, raise, raiseLabel: RAISE_LABELS[raise], ask: BANNER_ASKS[budget.state][raise] };
 }

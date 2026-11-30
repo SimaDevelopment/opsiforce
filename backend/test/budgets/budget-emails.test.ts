@@ -122,6 +122,16 @@ describe('a Budget that runs out', () => {
     expect(subjects()).toEqual([OUT]);
   });
 
+  it('emails a new Project whose first check after a chat run finds it already out', async () => {
+    const project = await budgets.createProject();
+    await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
+
+    await budgets.checkAfterRun(project);
+    await budgets.sendEmailsDueWithin(0);
+
+    expect(subjects()).toEqual([OUT]);
+  });
+
   it('emails again when it runs out in its next period', async () => {
     const project = await budgets.createProject();
     await budgets.setBudget(project.projectId, 'chat', {
@@ -168,11 +178,11 @@ describe('a Budget that runs out without an email', () => {
     expect(mailgun.received).toEqual([]);
   });
 
-  it('sends nothing when the first check of the Budget finds it already out', async () => {
+  it('sends nothing when the check on start is the first to find it already out, as on the first deploy', async () => {
     const project = await budgets.createProject();
     await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
 
-    await budgets.checkAfterRun(project);
+    await budgets.checkEveryProjectOnStart();
     await budgets.checkAfterRun(project);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 

@@ -128,7 +128,10 @@ export class BudgetChecks {
     const projectIds = scope === 'all' ? owners.map((owner) => owner.projectId) : await projectsReachedBy(owners);
     const before = await crossedBudgetsOf(projectIds, now);
     const emails = await writeBudgetStates(readings, now, (tx, stored) =>
-      claimCrossings(tx, stored, now, this.mailer.enabled)
+      claimCrossings(tx, stored, now, {
+        mailEnabled: this.mailer.enabled,
+        quietOnFirstSight: options.quietOnFirstSight === true,
+      })
     );
     await this.publishChanged(projectIds, before, await crossedBudgetsOf(projectIds, now));
     await Promise.all(emails.map((email) => this.enqueueEmail(email)));
@@ -137,11 +140,11 @@ export class BudgetChecks {
   private async enqueueEmail(email: BudgetEmailJobData): Promise<void> {
     await this.emails
       .add(BUDGET_EMAIL_JOB, email, {
-          attempts: BUDGET_EMAIL_ATTEMPTS,
-          backoff: { type: 'exponential', delay: BUDGET_EMAIL_FIRST_RETRY_MS },
-          removeOnComplete: true,
-          removeOnFail: true,
-        })
+        attempts: BUDGET_EMAIL_ATTEMPTS,
+        backoff: { type: 'exponential', delay: BUDGET_EMAIL_FIRST_RETRY_MS },
+        removeOnComplete: true,
+        removeOnFail: true,
+      })
       .catch(async (err: Error) => {
         this.logger.warn(
           `Could not queue the ${email.kind} email for Project ${email.projectId}'s ${email.budget} Budget: ${err.message}`

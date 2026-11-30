@@ -11,6 +11,7 @@ import {
   BUDGET_CHECK_QUEUE,
   BUDGET_HOURLY_PASS_JOB,
   type BudgetCheckJobData,
+  type BudgetCheckOptions,
   type BudgetCheckScope,
 } from './budgets.types';
 
@@ -38,17 +39,17 @@ export class BudgetCheckProcessor extends WorkerHost {
 
   async process(job: Job<BudgetCheckJobData>): Promise<void> {
     if (job.name === BUDGET_HOURLY_PASS_JOB) return this.pass(() => this.recentlyActiveProjects());
-    if (job.name === BUDGET_CHECK_EVERY_PROJECT_JOB) return this.pass(async () => 'all');
+    if (job.name === BUDGET_CHECK_EVERY_PROJECT_JOB) return this.pass(async () => 'all', { quietOnFirstSight: true });
     const { projectId } = job.data;
     await this.budgetChecks.checkBudgets({ projectId }).catch((err: Error) => {
       this.logger.warn(`Budget check of Project ${projectId} after a chat run failed: ${err.message}`);
     });
   }
 
-  private async pass(scope: () => Promise<BudgetCheckScope>): Promise<void> {
+  private async pass(scope: () => Promise<BudgetCheckScope>, options: BudgetCheckOptions = {}): Promise<void> {
     if (!this.bifrost.isEnabled()) return;
     try {
-      await this.budgetChecks.checkBudgets(await scope());
+      await this.budgetChecks.checkBudgets(await scope(), options);
     } catch (err) {
       this.logger.warn(`Budget pass failed: ${(err as Error).message}`);
     }

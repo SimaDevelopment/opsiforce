@@ -40,6 +40,7 @@ export interface BudgetEmailJobData {
 
 export interface BudgetCheckOptions {
   keysFromMemory?: boolean;
+  quietOnFirstSight?: boolean;
 }
 
 export interface CrossedBudget {
