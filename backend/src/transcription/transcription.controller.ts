@@ -99,7 +99,7 @@ export class TranscriptionController {
       })
       .catch(async (err: unknown) => {
         if (err instanceof HttpException && err.getStatus() === HttpStatus.PAYMENT_REQUIRED) {
-          await this.budgetChecks.checkAfterChange({ projectId });
+          await this.budgetChecks.checkAfterRefusal(projectId);
         }
         throw err;
       });

@@ -134,15 +134,28 @@ describe('a chat run refused because a Budget ran out', () => {
 });
 
 describe('dictation refused because a Budget ran out', () => {
-  it('checks the Project at once', async () => {
+  it('checks the Project at once, reading the chat key’s Budget from Bifrost’s memory', async () => {
     const project = await budgets.createProject();
-    await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
+    await budgets.setBudget(project.projectId, 'chat', { spent: 30, cap: 40 });
+    budgets.setUnflushedSpend(project.projectId, 'chat', 40);
     const stream = await budgets.openStream(project.member);
     expect(await budgets.latestBudgets(stream, project.projectId)).toEqual([]);
 
     expect(await budgets.dictate(project)).toBe(402);
 
-    expect(await budgets.latestBudgets(stream, project.projectId, 2)).toMatchObject([{ level: 'chat', state: 'out' }]);
+    expect(await budgets.latestBudgets(stream, project.projectId, 2)).toMatchObject([
+      { level: 'chat', state: 'out', spent: 40, cap: 40 },
+    ]);
+  });
+
+  it('still checks 15 seconds later as the backstop', async () => {
+    const project = await budgets.createProject();
+    await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
+    expect(await budgets.dictate(project)).toBe(402);
+    expect(chatKeyReadsOf(project)).toBe(1);
+    await budgets.runChecksDueWithin(RUN_ENDED_CHECK_DELAY_MS);
+
+    expect(chatKeyReadsOf(project)).toBe(2);
   });
 
   it('checks nothing when the dictation goes through', async () => {

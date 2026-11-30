@@ -212,3 +212,21 @@ describe('a check while Bifrost is unreachable', () => {
     expect(await budgets.latestBudgets(stream, project.projectId)).toMatchObject([{ level: 'chat', state: 'out' }]);
   });
 });
+
+describe('a check that started reading before a newer check stored its result', () => {
+  it('does not overwrite the newer reading', async () => {
+    const project = await budgets.createProject();
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    const startedEarlier = Date.now();
+    await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 100, createdAt: daysAgo(1) });
+    vi.setSystemTime(startedEarlier + 60_000);
+    await budgets.checkEveryProjectOnStart();
+
+    await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40, createdAt: daysAgo(1) });
+    vi.setSystemTime(startedEarlier);
+    await budgets.checkEveryProjectOnStart();
+    const stream = await budgets.openStream(project.member);
+
+    expect(await budgets.latestBudgets(stream, project.projectId)).toEqual([]);
+  });
+});

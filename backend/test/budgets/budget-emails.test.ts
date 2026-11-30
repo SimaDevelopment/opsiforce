@@ -229,6 +229,19 @@ describe('sending a budget email', () => {
     expect(mailgun.sent).toHaveLength(1);
   });
 
+  it('drops a retry once the cap was raised in between', async () => {
+    const project = await usedUpBudget();
+    await mailgun.answer('rate-limited');
+    await budgets.sendEmailsDueWithin(0);
+
+    await mailgun.answer('sent');
+    await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 100 });
+    await budgets.checkAfterRun(project);
+    await budgets.sendEmailsDueWithin(MINUTE_MS);
+
+    expect(mailgun.sent).toHaveLength(0);
+  });
+
   it('gives up when the fifth attempt is still rate-limited', async () => {
     await usedUpBudget();
     await mailgun.answer('rate-limited');

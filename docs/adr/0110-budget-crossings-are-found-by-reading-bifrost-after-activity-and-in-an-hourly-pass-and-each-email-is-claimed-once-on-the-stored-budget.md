@@ -4,7 +4,7 @@ The Out of budget sign needs to know, for each Budget a Project spends against, 
 
 **The backend reads the Budgets themselves from Bifrost, at the moments spend can have moved, and stores what it read. Each crossing is claimed once on that stored Budget, and only the check whose claim succeeds enqueues an email.** Concretely:
 
-- **One check, four Budgets.** A check reads a Project's Organization, Project, chat-key and App-key Budgets and stores each one's spend, cap, period start and reset time.
+- **One check, four Budgets.** A check reads a Project's Organization, Project, chat-key and App-key Budgets and stores each one's spend, cap, period start and reset time, stamped with the moment it started reading. A stored row is only overwritten by a check that started no earlier, so a slow check never undoes a newer one.
   - Nearly out of budget means spend at or past the Project's Warning threshold, applied to the Organization's Budget too, since the Organization has none of its own.
   - Out of budget means spend at or past the cap, which is Bifrost's own rule. A Budget with no cap is never crossed.
 - **A check runs 15 seconds after a chat run ends.** The observer plugin reports `run.ended` whether the run succeeded, failed or was interrupted. The delay lets Bifrost write the run's spend first, since it writes team and customer spend to its database every 10 seconds. The delayed check is one job per Project, so a burst of run ends is one check.
@@ -23,6 +23,7 @@ The Out of budget sign needs to know, for each Budget a Project spends against, 
 - **Emails are sent from the `budget-emails` queue, never inside a request.** The job carries the Project, the Budget and the kind, and the worker reads the author, amounts and reset date when it sends. Five attempts with exponential backoff.
   - A rejection where the request never landed (rate limited, connection refused, name not resolved) is retried. Any other rejection is logged and dropped. A server error, or a timeout after the request went out, is logged and never retried, since the email may have been delivered.
   - When the queue cannot take the job, the check empties the column it claimed, so the next check claims and queues it again.
+  - The worker sends only while the claim is still set, so a job queued before a raise, a Reset or a new period is dropped.
   - A job that runs twice, as after a worker crash mid-send, can email twice. That is accepted for a notice like this.
 - **When Bifrost cannot be read, nothing changes.** The check writes nothing, the stored levels stay, nothing is emailed, and the next check or pass catches up.
 

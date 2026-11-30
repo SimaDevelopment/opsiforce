@@ -29,6 +29,8 @@ export interface BudgetReading {
 
 const ROWS_WRITTEN_AT_ONCE = 1000;
 
+const NOT_READ_BY_A_LATER_CHECK = sql.raw('budget_states.checked_at <= excluded.checked_at');
+
 const SAME_PERIOD_AND_CAP = sql.raw(
   'budget_states.period_start is not distinct from excluded.period_start and budget_states.cap is not distinct from excluded.cap'
 );
@@ -74,6 +76,7 @@ export async function writeBudgetStates<T>(
           target: [budgetStates.tenantId, budgetStates.scope],
           targetWhere: eq(budgetStates.scope, 'tenant'),
           set: updated,
+          setWhere: NOT_READ_BY_A_LATER_CHECK,
         });
     }
     const stored: StoredProjectBudget[] = [];
@@ -85,6 +88,7 @@ export async function writeBudgetStates<T>(
           target: [budgetStates.projectId, budgetStates.scope],
           targetWhere: ne(budgetStates.scope, 'tenant'),
           set: updated,
+          setWhere: NOT_READ_BY_A_LATER_CHECK,
         })
         .returning({
           projectId: budgetStates.projectId,

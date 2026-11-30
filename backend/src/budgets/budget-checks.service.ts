@@ -90,8 +90,18 @@ export class BudgetChecks {
   ) {}
 
   async checkAfterRun(projectId: string, error?: unknown): Promise<void> {
+    if (isBudgetRefusal(error)) return this.checkAfterRefusal(projectId);
     if (!this.bifrost.isEnabled()) return;
-    if (isBudgetRefusal(error)) await this.checkAfterChange({ projectId }, { keysFromMemory: true });
+    await this.scheduleCheck(projectId);
+  }
+
+  async checkAfterRefusal(projectId: string): Promise<void> {
+    if (!this.bifrost.isEnabled()) return;
+    await this.checkAfterChange({ projectId }, { keysFromMemory: true });
+    await this.scheduleCheck(projectId);
+  }
+
+  private async scheduleCheck(projectId: string): Promise<void> {
     await this.queue
       .add(
         BUDGET_CHECK_JOB,
@@ -113,9 +123,9 @@ export class BudgetChecks {
     if (!this.bifrost.isEnabled()) return;
     const owners = await budgetOwnersIn(scope);
     if (owners.length === 0) return;
+    const now = new Date();
     const readings = scope === 'all' ? await this.readAll(owners) : await this.read(owners, options);
     const projectIds = scope === 'all' ? owners.map((owner) => owner.projectId) : await projectsReachedBy(owners);
-    const now = new Date();
     const before = await crossedBudgetsOf(projectIds, now);
     const emails = await writeBudgetStates(readings, now, (tx, stored) =>
       claimCrossings(tx, stored, now, this.mailer.enabled)

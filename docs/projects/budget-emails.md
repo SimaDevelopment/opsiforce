@@ -27,6 +27,7 @@ kind: explanation
 
 - The send runs on the `budget-emails` queue, never inside a request: the job carries the Project, the Budget and the kind; five attempts, exponential backoff from one minute.
 - The worker reads the author's address, the stored amounts and the reset date when it sends. A failure to read them throws, and the job is retried.
+- A job whose claim was emptied since it was queued, by a raised cap, a Reset or a new period, is dropped without sending, so a retry never emails about a crossing that no longer holds.
 - A 429, a refused connection or a DNS failure is retried until the fifth attempt. Any other 4xx is logged and dropped. A 5xx or a timeout is logged and never retried, since the email may have arrived.
 - A job that runs twice, as after a worker crash mid-send, can email twice.
 
