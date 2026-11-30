@@ -4,7 +4,7 @@ import { createAppQuery } from '~/lib/create-app-query';
 import { toast } from '~/lib/toast';
 import { api, type TimeoutDefaults, type BudgetDefaults, type BudgetNotificationSettings } from '~/api/client';
 import { usePermissions } from '~/api/permissions';
-import { Archive, Clock, CircleDollarSign, Mail, SlidersHorizontal } from '~/components/icons';
+import { AppWindow, Archive, Building2, Clock, CircleDollarSign, Mail, SlidersHorizontal } from '~/components/icons';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '~/components/ui/tabs';
 import { Button } from '~/components/ui/button';
 import { SettingsSection } from '~/components/settings/settings-section';
@@ -47,10 +47,16 @@ export function DefaultsPage() {
       <Tabs value={scope()} onChange={(v) => setScope(v as Scope)}>
         <TabsList>
           <Show when={canPlatform()}>
-            <TabsTrigger value="global">New organizations</TabsTrigger>
+            <TabsTrigger value="global" class="inline-flex items-center gap-1.5">
+              <Building2 class="h-3.5 w-3.5" />
+              New organizations
+            </TabsTrigger>
           </Show>
           <Show when={canTenant()}>
-            <TabsTrigger value="tenant">New projects</TabsTrigger>
+            <TabsTrigger value="tenant" class="inline-flex items-center gap-1.5">
+              <AppWindow class="h-3.5 w-3.5" />
+              New projects
+            </TabsTrigger>
           </Show>
         </TabsList>
         <p class="mt-3 text-xs text-muted-foreground">{scopeDescription()}</p>
@@ -107,7 +113,9 @@ function DefaultsForm(props: { scope: Scope; section: Section; onSectionChange: 
         </For>
       </TabsList>
       <TabsContent value="timeouts">
-        <Show when={timeouts.data}>{(data) => <TimeoutsSection base={base()} data={data()} onSaved={invalidate} />}</Show>
+        <Show when={timeouts.data}>
+          {(data) => <TimeoutsSection base={base()} data={data()} onSaved={invalidate} />}
+        </Show>
       </TabsContent>
       <TabsContent value="cleanup">
         <Show when={timeouts.data}>
