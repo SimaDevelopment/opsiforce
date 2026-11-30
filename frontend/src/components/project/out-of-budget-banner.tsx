@@ -36,7 +36,7 @@ const RAISE_PERMISSIONS: Record<BudgetRaise, Permission> = {
 export function OutOfBudgetBanner(props: { projectId: string }) {
   const { hasPermission } = usePermissions();
   const sign = createMemo(() => bannerBudgetSign(crossedBudgetsOf(props.projectId)));
-  const signatureOf = (shown: BannerBudgetSign) => `${props.projectId}:${shown.budget.level}:${shown.budget.resetsAt}`;
+  const signatureOf = (shown: BannerBudgetSign) => `${props.projectId}:${shown.budget.level}:${shown.budget.cap}:${shown.budget.resetsAt}`;
   const visibleSign = () => {
     const shown = sign();
     if (!shown) return null;
