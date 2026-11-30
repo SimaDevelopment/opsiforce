@@ -1185,11 +1185,6 @@ export const budgetNotifications = pgTable(
   ],
 )
 
-export const budgetHourlyPass = pgTable("budget_hourly_pass", {
-  id: text("id").primaryKey(),
-  lastPassAt: timestamp("last_pass_at").notNull(),
-})
-
 export const globalLimits = pgTable(
   "global_limits",
   {

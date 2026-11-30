@@ -167,8 +167,8 @@ rows past 100 unless `all=true`, as Bifrost does.
 `setBudget(projectId, 'tenant' | 'project' | 'chat' | 'app', …)`, `setUnflushedSpend(projectId, 'chat' | 'app', spent)`,
 `runEnded(project, error?)`, `dictate(project)` (a Dictation through the real transcription route) and
 `runChecksDueWithin(ms)`, which drains the `budget-checks` queue up to that far ahead, so the
-15-second delay needs no real waiting; `hourlyPass()` runs the hourly pass's processor, and
-`lastHourlyPassWas(at)` / `forgetHourlyPasses()` set the pass it starts from.
+15-second delay needs no real waiting; `hourlyPass()` and `checkEveryProjectOnStart()` run the
+`budget-checks` worker with the hourly-pass and the start-up job.
 `createProject()` makes the Project's member its author, with an email address, and
 `createTestProject()` gives the human creator one. `createBudgetsHarness({ mailgun })` points the
 `Mailer` at a fake Mailgun (with a 500 ms `MAILGUN_TIMEOUT_MS`); without it mail isn't configured.

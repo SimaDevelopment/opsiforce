@@ -5,12 +5,13 @@ import type { Job } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
 import { callerIdentityHeader } from '@opsiforce/external-service-sdk/server';
 import { db } from '../../../db';
-import { agents, budgetHourlyPass, budgetNotifications, projects, tenants, users } from '../../../db/schema';
+import { agents, budgetNotifications, projects, tenants, users } from '../../../db/schema';
 import { BifrostService } from '../../../src/bifrost/bifrost.service';
 import { UsageController } from '../../../src/bifrost/usage.controller';
 import { BudgetCheckProcessor } from '../../../src/budgets/budget-check.processor';
 import { BudgetEmailProcessor } from '../../../src/budgets/budget-email.processor';
 import {
+  BUDGET_CHECK_EVERY_PROJECT_JOB,
   BUDGET_CHECK_QUEUE,
   BUDGET_HOURLY_PASS_JOB,
   BUDGET_EMAIL_JOB,
@@ -106,8 +107,7 @@ export interface BudgetsHarness {
   emailOf: (userId: string) => Promise<string>;
   checkAfterRun: (project: ObservedProject) => Promise<void>;
   hourlyPass: () => Promise<void>;
-  forgetHourlyPasses: () => Promise<void>;
-  lastHourlyPassWas: (at: Date) => Promise<void>;
+  checkEveryProjectOnStart: () => Promise<void>;
   openStream: (member: MemberFixture) => Promise<AgentStatusStream>;
   latestBudgets: (stream: AgentStatusStream, projectId: string, count?: number) => Promise<CrossedBudgetEvent[]>;
   close: () => Promise<void>;
@@ -263,13 +263,8 @@ export async function createBudgetsHarness(options: BudgetsHarnessOptions = {}):
       await runChecksDueWithin(RUN_ENDED_CHECK_DELAY_MS);
     },
     hourlyPass: () => processor.process({ name: BUDGET_HOURLY_PASS_JOB, data: {} } as unknown as Job),
-    forgetHourlyPasses: async () => {
-      await db.delete(budgetHourlyPass);
-    },
-    lastHourlyPassWas: async (at) => {
-      await db.delete(budgetHourlyPass);
-      await db.insert(budgetHourlyPass).values({ id: 'default', lastPassAt: at });
-    },
+    checkEveryProjectOnStart: () =>
+      processor.process({ name: BUDGET_CHECK_EVERY_PROJECT_JOB, data: {} } as unknown as Job),
     openStream: (member) => seam.openAgentStatusStream(member),
     latestBudgets,
     close: async () => {

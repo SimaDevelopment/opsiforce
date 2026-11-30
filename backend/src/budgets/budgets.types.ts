@@ -4,6 +4,8 @@ export const BUDGET_CHECK_JOB = 'check-project';
 
 export const BUDGET_HOURLY_PASS_JOB = 'hourly-pass';
 
+export const BUDGET_CHECK_EVERY_PROJECT_JOB = 'check-every-project';
+
 export const RUN_ENDED_CHECK_DELAY_MS = 15_000;
 
 export interface BudgetCheckJobData {

@@ -9,7 +9,12 @@ import { ProjectEventsModule } from '../project/project-events.module';
 import { BudgetCheckProcessor } from './budget-check.processor';
 import { BudgetChecks } from './budget-checks.service';
 import { BudgetEmailProcessor } from './budget-email.processor';
-import { BUDGET_CHECK_QUEUE, BUDGET_EMAIL_QUEUE, BUDGET_HOURLY_PASS_JOB } from './budgets.types';
+import {
+  BUDGET_CHECK_EVERY_PROJECT_JOB,
+  BUDGET_CHECK_QUEUE,
+  BUDGET_EMAIL_QUEUE,
+  BUDGET_HOURLY_PASS_JOB,
+} from './budgets.types';
 
 @Global()
 @Module({
@@ -34,6 +39,11 @@ export class BudgetsModule implements OnApplicationBootstrap {
       'budget-hourly-pass',
       { pattern: '43 * * * *', tz: 'UTC' },
       { name: BUDGET_HOURLY_PASS_JOB, opts: { removeOnComplete: true, removeOnFail: true } }
+    );
+    await this.checks.add(
+      BUDGET_CHECK_EVERY_PROJECT_JOB,
+      {},
+      { jobId: BUDGET_CHECK_EVERY_PROJECT_JOB, removeOnComplete: true, removeOnFail: true }
     );
   }
 }

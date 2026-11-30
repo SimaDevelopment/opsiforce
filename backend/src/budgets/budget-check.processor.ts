@@ -1,36 +1,20 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
-import { eq, inArray } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import { db } from '../../db';
-import { budgetHourlyPass, projectVirtualKeys } from '../../db/schema';
+import { projectVirtualKeys } from '../../db/schema';
 import { BifrostService } from '../bifrost/bifrost.service';
 import { BudgetChecks } from './budget-checks.service';
 import {
+  BUDGET_CHECK_EVERY_PROJECT_JOB,
   BUDGET_CHECK_QUEUE,
   BUDGET_HOURLY_PASS_JOB,
   type BudgetCheckJobData,
   type BudgetCheckScope,
 } from './budgets.types';
 
-const HOURLY_PASS_ROW = 'default';
-
-const REQUEST_LOG_OVERLAP_MS = 5 * 60_000;
-
-async function lastHourlyPassAt(): Promise<Date | null> {
-  const [row] = await db
-    .select({ lastPassAt: budgetHourlyPass.lastPassAt })
-    .from(budgetHourlyPass)
-    .where(eq(budgetHourlyPass.id, HOURLY_PASS_ROW));
-  return row?.lastPassAt ?? null;
-}
-
-async function recordHourlyPass(at: Date): Promise<void> {
-  await db
-    .insert(budgetHourlyPass)
-    .values({ id: HOURLY_PASS_ROW, lastPassAt: at })
-    .onConflictDoUpdate({ target: budgetHourlyPass.id, set: { lastPassAt: at } });
-}
+const HOURLY_PASS_LOOKBACK_MS = 2 * 60 * 60_000 + 5 * 60_000;
 
 async function projectsBehindKeys(keyIds: readonly string[]): Promise<string[]> {
   if (keyIds.length === 0) return [];
@@ -53,33 +37,29 @@ export class BudgetCheckProcessor extends WorkerHost {
   }
 
   async process(job: Job<BudgetCheckJobData>): Promise<void> {
-    if (job.name === BUDGET_HOURLY_PASS_JOB) return this.hourlyPass();
+    if (job.name === BUDGET_HOURLY_PASS_JOB) return this.pass(() => this.recentlyActiveProjects());
+    if (job.name === BUDGET_CHECK_EVERY_PROJECT_JOB) return this.pass(async () => 'all');
     const { projectId } = job.data;
     await this.budgetChecks.checkBudgets({ projectId }).catch((err: Error) => {
       this.logger.warn(`Budget check of Project ${projectId} after a chat run failed: ${err.message}`);
     });
   }
 
-  private async hourlyPass(): Promise<void> {
+  private async pass(scope: () => Promise<BudgetCheckScope>): Promise<void> {
     if (!this.bifrost.isEnabled()) return;
-    const startedAt = new Date();
     try {
-      const lastPassAt = await lastHourlyPassAt();
-      await this.budgetChecks.checkBudgets(lastPassAt ? await this.scopeSince(lastPassAt) : 'all');
-      await recordHourlyPass(startedAt);
+      await this.budgetChecks.checkBudgets(await scope());
     } catch (err) {
-      this.logger.warn(`Hourly Budget pass failed: ${(err as Error).message}`);
+      this.logger.warn(`Budget pass failed: ${(err as Error).message}`);
     }
     await this.budgetChecks.queuePendingEmails().catch((err: Error) => {
       this.logger.warn(`Could not queue the pending budget emails: ${err.message}`);
     });
   }
 
-  private async scopeSince(lastPassAt: Date): Promise<BudgetCheckScope> {
+  private async recentlyActiveProjects(): Promise<BudgetCheckScope> {
     try {
-      const keyIds = await this.bifrost.getVirtualKeysUsedSince(
-        new Date(lastPassAt.getTime() - REQUEST_LOG_OVERLAP_MS)
-      );
+      const keyIds = await this.bifrost.getVirtualKeysUsedSince(new Date(Date.now() - HOURLY_PASS_LOOKBACK_MS));
       return { projectIds: await projectsBehindKeys(keyIds) };
     } catch (err) {
       this.logger.warn(`Could not read Bifrost's request log, checking every Project: ${(err as Error).message}`);

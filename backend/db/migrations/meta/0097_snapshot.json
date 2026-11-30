@@ -1248,31 +1248,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.budget_hourly_pass": {
-      "name": "budget_hourly_pass",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "last_pass_at": {
-          "name": "last_pass_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.budget_states": {
       "name": "budget_states",
       "schema": "",
@@ -4871,6 +4846,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": 262144
+        },
+        "warning_email": {
+          "name": "warning_email",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "warning_threshold_percent": {
+          "name": "warning_threshold_percent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "out_of_budget_email": {
+          "name": "out_of_budget_email",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -4892,7 +4885,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "project_settings_warning_threshold_check": {
+          "name": "project_settings_warning_threshold_check",
+          "value": "\"project_settings\".\"warning_threshold_percent\" between 1 and 99"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.project_skill_deliveries": {
@@ -7743,6 +7741,6 @@
     "tables": {},
     "columns": {}
   },
-  "id": "b979b723-12d1-4923-be3d-0f098ebacaac",
+  "id": "2e6c8ee5-f845-4cb1-9ade-dd3580e99f40",
   "prevId": "d6b16948-9aa5-4740-a085-eb5b978025d6"
 }

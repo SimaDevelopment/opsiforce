@@ -18,7 +18,6 @@ beforeEach(async () => {
   await budgets.seam.reset();
   budgets.bifrost.failRankings(false);
   budgets.bifrost.limitModelConfigPages(100);
-  await budgets.forgetHourlyPasses();
 });
 
 async function usedUpChatKey(): Promise<ObservedProject> {
@@ -36,23 +35,15 @@ function chatKeyIdOf(project: ObservedProject): string {
   return budgets.bifrost.chatKeyOf(project.projectId).id;
 }
 
-const HOUR_MS = 60 * MINUTE_MS;
-
-function minutesBefore(at: Date, minutes: number): Date {
-  return new Date(at.getTime() - minutes * MINUTE_MS);
+function minutesAgo(minutes: number): Date {
+  return new Date(Date.now() - minutes * MINUTE_MS);
 }
 
-async function lastPassAnHourAgo(): Promise<Date> {
-  const lastPass = new Date(Date.now() - HOUR_MS);
-  await budgets.lastHourlyPassWas(lastPass);
-  return lastPass;
-}
-
-describe('the first hourly pass', () => {
+describe('the check on start', () => {
   it('records every Project’s Budgets, used or not', async () => {
     const idle = await usedUpChatKey();
 
-    await budgets.hourlyPass();
+    await budgets.checkEveryProjectOnStart();
 
     expect(await crossedOnConnect(idle)).toMatchObject([{ level: 'chat', state: 'out', spent: 40, cap: 40 }]);
   });
@@ -66,7 +57,7 @@ describe('the first hourly pass', () => {
     }
     budgets.bifrost.limitModelConfigPages(1);
 
-    await budgets.hourlyPass();
+    await budgets.checkEveryProjectOnStart();
 
     for (const project of [first, second]) {
       expect(await crossedOnConnect(project)).toMatchObject([
@@ -77,75 +68,47 @@ describe('the first hourly pass', () => {
   });
 });
 
-describe('a later hourly pass', () => {
-  it('checks only the Projects whose keys made requests since 5 minutes before the last pass', async () => {
-    const lastPass = await lastPassAnHourAgo();
+describe('the hourly pass', () => {
+  it('checks only the Projects whose keys made requests in the last two hours and five minutes', async () => {
     const active = await usedUpChatKey();
-    const activeBeforeTheOverlap = await usedUpChatKey();
+    const activeBeforeTheWindow = await usedUpChatKey();
     const idle = await usedUpChatKey();
-    budgets.bifrost.logRequests(chatKeyIdOf(active), minutesBefore(lastPass, 4));
-    budgets.bifrost.logRequests(chatKeyIdOf(activeBeforeTheOverlap), minutesBefore(lastPass, 6));
+    budgets.bifrost.logRequests(chatKeyIdOf(active), minutesAgo(124));
+    budgets.bifrost.logRequests(chatKeyIdOf(activeBeforeTheWindow), minutesAgo(126));
 
     await budgets.hourlyPass();
 
     expect(await crossedOnConnect(active)).toMatchObject([{ level: 'chat', state: 'out' }]);
-    expect(await crossedOnConnect(activeBeforeTheOverlap)).toEqual([]);
+    expect(await crossedOnConnect(activeBeforeTheWindow)).toEqual([]);
     expect(await crossedOnConnect(idle)).toEqual([]);
   });
 
   it('asks for every active key, from a UTC start time and with no end time', async () => {
-    const lastPass = await lastPassAnHourAgo();
     const quiet = await usedUpChatKey();
     const busyKeys = Array.from({ length: 100 }, () => crypto.randomUUID());
     budgets.bifrost.holdVirtualKeys(busyKeys);
     for (const keyId of busyKeys) budgets.bifrost.logRequests(keyId, new Date(), 2);
     budgets.bifrost.logRequests(chatKeyIdOf(quiet), new Date());
+    const before = minutesAgo(125);
 
     await budgets.hourlyPass();
 
     expect(await crossedOnConnect(quiet)).toMatchObject([{ level: 'chat', state: 'out' }]);
     const query = budgets.bifrost.rankingsRequests.at(-1);
     expect(query?.get('all')).toBe('true');
-    expect(query?.get('start_time')).toBe(minutesBefore(lastPass, 5).toISOString());
+    const startTime = query?.get('start_time') ?? '';
+    expect(startTime).toMatch(/Z$/);
+    expect(Date.parse(startTime)).toBeGreaterThanOrEqual(before.getTime());
+    expect(Date.parse(startTime)).toBeLessThanOrEqual(minutesAgo(125).getTime());
     expect(query?.has('end_time')).toBe(false);
   });
 
   it('checks every Project when the request log can’t be read', async () => {
-    await lastPassAnHourAgo();
     const idle = await usedUpChatKey();
     budgets.bifrost.failRankings(true);
 
     await budgets.hourlyPass();
 
     expect(await crossedOnConnect(idle)).toMatchObject([{ level: 'chat', state: 'out' }]);
-  });
-
-  it('starts from the next pass’s time once a pass is done', async () => {
-    await lastPassAnHourAgo();
-    const before = new Date();
-    await budgets.hourlyPass();
-    const after = new Date();
-
-    await budgets.hourlyPass();
-
-    const startTime = new Date(budgets.bifrost.rankingsRequests.at(-1)?.get('start_time') ?? 0);
-    expect(startTime.getTime()).toBeGreaterThanOrEqual(minutesBefore(before, 5).getTime());
-    expect(startTime.getTime()).toBeLessThanOrEqual(minutesBefore(after, 5).getTime());
-  });
-
-  it('keeps its window across a pass that couldn’t reach Bifrost', async () => {
-    const lastPass = await lastPassAnHourAgo();
-    const active = await usedUpChatKey();
-    budgets.bifrost.logRequests(chatKeyIdOf(active), minutesBefore(lastPass, 4));
-    budgets.bifrost.becomeUnreachable();
-    try {
-      await budgets.hourlyPass();
-    } finally {
-      budgets.bifrost.becomeReachable();
-    }
-
-    await budgets.hourlyPass();
-
-    expect(await crossedOnConnect(active)).toMatchObject([{ level: 'chat', state: 'out' }]);
   });
 });

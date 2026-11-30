@@ -684,22 +684,15 @@
     {
       "idx": 97,
       "version": "7",
-      "when": 1792200003006,
-      "tag": "0097_budget-hourly-pass",
+      "when": 1792200003007,
+      "tag": "0097_budget-notification-settings",
       "breakpoints": true
     },
     {
       "idx": 98,
       "version": "7",
-      "when": 1792200003007,
-      "tag": "0098_budget-notification-settings",
-      "breakpoints": true
-    },
-    {
-      "idx": 99,
-      "version": "7",
       "when": 1792200003008,
-      "tag": "0099_budget-notifications",
+      "tag": "0098_budget-notifications",
       "breakpoints": true
     }
   ]
