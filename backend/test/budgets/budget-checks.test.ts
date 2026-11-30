@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ObservedProject } from '../support/observation-seam';
 import {
   createBudgetsHarness,
@@ -18,6 +18,10 @@ afterAll(async () => {
 });
 
 beforeEach(() => budgets.seam.reset());
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function chatKeyReadsOf(project: ObservedProject): number {
   const path = `/api/governance/virtual-keys/${budgets.bifrost.chatKeyOf(project.projectId).id}`;
@@ -55,6 +59,24 @@ describe('a chat run that ends', () => {
     await budgets.runChecksDueWithin(RUN_ENDED_CHECK_DELAY_MS);
 
     expect(chatKeyReadsOf(project)).toBe(1);
+  });
+
+  it('checks 15 seconds after the latest of staggered run ends, so spend that lands late is seen', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    const project = await budgets.createProject();
+    await budgets.setBudget(project.projectId, 'chat', { spent: 10, cap: 40 });
+    await budgets.runEnded(project);
+    vi.setSystemTime(Date.now() + 14_000);
+    await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
+    await budgets.runEnded(project);
+    const stream = await budgets.openStream(project.member);
+
+    await budgets.runChecksDueWithin(1_000);
+    expect(chatKeyReadsOf(project)).toBe(0);
+    await budgets.runChecksDueWithin(RUN_ENDED_CHECK_DELAY_MS);
+
+    expect(chatKeyReadsOf(project)).toBe(1);
+    expect(await budgets.latestBudgets(stream, project.projectId, 2)).toMatchObject([{ level: 'chat', state: 'out' }]);
   });
 
   it('tells every Project of the Organization when the Organization’s Budget runs out', async () => {

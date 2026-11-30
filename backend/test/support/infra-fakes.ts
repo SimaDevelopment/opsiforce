@@ -476,6 +476,7 @@ export interface CoalescedJob {
   isDelayed(): Promise<boolean>;
   updateData(data: JsonObject): Promise<void>;
   promote(): Promise<void>;
+  changeDelay(delay: number): Promise<void>;
 }
 
 export type JobProcessor = (job: FakeJob, token: string) => Promise<unknown>;
@@ -513,6 +514,10 @@ export class FakeCoalescingQueue extends RecordingFake {
       promote: async () => {
         if (!isDelayed()) throw new Error(`Job ${id} is not in the delayed state. promote`);
         job.dueAt = Date.now();
+      },
+      changeDelay: async (delay) => {
+        if (!isDelayed()) throw new Error(`Job ${id} is not in the delayed state. changeDelay`);
+        job.dueAt = Date.now() + delay;
       },
     };
   }

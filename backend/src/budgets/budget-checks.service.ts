@@ -102,15 +102,20 @@ export class BudgetChecks {
   }
 
   private async scheduleCheck(projectId: string): Promise<void> {
-    await this.queue
-      .add(
+    try {
+      const pending = await this.queue.getJob(projectId);
+      if (pending && (await pending.isDelayed())) {
+        await pending.changeDelay(RUN_ENDED_CHECK_DELAY_MS);
+        return;
+      }
+      await this.queue.add(
         BUDGET_CHECK_JOB,
         { projectId },
         { jobId: projectId, delay: RUN_ENDED_CHECK_DELAY_MS, removeOnComplete: true, removeOnFail: true }
-      )
-      .catch((err: Error) => {
-        this.logger.warn(`Could not schedule the Budget check of Project ${projectId}: ${err.message}`);
-      });
+      );
+    } catch (err) {
+      this.logger.warn(`Could not schedule the Budget check of Project ${projectId}: ${(err as Error).message}`);
+    }
   }
 
   async checkAfterChange(scope: BudgetCheckScope, options: BudgetCheckOptions = {}): Promise<void> {
