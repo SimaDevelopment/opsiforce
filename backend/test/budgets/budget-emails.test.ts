@@ -292,6 +292,24 @@ describe('sending a budget email', () => {
     expect(mailgun.received.map((mail) => mail.to)).toEqual([await budgets.emailOf(project.member.userId)]);
   });
 
+  it('is queued even when reading the stored state fails right after the claim committed', async () => {
+    const project = await budgets.createProject();
+    await seenFine(project);
+    const commit = db.transaction.bind(db);
+    vi.spyOn(db, 'transaction').mockImplementationOnce((async (...args: Parameters<typeof db.transaction>) => {
+      const committed = await commit(...args);
+      vi.spyOn(db, 'select').mockImplementationOnce(() => {
+        throw new Error('Connection terminated unexpectedly');
+      });
+      return committed;
+    }) as typeof db.transaction);
+
+    await runOut(project);
+    await budgets.sendEmailsDueWithin(0);
+
+    expect(subjects()).toEqual([OUT]);
+  });
+
   it('is retried when the email can’t be built', async () => {
     await usedUpBudget();
     vi.spyOn(db, 'select').mockImplementationOnce(() => {

@@ -133,8 +133,8 @@ export class BudgetChecks {
         quietOnFirstSight: options.quietOnFirstSight === true,
       })
     );
-    await this.publishChanged(projectIds, before, await crossedBudgetsOf(projectIds, now));
     await Promise.all(emails.map((email) => this.enqueueEmail(email)));
+    await this.publishChanged(projectIds, before, await crossedBudgetsOf(projectIds, now));
   }
 
   private async enqueueEmail(email: BudgetEmailJobData): Promise<void> {
