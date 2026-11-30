@@ -544,10 +544,7 @@ function DuplicateAgentDialog(props: { agent: AgentDetail; open: boolean; onOpen
       (open) => {
         if (!open) return;
         const agent = untrack(() => props.agent);
-        projectSettings.reset(
-          { resources: agent.podSettings, warmPoolSize: agent.settings.warmPoolSize },
-          agent.settings.maxWarmPoolSize
-        );
+        projectSettings.reset({ resources: agent.podSettings, warmPoolSize: 0 }, agent.settings.maxWarmPoolSize);
       }
     )
   );

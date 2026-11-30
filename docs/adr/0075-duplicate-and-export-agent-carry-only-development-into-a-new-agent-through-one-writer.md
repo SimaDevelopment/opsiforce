@@ -15,7 +15,7 @@ An Organization copies an Agent to re-brand it or build on it, and moves a Custo
 | Development Template | written again under `agent-templates/<newId>/`, with the same content hash |
 | Builder chat, Test Project | never; the first open claims a fresh chat, and the first test creates the Test Project |
 | Default environment (Agent) | Production, with no Production Profile |
-| Resources and Ready Projects for new Projects | the source's unless the person copying chooses others ([ADR-0093](0093-an-agent-sets-the-resources-and-ready-projects-of-the-projects-created-from-it.md)) |
+| Resources and Ready Projects for new Projects | the source's Resources and, on Import, its Ready Projects; a Duplicate keeps 0 Ready Projects; either unless the person copying chooses others ([ADR-0093](0093-an-agent-sets-the-resources-and-ready-projects-of-the-projects-created-from-it.md)) |
 | Visibility, Disable state, `created_by`, other Environments | private, enabled, the person copying, none |
 
 - The new Agent is the same as one made with New agent. It reaches the Agent picker after its first Publish (Agent), and nothing here publishes.
