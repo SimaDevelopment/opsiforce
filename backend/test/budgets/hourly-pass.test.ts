@@ -15,7 +15,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  budgets.seam.reset();
+  await budgets.seam.reset();
   budgets.bifrost.failRankings(false);
   budgets.bifrost.limitModelConfigPages(100);
   await budgets.forgetHourlyPasses();
