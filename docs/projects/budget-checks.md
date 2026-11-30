@@ -22,7 +22,7 @@ adrs: [0110]
 - A chat run refused because a Budget ran out ends with the observer's `run.ended` carrying `error: {type: "provider.quota", status: 402}`, and that checks its Project at once, so the [Out of budget](out-of-budget.md) sign appears beside the chat's own error. The 15-second check still follows, and alone covers pods whose observer posts no `error`.
 - That immediate check reads the two key Budgets from Bifrost's memory (`from_memory=true`), the only Budgets Bifrost serves live; the Project's and the Organization's are read from Bifrost's database, which it writes every 10 seconds, as every other check reads all four.
 - Changing a Project's own or key Budget or its [notification settings](budget-notification-settings.md), a [Reset (Test Project)](../agent-system/test-project.md) and a [Dictation](dictation.md) refused with a 402 check that Project at once. Changing the Organization's Budget checks every Project of the Organization at once, and changing a platform notification default checks every Project.
-- An hourly pass (`budget-hourly-pass` queue, at minute 43 UTC) asks Bifrost's request log which keys made requests since five minutes before the last pass (`rankings/by-dimension` with `all=true`, a UTC `start_time` and no `end_time`) and checks the Projects behind them. The time of the last pass that finished is kept in `budget_hourly_pass`.
+- An hourly pass (an `hourly-pass` job on the same `budget-checks` queue and worker, scheduled at minute 43 UTC) asks Bifrost's request log which keys made requests since five minutes before the last pass (`rankings/by-dimension` with `all=true`, a UTC `start_time` and no `end_time`) and checks the Projects behind them. The time of the last pass that finished is kept in `budget_hourly_pass`.
 - Refused requests are in that log too, so the pass finds a published App spending while nobody chats, or one being refused, and catches up on a `run.ended` that never arrived; its cost follows the traffic since the last pass, not the number of Projects.
 - The hourly pass checks every Project instead when no pass has finished yet, as on the first deploy, and when the request log can't be read.
 
@@ -41,7 +41,7 @@ adrs: [0110]
 
 ## Code
 
-- `backend/src/budgets/` — `checkBudgets`, the `budget-checks` queue and its worker, the hourly pass and the stored states.
+- `backend/src/budgets/` — `checkBudgets`, the `budget-checks` queue and its one worker (the per-Project check and the hourly pass), and the stored states.
 - `backend/src/bifrost/usage.controller.ts` — the Budget and notification setting edits that check at once.
 - `backend/src/transcription/` — the refused Dictation that checks at once.
 - `opencode-plugins/observer/` — the `error` a failed run's `run.ended` carries.

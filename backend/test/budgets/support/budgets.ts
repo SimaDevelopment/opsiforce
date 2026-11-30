@@ -10,9 +10,9 @@ import { BifrostService } from '../../../src/bifrost/bifrost.service';
 import { UsageController } from '../../../src/bifrost/usage.controller';
 import { BudgetCheckProcessor } from '../../../src/budgets/budget-check.processor';
 import { BudgetEmailProcessor } from '../../../src/budgets/budget-email.processor';
-import { BudgetHourlyPassProcessor } from '../../../src/budgets/budget-hourly-pass.processor';
 import {
   BUDGET_CHECK_QUEUE,
+  BUDGET_HOURLY_PASS_JOB,
   BUDGET_EMAIL_JOB,
   BUDGET_EMAIL_QUEUE,
   type BudgetNotificationKind,
@@ -67,7 +67,7 @@ const DICTATION_BODY = [
 
 @Module({
   controllers: [UsageController, DefaultsController, TranscriptionController],
-  providers: [BudgetCheckProcessor, BudgetHourlyPassProcessor, BudgetEmailProcessor, TranscriptionService],
+  providers: [BudgetCheckProcessor, BudgetEmailProcessor, TranscriptionService],
 })
 class BudgetRoutesModule {}
 
@@ -262,7 +262,7 @@ export async function createBudgetsHarness(options: BudgetsHarnessOptions = {}):
       await runEnded(project);
       await runChecksDueWithin(RUN_ENDED_CHECK_DELAY_MS);
     },
-    hourlyPass: () => app.get(BudgetHourlyPassProcessor).process(),
+    hourlyPass: () => processor.process({ name: BUDGET_HOURLY_PASS_JOB, data: {} } as unknown as Job),
     forgetHourlyPasses: async () => {
       await db.delete(budgetHourlyPass);
     },

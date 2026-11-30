@@ -2,6 +2,8 @@ export const BUDGET_CHECK_QUEUE = 'budget-checks';
 
 export const BUDGET_CHECK_JOB = 'check-project';
 
+export const BUDGET_HOURLY_PASS_JOB = 'hourly-pass';
+
 export const RUN_ENDED_CHECK_DELAY_MS = 15_000;
 
 export interface BudgetCheckJobData {
@@ -15,8 +17,6 @@ export const BUDGET_LEVELS: readonly BudgetLevel[] = ['tenant', 'project', 'chat
 export type BudgetCrossing = 'out' | 'nearly';
 
 export type BudgetCheckScope = { projectId: string } | { projectIds: readonly string[] } | { tenantId: string } | 'all';
-
-export const BUDGET_HOURLY_PASS_QUEUE = 'budget-hourly-pass';
 
 export const BUDGET_EMAIL_QUEUE = 'budget-emails';
 
