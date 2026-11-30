@@ -20,7 +20,7 @@ terms: [Warning threshold]
 - The out-of-budget email setting decides whether a used-up Budget is emailed, and the warning email whether a Budget at the Warning threshold is ([Budget emails](budget-emails.md)); with both off the sign still works and every crossing is recorded `skipped`.
 - [Project settings](../organization/settings.md) shows them on the Budgets tab under the Budget rows, as "Budget notifications": "Warning email", "Warning threshold" (a number then "% of each Budget", with the note that the sidebar and the banner turn amber at this point whether or not the warning email is on) and "Out-of-budget email".
 - Each of those rows' footer reads "Platform default", or "Changed for this Project · Use the platform default (off|80%|on)", whose link sets it back to follow the platform; the change is kept on Save.
-- The Defaults page's New organizations tab has its own "Budget notifications" card with the same three rows for "each Project’s author" and no footers, under its own caption, since the tab's "These seed every new organization" is false for values followed live.
+- The Defaults page splits each scope into section tabs (Timeouts, Inactivity cleanup, Budgets, and on New organizations only Budget notifications). The Budget notifications tab has its own card with the same three rows for "each Project’s author" and no footers, under its own caption, since the tab's "These seed every new organization" is false for values followed live.
 
 ## Code
 

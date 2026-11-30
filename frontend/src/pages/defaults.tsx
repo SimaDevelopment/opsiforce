@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, createSignal, onMount, type JSX } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onMount, type JSX } from 'solid-js';
 import { useQueryClient } from '@tanstack/solid-query';
 import { createAppQuery } from '~/lib/create-app-query';
 import { toast } from '~/lib/toast';
@@ -16,12 +16,22 @@ import { MIN_IDLE_TIMEOUT_LABEL, MIN_IDLE_TIMEOUT_MS, msToUnit, unitToMs } from 
 
 type Scope = 'global' | 'tenant';
 
+type Section = 'timeouts' | 'cleanup' | 'budgets' | 'notifications';
+
+const SECTIONS: readonly { value: Section; label: string; icon: typeof Clock }[] = [
+  { value: 'timeouts', label: 'Timeouts', icon: Clock },
+  { value: 'cleanup', label: 'Inactivity cleanup', icon: Archive },
+  { value: 'budgets', label: 'Budgets', icon: CircleDollarSign },
+  { value: 'notifications', label: 'Budget notifications', icon: Mail },
+];
+
 export function DefaultsPage() {
   const { hasPermission } = usePermissions();
   const canPlatform = () => hasPermission('can_manage_platform_defaults');
   const canTenant = () => hasPermission('can_manage_tenant_defaults');
   const defaultScope = createMemo<Scope>(() => (canPlatform() ? 'global' : 'tenant'));
   const [scope, setScope] = createSignal<Scope>(defaultScope());
+  const [section, setSection] = createSignal<Section>('timeouts');
 
   const scopeDescription = () =>
     scope() === 'global'
@@ -46,12 +56,12 @@ export function DefaultsPage() {
         <p class="mt-3 text-xs text-muted-foreground">{scopeDescription()}</p>
         <Show when={canPlatform()}>
           <TabsContent value="global">
-            <DefaultsForm scope="global" />
+            <DefaultsForm scope="global" section={section()} onSectionChange={setSection} />
           </TabsContent>
         </Show>
         <Show when={canTenant()}>
           <TabsContent value="tenant">
-            <DefaultsForm scope="tenant" />
+            <DefaultsForm scope="tenant" section={section()} onSectionChange={setSection} />
           </TabsContent>
         </Show>
       </Tabs>
@@ -59,7 +69,7 @@ export function DefaultsPage() {
   );
 }
 
-function DefaultsForm(props: { scope: Scope }) {
+function DefaultsForm(props: { scope: Scope; section: Section; onSectionChange: (section: Section) => void }) {
   const qc = useQueryClient();
   const base = () => `/defaults/${props.scope}`;
   const keyPrefix = () => ['defaults', props.scope] as const;
@@ -80,17 +90,39 @@ function DefaultsForm(props: { scope: Scope }) {
     ]);
   }
 
+  const sections = () => SECTIONS.filter((section) => props.scope === 'global' || section.value !== 'notifications');
+  const shownSection = () =>
+    sections().some((section) => section.value === props.section) ? props.section : sections()[0].value;
+
   return (
-    <div class="space-y-4 mt-4">
-      <Show when={timeouts.data}>{(data) => <TimeoutsSection base={base()} data={data()} onSaved={invalidate} />}</Show>
-      <Show when={timeouts.data}>
-        {(data) => <InactivityCleanupSection scope={props.scope} base={base()} data={data()} onSaved={invalidate} />}
-      </Show>
-      <Show when={budgets.data}>{(data) => <BudgetsSection base={base()} data={data()} onSaved={invalidate} />}</Show>
+    <Tabs value={shownSection()} onChange={(value) => props.onSectionChange(value as Section)} class="mt-4">
+      <TabsList class="w-auto">
+        <For each={sections()}>
+          {(section) => (
+            <TabsTrigger value={section.value} class="inline-flex items-center gap-1.5">
+              <section.icon class="h-3.5 w-3.5" />
+              {section.label}
+            </TabsTrigger>
+          )}
+        </For>
+      </TabsList>
+      <TabsContent value="timeouts">
+        <Show when={timeouts.data}>{(data) => <TimeoutsSection base={base()} data={data()} onSaved={invalidate} />}</Show>
+      </TabsContent>
+      <TabsContent value="cleanup">
+        <Show when={timeouts.data}>
+          {(data) => <InactivityCleanupSection scope={props.scope} base={base()} data={data()} onSaved={invalidate} />}
+        </Show>
+      </TabsContent>
+      <TabsContent value="budgets">
+        <Show when={budgets.data}>{(data) => <BudgetsSection base={base()} data={data()} onSaved={invalidate} />}</Show>
+      </TabsContent>
       <Show when={props.scope === 'global'}>
-        <BudgetNotificationsSection />
+        <TabsContent value="notifications">
+          <BudgetNotificationsSection />
+        </TabsContent>
       </Show>
-    </div>
+    </Tabs>
   );
 }
 
