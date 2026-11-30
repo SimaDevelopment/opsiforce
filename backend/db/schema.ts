@@ -1134,6 +1134,8 @@ export const budgetStates = pgTable(
     periodStart: timestamp("period_start"),
     resetsAt: timestamp("resets_at"),
     checkedAt: timestamp("checked_at").notNull(),
+    warningCrossedAt: timestamp("warning_crossed_at"),
+    outCrossedAt: timestamp("out_crossed_at"),
   },
   (table) => [
     uniqueIndex("budget_states_tenant_unique")
@@ -1146,41 +1148,6 @@ export const budgetStates = pgTable(
     check(
       "budget_states_owner_check",
       sql`case when ${table.scope} = 'tenant' then ${table.tenantId} is not null and ${table.projectId} is null else ${table.projectId} is not null and ${table.tenantId} is null end`,
-    ),
-  ],
-)
-
-export const budgetNotifications = pgTable(
-  "budget_notifications",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id")
-      .references(() => projects.id, { onDelete: "cascade" })
-      .notNull(),
-    budget: text("budget").$type<"project" | "chat" | "app">().notNull(),
-    kind: text("kind").$type<"warning" | "out">().notNull(),
-    periodStart: timestamp("period_start").notNull(),
-    cap: doublePrecision("cap").notNull(),
-    status: text("status").$type<"pending" | "sending" | "sent" | "skipped" | "failed" | "unknown">().notNull(),
-    skipReason: text("skip_reason"),
-    recipientUserId: text("recipient_user_id").references(() => users.id, { onDelete: "set null" }),
-    providerMessageId: text("provider_message_id"),
-    sentAt: timestamp("sent_at"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-  },
-  (table) => [
-    unique("budget_notifications_crossing_unique").on(
-      table.projectId,
-      table.budget,
-      table.kind,
-      table.periodStart,
-      table.cap,
-    ),
-    check("budget_notifications_budget_check", sql`${table.budget} in ('project', 'chat', 'app')`),
-    check("budget_notifications_kind_check", sql`${table.kind} in ('warning', 'out')`),
-    check(
-      "budget_notifications_status_check",
-      sql`${table.status} in ('pending', 'sending', 'sent', 'skipped', 'failed', 'unknown')`,
     ),
   ],
 )

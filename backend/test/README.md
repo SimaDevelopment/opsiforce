@@ -173,9 +173,8 @@ rows past 100 unless `all=true`, as Bifrost does.
 `createTestProject()` gives the human creator one. `createBudgetsHarness({ mailgun })` points the
 `Mailer` at a fake Mailgun (with a 500 ms `MAILGUN_TIMEOUT_MS`); without it mail isn't configured.
 `sendEmailsDueWithin(ms)` drains the `budget-emails` queue, retries included, up to that far ahead,
-`sendEmailsWhile(during)` drains it while `during` runs, `runEmailJobAgain(id)` queues a row's job a
-second time and runs it, and `notificationsOf(projectId, kind?)` / `queuedEmails()` / `emailOf(userId)` read
-the `budget_notifications` rows, the queued sends and an author's address.
+`failNextEmailQueueing()` makes the next queueing fail, and `queuedEmails()` / `emailOf(userId)` read
+the queued sends and an author's address. Email tests assert on what the fake Mailgun received.
 
 Created providers take keys (`POST /api/providers/{p}/keys`, names unique across providers) and key
 replacements (`PUT /api/providers/{p}/keys/{id}` with the whole key), a standard name is refused with

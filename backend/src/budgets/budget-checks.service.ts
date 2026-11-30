@@ -3,13 +3,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { budgetNotifications, projects, projectVirtualKeys, tenants } from '../../db/schema';
+import { projects, projectVirtualKeys, tenants } from '../../db/schema';
 import { BifrostApiError, BifrostService } from '../bifrost/bifrost.service';
 import type { BifrostBudget, BifrostBudgetRow, BifrostModelConfig } from '../bifrost/bifrost.types';
 import { chunked } from '../common/chunked';
 import { Mailer } from '../mail/mailer';
 import { ProjectEventsService } from '../project/project-events.service';
-import { forgetNotifications, recordCrossings } from './budget-notifications';
+import { claimCrossings, forgetCrossings, releaseCrossing } from './budget-crossings';
 import { crossedBudgetsOf, writeBudgetStates, type BudgetOwner, type BudgetReading } from './budget-states';
 import {
   BUDGET_CHECK_JOB,
@@ -117,41 +117,31 @@ export class BudgetChecks {
     const projectIds = scope === 'all' ? owners.map((owner) => owner.projectId) : await projectsReachedBy(owners);
     const now = new Date();
     const before = await crossedBudgetsOf(projectIds, now);
-    const pending = await writeBudgetStates(readings, now, (tx, stored) =>
-      recordCrossings(tx, stored, now, this.mailer.enabled)
+    const emails = await writeBudgetStates(readings, now, (tx, stored) =>
+      claimCrossings(tx, stored, now, this.mailer.enabled)
     );
     await this.publishChanged(projectIds, before, await crossedBudgetsOf(projectIds, now));
-    await Promise.all(pending.map((notificationId) => this.enqueueEmail(notificationId)));
+    await Promise.all(emails.map((email) => this.enqueueEmail(email)));
   }
 
-  async queuePendingEmails(): Promise<void> {
-    const pending = await db
-      .select({ id: budgetNotifications.id })
-      .from(budgetNotifications)
-      .where(eq(budgetNotifications.status, 'pending'));
-    await Promise.all(pending.map(({ id }) => this.enqueueEmail(id)));
-  }
-
-  private async enqueueEmail(notificationId: string): Promise<void> {
+  private async enqueueEmail(email: BudgetEmailJobData): Promise<void> {
     await this.emails
-      .add(
-        BUDGET_EMAIL_JOB,
-        { notificationId },
-        {
-          jobId: `budget-email-${notificationId}`,
+      .add(BUDGET_EMAIL_JOB, email, {
           attempts: BUDGET_EMAIL_ATTEMPTS,
           backoff: { type: 'exponential', delay: BUDGET_EMAIL_FIRST_RETRY_MS },
           removeOnComplete: true,
           removeOnFail: true,
-        }
-      )
-      .catch((err: Error) => {
-        this.logger.warn(`Could not queue budget email ${notificationId}: ${err.message}`);
+        })
+      .catch(async (err: Error) => {
+        this.logger.warn(
+          `Could not queue the ${email.kind} email for Project ${email.projectId}'s ${email.budget} Budget: ${err.message}`
+        );
+        await releaseCrossing(email);
       });
   }
 
   async checkAfterTestProjectReset(projectId: string): Promise<void> {
-    await forgetNotifications(projectId);
+    await forgetCrossings(projectId);
     await this.checkAfterChange({ projectId });
   }
 

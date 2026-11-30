@@ -678,21 +678,7 @@
       "idx": 96,
       "version": "7",
       "when": 1792200003005,
-      "tag": "0096_budget-states",
-      "breakpoints": true
-    },
-    {
-      "idx": 97,
-      "version": "7",
-      "when": 1792200003007,
-      "tag": "0097_budget-notification-settings",
-      "breakpoints": true
-    },
-    {
-      "idx": 98,
-      "version": "7",
-      "when": 1792200003008,
-      "tag": "0098_budget-notifications",
+      "tag": "0096_out-of-budget",
       "breakpoints": true
     }
   ]

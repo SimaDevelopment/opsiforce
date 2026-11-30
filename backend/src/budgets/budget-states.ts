@@ -29,6 +29,10 @@ export interface BudgetReading {
 
 const ROWS_WRITTEN_AT_ONCE = 1000;
 
+const SAME_PERIOD_AND_CAP = sql.raw(
+  'budget_states.period_start is not distinct from excluded.period_start and budget_states.cap is not distinct from excluded.cap'
+);
+
 function rowOf({ owner, budget }: BudgetReading, now: Date) {
   const period = budget ? periodOf(budget.created_at, budget.reset_duration, now) : null;
   return {
@@ -58,6 +62,8 @@ export async function writeBudgetStates<T>(
     periodStart: sql`excluded.period_start`,
     resetsAt: sql`excluded.resets_at`,
     checkedAt: sql`excluded.checked_at`,
+    warningCrossedAt: sql`case when ${SAME_PERIOD_AND_CAP} then budget_states.warning_crossed_at end`,
+    outCrossedAt: sql`case when ${SAME_PERIOD_AND_CAP} then budget_states.out_crossed_at end`,
   };
   return db.transaction(async (tx) => {
     for (const chunk of chunked(tenantRows, ROWS_WRITTEN_AT_ONCE)) {

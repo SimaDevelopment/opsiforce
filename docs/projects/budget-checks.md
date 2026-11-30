@@ -11,7 +11,7 @@ adrs: [0110]
 
 ### Reading the Budgets back
 
-- The backend learns a [Budget](../../GLOSSARY.md)'s state only by reading it from Bifrost's Admin API and storing what it read: spend, cap, the start of the current period and the moment it resets, one row per Budget in `budget_states` ([ADR-0110](../adr/0110-budget-crossings-are-found-by-reading-bifrost-after-activity-and-in-an-hourly-pass-and-each-email-is-a-unique-notification-row.md)).
+- The backend learns a [Budget](../../GLOSSARY.md)'s state only by reading it from Bifrost's Admin API and storing what it read: spend, cap, the start of the current period and the moment it resets, one row per Budget in `budget_states` ([ADR-0110](../adr/0110-budget-crossings-are-found-by-reading-bifrost-after-activity-and-in-an-hourly-pass-and-each-email-is-claimed-once-on-the-stored-budget.md)).
 - A check of one Project reads its four Budgets; a check of one [Organization](../../GLOSSARY.md) reads its customer Budget once and every one of its Projects' three Budgets.
 - A Budget's period rolls from the moment Bifrost created it, never from the calendar: it resets at `created_at + (k+1)·d`, where `k` is the number of whole periods since then and a month (`1M`) is 30 days, a quarter 90 and a year 365.
 - A check of every Project reads all of Bifrost's Budgets in one call and maps key Budgets back to their keys through the virtual-key model configs, read 100 a page.

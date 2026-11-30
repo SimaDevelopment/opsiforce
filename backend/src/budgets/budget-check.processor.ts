@@ -52,9 +52,6 @@ export class BudgetCheckProcessor extends WorkerHost {
     } catch (err) {
       this.logger.warn(`Budget pass failed: ${(err as Error).message}`);
     }
-    await this.budgetChecks.queuePendingEmails().catch((err: Error) => {
-      this.logger.warn(`Could not queue the pending budget emails: ${err.message}`);
-    });
   }
 
   private async recentlyActiveProjects(): Promise<BudgetCheckScope> {

@@ -3,7 +3,6 @@ import { db } from '../../db';
 import { startFakeMailgun, type FakeMailgun } from '../support/fake-mailgun';
 import type { ObservedProject } from '../support/observation-seam';
 import { clearProjectCreator } from '../support/project-fixtures';
-import { waitFor } from '../support/wait-for';
 import { createBudgetsHarness, PLATFORM_URL, type BudgetLevel, type BudgetsHarness } from './support/budgets';
 
 type ProjectBudget = Exclude<BudgetLevel, 'tenant'>;
@@ -53,15 +52,12 @@ async function usedUpBudget(level: ProjectBudget = 'chat'): Promise<ObservedProj
   return project;
 }
 
-async function notificationOf(project: ObservedProject) {
-  const [notification] = await budgets.notificationsOf(project.projectId, 'out');
-  if (!notification) throw new Error(`Project ${project.projectId} has no budget notification`);
-  return notification;
+function subjects(): string[] {
+  return mailgun.received.map((mail) => mail.subject);
 }
 
-async function statusOf(project: ObservedProject): Promise<string> {
-  return (await notificationOf(project)).status;
-}
+const OUT = '"Observed" is out of budget';
+const NEARLY = '"Observed" is nearly out of budget';
 
 interface NotificationOverrides {
   warningEmail?: boolean | null;
@@ -85,15 +81,6 @@ async function nearlyOut(project: ObservedProject, level: BudgetLevel = 'chat', 
   await budgets.checkAfterRun(project);
 }
 
-async function kindsOf(project: ObservedProject) {
-  return (await budgets.notificationsOf(project.projectId)).map(({ budget, kind, status, skipReason }) => ({
-    budget,
-    kind,
-    status,
-    skipReason,
-  }));
-}
-
 describe('a Budget that runs out', () => {
   it('emails the Project’s author once', async () => {
     const project = await usedUpBudget();
@@ -101,12 +88,10 @@ describe('a Budget that runs out', () => {
     await budgets.sendEmailsDueWithin(0);
 
     expect(mailgun.received.map((mail) => mail.to)).toEqual([await budgets.emailOf(project.member.userId)]);
-    expect(await budgets.notificationsOf(project.projectId, 'out')).toMatchObject([
-      { budget: 'chat', kind: 'out', cap: 40, status: 'sent', recipientUserId: project.member.userId },
-    ]);
+    expect(subjects()).toEqual([OUT]);
   });
 
-  it('keeps one row per Budget that ran out', async () => {
+  it('emails once for each Budget that ran out', async () => {
     const project = await budgets.createProject();
     await seenFine(project, 'project');
     await seenFine(project, 'chat');
@@ -116,18 +101,17 @@ describe('a Budget that runs out', () => {
     await runOut(project, 'app');
     await budgets.sendEmailsDueWithin(0);
 
-    const notifications = await budgets.notificationsOf(project.projectId, 'out');
-    expect(notifications.map(({ budget, kind, status }) => ({ budget, kind, status }))).toEqual(
+    const texts = mailgun.received.map((mail) => mail.text);
+    expect(texts).toHaveLength(2);
+    expect(texts).toEqual(
       expect.arrayContaining([
-        { budget: 'chat', kind: 'out', status: 'sent' },
-        { budget: 'app', kind: 'out', status: 'sent' },
+        expect.stringContaining('The chat budget is used up'),
+        expect.stringContaining('The App budget is used up'),
       ])
     );
-    expect(notifications).toHaveLength(2);
-    expect(mailgun.received).toHaveLength(2);
   });
 
-  it('adds nothing when a later check finds it still out', async () => {
+  it('sends nothing more when a later check finds it still out', async () => {
     const project = await usedUpBudget();
     await budgets.sendEmailsDueWithin(0);
 
@@ -135,8 +119,7 @@ describe('a Budget that runs out', () => {
     await budgets.checkAfterRun(project);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await budgets.notificationsOf(project.projectId, 'out')).toHaveLength(1);
-    expect(mailgun.received).toHaveLength(1);
+    expect(subjects()).toEqual([OUT]);
   });
 
   it('emails again when it runs out in its next period', async () => {
@@ -156,10 +139,7 @@ describe('a Budget that runs out', () => {
     await budgets.checkAfterRun(project);
     await budgets.sendEmailsDueWithin(0);
 
-    const notifications = await budgets.notificationsOf(project.projectId, 'out');
-    expect(notifications.map((notification) => notification.status)).toEqual(['sent', 'sent']);
-    expect(notifications[1].periodStart.getTime() - notifications[0].periodStart.getTime()).toBe(DAY_MS);
-    expect(mailgun.received).toHaveLength(2);
+    expect(subjects()).toEqual([OUT, OUT]);
   });
 
   it('emails again when it runs out after its cap was raised', async () => {
@@ -169,17 +149,13 @@ describe('a Budget that runs out', () => {
     await runOut(project, 'chat', 60);
     await budgets.sendEmailsDueWithin(0);
 
-    const notifications = await budgets.notificationsOf(project.projectId, 'out');
-    expect(notifications.map(({ cap, status }) => ({ cap, status }))).toEqual([
-      { cap: 40, status: 'sent' },
-      { cap: 60, status: 'sent' },
-    ]);
-    expect(mailgun.received).toHaveLength(2);
+    expect(subjects()).toEqual([OUT, OUT]);
+    expect(mailgun.received[1].text).toContain('$60.00 of $60.00 spent');
   });
 });
 
 describe('a Budget that runs out without an email', () => {
-  it('is recorded as skipped when the Project’s out-of-budget email is off, and stays unsent once it is on', async () => {
+  it('sends nothing while the Project’s out-of-budget email is off, nor once it is turned on', async () => {
     const project = await budgets.createProject();
     await setNotifications(project, { outOfBudgetEmail: false });
     await seenFine(project);
@@ -189,13 +165,10 @@ describe('a Budget that runs out without an email', () => {
     await budgets.checkAfterRun(project);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await budgets.notificationsOf(project.projectId, 'out')).toMatchObject([
-      { budget: 'chat', kind: 'out', status: 'skipped', skipReason: 'email_off' },
-    ]);
     expect(mailgun.received).toEqual([]);
   });
 
-  it('is recorded as skipped when the first check of the Budget finds it already out', async () => {
+  it('sends nothing when the first check of the Budget finds it already out', async () => {
     const project = await budgets.createProject();
     await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
 
@@ -203,13 +176,10 @@ describe('a Budget that runs out without an email', () => {
     await budgets.checkAfterRun(project);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await budgets.notificationsOf(project.projectId, 'out')).toMatchObject([
-      { budget: 'chat', kind: 'out', status: 'skipped', skipReason: 'first_sight' },
-    ]);
     expect(mailgun.received).toEqual([]);
   });
 
-  it('records nothing when the Organization’s Budget runs out', async () => {
+  it('sends nothing when the Organization’s Budget runs out', async () => {
     const project = await budgets.createProject();
     await budgets.setBudget(project.projectId, 'tenant', { spent: 10, cap: 500, duration: '1M' });
     await budgets.checkAfterRun(project);
@@ -217,11 +187,10 @@ describe('a Budget that runs out without an email', () => {
     await runOut(project, 'tenant', 500);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await budgets.notificationsOf(project.projectId)).toEqual([]);
     expect(mailgun.received).toEqual([]);
   });
 
-  it('records nothing for a Project with no author, as a pool slot has none', async () => {
+  it('sends nothing for a Project with no author, as a pool slot has none', async () => {
     const project = await budgets.createProject();
     await clearProjectCreator(project.projectId);
     await seenFine(project);
@@ -229,11 +198,10 @@ describe('a Budget that runs out without an email', () => {
     await runOut(project);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await budgets.notificationsOf(project.projectId)).toEqual([]);
     expect(mailgun.received).toEqual([]);
   });
 
-  it('records and sends nothing when Bifrost can’t be read', async () => {
+  it('sends nothing when Bifrost can’t be read', async () => {
     const project = await budgets.createProject();
     await seenFine(project);
     await budgets.setBudget(project.projectId, 'chat', { spent: 40, cap: 40 });
@@ -242,119 +210,76 @@ describe('a Budget that runs out without an email', () => {
     await budgets.checkAfterRun(project);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await budgets.notificationsOf(project.projectId)).toEqual([]);
     expect(mailgun.received).toEqual([]);
   });
 });
 
 describe('sending a budget email', () => {
-  it('claims the row before it sends', async () => {
-    const project = await usedUpBudget();
-    expect(await statusOf(project)).toBe('pending');
-    await mailgun.answer('sent', { delayMs: 300 });
-
-    await budgets.sendEmailsWhile(() => waitFor(async () => (await statusOf(project)) === 'sending'));
-
-    expect(await statusOf(project)).toBe('sent');
-  });
-
-  it('stores Mailgun’s id and the time it was sent', async () => {
-    const project = await usedUpBudget();
-    const before = Date.now();
+  it.each(['rate-limited', 'refused'] as const)('retries a minute later when Mailgun is %s', async (answer) => {
+    await usedUpBudget();
+    await mailgun.answer(answer);
 
     await budgets.sendEmailsDueWithin(0);
+    await mailgun.answer('sent');
+    await budgets.sendEmailsDueWithin(MINUTE_MS - 1000);
+    expect(mailgun.sent).toHaveLength(0);
 
-    const notification = await notificationOf(project);
-    expect(notification.providerMessageId).toMatch(/^<fake-\d+@mail\.example-org\.com>$/);
-    expect(notification.sentAt?.getTime()).toBeGreaterThanOrEqual(before - 1000);
+    await budgets.sendEmailsDueWithin(MINUTE_MS);
+
+    expect(mailgun.sent).toHaveLength(1);
   });
 
-  it.each(['rate-limited', 'refused'] as const)(
-    'puts the row back to pending when Mailgun is %s and retries a minute later',
-    async (answer) => {
-      const project = await usedUpBudget();
-      await mailgun.answer(answer);
-
-      await budgets.sendEmailsDueWithin(0);
-      expect(await statusOf(project)).toBe('pending');
-      await mailgun.answer('sent');
-      await budgets.sendEmailsDueWithin(MINUTE_MS - 1000);
-      expect(mailgun.sent).toHaveLength(0);
-
-      await budgets.sendEmailsDueWithin(MINUTE_MS);
-
-      expect(await statusOf(project)).toBe('sent');
-      expect(mailgun.sent).toHaveLength(1);
-    }
-  );
-
-  it('gives up as failed when the fifth attempt is still rate-limited', async () => {
-    const project = await usedUpBudget();
+  it('gives up when the fifth attempt is still rate-limited', async () => {
+    await usedUpBudget();
     await mailgun.answer('rate-limited');
 
     await budgets.sendEmailsDueWithin(DAY_MS);
 
     expect(mailgun.received).toHaveLength(5);
-    expect(await statusOf(project)).toBe('failed');
   });
 
-  it('marks the row failed on another 4xx and never retries', async () => {
-    const project = await usedUpBudget();
+  it('never retries after another 4xx', async () => {
+    await usedUpBudget();
     await mailgun.answer('rejected');
 
     await budgets.sendEmailsDueWithin(DAY_MS);
 
     expect(mailgun.received).toHaveLength(1);
-    expect(await statusOf(project)).toBe('failed');
   });
 
-  it.each(['server-error', 'timeout'] as const)('marks the row unknown on a %s and never retries', async (answer) => {
-    const project = await usedUpBudget();
+  it.each(['server-error', 'timeout'] as const)('never retries after a %s, so it can’t arrive twice', async (answer) => {
+    await usedUpBudget();
     await mailgun.answer(answer);
 
     await budgets.sendEmailsDueWithin(DAY_MS);
 
     expect(mailgun.received).toHaveLength(1);
-    expect(await statusOf(project)).toBe('unknown');
   });
 
-  it('is queued again by the next hourly pass when queueing it failed', async () => {
+  it('is queued by the next check when queueing it failed', async () => {
     const project = await budgets.createProject();
     await seenFine(project);
     budgets.failNextEmailQueueing();
     await runOut(project);
     expect(budgets.queuedEmails()).toEqual([]);
 
-    await budgets.hourlyPass();
+    await budgets.checkAfterRun(project);
     await budgets.sendEmailsDueWithin(0);
 
-    const author = await budgets.emailOf(project.member.userId);
-    expect(await statusOf(project)).toBe('sent');
-    expect(mailgun.received.filter((mail) => mail.to === author)).toHaveLength(1);
+    expect(mailgun.received.map((mail) => mail.to)).toEqual([await budgets.emailOf(project.member.userId)]);
   });
 
-  it('stays pending and is retried when the email can’t be built', async () => {
-    const project = await usedUpBudget();
+  it('is retried when the email can’t be built', async () => {
+    await usedUpBudget();
     vi.spyOn(db, 'select').mockImplementationOnce(() => {
       throw new Error('Connection terminated unexpectedly');
     });
 
     await budgets.sendEmailsDueWithin(0);
-    expect(await statusOf(project)).toBe('pending');
+    expect(mailgun.received).toHaveLength(0);
     await budgets.sendEmailsDueWithin(MINUTE_MS);
 
-    expect(await statusOf(project)).toBe('sent');
     expect(mailgun.received).toHaveLength(1);
-  });
-
-  it('sends nothing when the same job runs again', async () => {
-    const project = await usedUpBudget();
-    await budgets.sendEmailsDueWithin(0);
-
-    await budgets.runEmailJobAgain((await notificationOf(project)).id);
-
-    expect(mailgun.received).toHaveLength(1);
-    expect(await statusOf(project)).toBe('sent');
   });
 });
 
@@ -388,7 +313,6 @@ describe('the out-of-budget email', () => {
     expect(mail.html).toContain('Open Project Settings</a>');
     expect(mail.html).toContain('You’re getting this because you created Observed in');
     expect(mail.headers).toEqual({ 'Auto-Submitted': 'auto-generated' });
-    expect(mail.variables).toEqual({ 'notification-id': (await notificationOf(project)).id });
     expect(mail.options).toEqual({ tracking: 'no', 'tracking-clicks': 'no', 'tracking-opens': 'no' });
     expect(mail.bcc).toBe('');
   });
@@ -413,19 +337,17 @@ describe('the out-of-budget email', () => {
     await budgets.sendEmailsDueWithin(0);
 
     expect(mailgun.received.map((mail) => mail.to)).toEqual([await budgets.emailOf(project.member.userId)]);
-    expect(await notificationOf(project)).toMatchObject({ recipientUserId: project.member.userId, status: 'sent' });
   });
 });
 
 describe('a Test Project Reset', () => {
-  it('forgets which budget emails went out, so the next test run emails again', async () => {
+  it('forgets that its budget emails went out, so the next test run emails again', async () => {
     const { project, reset } = await budgets.createTestProject();
     await seenFine(project);
     await runOut(project);
     await budgets.sendEmailsDueWithin(0);
 
     expect(await reset()).toBe(204);
-    expect(await budgets.notificationsOf(project.projectId)).toEqual([]);
 
     await runOut(project);
     await budgets.sendEmailsDueWithin(0);
@@ -447,24 +369,21 @@ describe('a Budget that reaches the Warning threshold', () => {
     await budgets.checkAfterRun(project);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await kindsOf(project)).toEqual([{ budget: 'chat', kind: 'warning', status: 'sent', skipReason: null }]);
+    expect(subjects()).toEqual([NEARLY]);
     expect(mailgun.received.map((mail) => mail.to)).toEqual([await budgets.emailOf(project.member.userId)]);
   });
 
-  it('is recorded as skipped while the warning email is off, as it is by default', async () => {
+  it('is not sent while the warning email is off, as it is by default', async () => {
     const project = await budgets.createProject();
     await seenFine(project);
 
     await nearlyOut(project);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await kindsOf(project)).toEqual([
-      { budget: 'chat', kind: 'warning', status: 'skipped', skipReason: 'email_off' },
-    ]);
     expect(mailgun.received).toEqual([]);
   });
 
-  it('is recorded as skipped when spend jumps past the threshold and the cap in one check, and only the out-of-budget email goes', async () => {
+  it('is not sent when spend jumps past the threshold and the cap in one check; only the out-of-budget email goes', async () => {
     const project = await budgets.createProject();
     await setNotifications(project, { warningEmail: true });
     await seenFine(project);
@@ -472,14 +391,7 @@ describe('a Budget that reaches the Warning threshold', () => {
     await runOut(project);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await kindsOf(project)).toEqual(
-      expect.arrayContaining([
-        { budget: 'chat', kind: 'warning', status: 'skipped', skipReason: 'jumped_past_both' },
-        { budget: 'chat', kind: 'out', status: 'sent', skipReason: null },
-      ])
-    );
-    expect(await kindsOf(project)).toHaveLength(2);
-    expect(mailgun.received.map((mail) => mail.subject)).toEqual(['"Observed" is out of budget']);
+    expect(subjects()).toEqual([OUT]);
   });
 
   it('is sent at once when the threshold is lowered below today’s spend', async () => {
@@ -491,8 +403,7 @@ describe('a Budget that reaches the Warning threshold', () => {
     await setNotifications(project, { warningEmail: true, warningThresholdPercent: 50 });
     await budgets.sendEmailsDueWithin(0);
 
-    expect(await kindsOf(project)).toEqual([{ budget: 'chat', kind: 'warning', status: 'sent', skipReason: null }]);
-    expect(mailgun.received).toHaveLength(1);
+    expect(subjects()).toEqual([NEARLY]);
   });
 
   it('tells the author how much of which Budget is used, when it resets and what stops when it runs out', async () => {
@@ -555,7 +466,6 @@ describe('a Budget that reaches the Warning threshold', () => {
     await nearlyOut(project, 'chat', 37);
     await budgets.sendEmailsDueWithin(HOUR_MS);
 
-    expect(await kindsOf(project)).toEqual([{ budget: 'chat', kind: 'warning', status: 'sent', skipReason: null }]);
-    expect(mailgun.received).toHaveLength(1);
+    expect(subjects()).toEqual([NEARLY]);
   });
 });

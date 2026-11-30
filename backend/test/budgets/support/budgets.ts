@@ -2,10 +2,10 @@ import { Module } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Job } from 'bullmq';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { callerIdentityHeader } from '@opsiforce/external-service-sdk/server';
 import { db } from '../../../db';
-import { agents, budgetNotifications, projects, tenants, users } from '../../../db/schema';
+import { agents, projects, tenants, users } from '../../../db/schema';
 import { BifrostService } from '../../../src/bifrost/bifrost.service';
 import { UsageController } from '../../../src/bifrost/usage.controller';
 import { BudgetCheckProcessor } from '../../../src/budgets/budget-check.processor';
@@ -14,9 +14,7 @@ import {
   BUDGET_CHECK_EVERY_PROJECT_JOB,
   BUDGET_CHECK_QUEUE,
   BUDGET_HOURLY_PASS_JOB,
-  BUDGET_EMAIL_JOB,
   BUDGET_EMAIL_QUEUE,
-  type BudgetNotificationKind,
 } from '../../../src/budgets/budgets.types';
 import { DefaultsController } from '../../../src/defaults/defaults.controller';
 import { GatewayKeyService } from '../../../src/gateway/gateway-key.service';
@@ -74,8 +72,6 @@ class BudgetRoutesModule {}
 
 export const PLATFORM_URL = 'https://opsiforce.example-org.test';
 
-export type BudgetNotification = typeof budgetNotifications.$inferSelect;
-
 export interface BudgetsHarnessOptions {
   mailgun?: FakeMailgun;
 }
@@ -99,11 +95,8 @@ export interface BudgetsHarness {
   dictate: (project: ObservedProject) => Promise<number>;
   runChecksDueWithin: (ms: number) => Promise<void>;
   sendEmailsDueWithin: (ms: number) => Promise<void>;
-  sendEmailsWhile: (during: () => Promise<void>) => Promise<void>;
-  runEmailJobAgain: (notificationId: string) => Promise<void>;
   failNextEmailQueueing: () => void;
   queuedEmails: () => QueuedJob[];
-  notificationsOf: (projectId: string, kind?: BudgetNotificationKind) => Promise<BudgetNotification[]>;
   emailOf: (userId: string) => Promise<string>;
   checkAfterRun: (project: ObservedProject) => Promise<void>;
   hourlyPass: () => Promise<void>;
@@ -236,23 +229,8 @@ export async function createBudgetsHarness(options: BudgetsHarnessOptions = {}):
       ).statusCode,
     runChecksDueWithin,
     sendEmailsDueWithin: (ms) => sendEmails(Date.now() + ms),
-    sendEmailsWhile: async (during) => {
-      const sending = sendEmails(Date.now());
-      await during();
-      await sending;
-    },
     failNextEmailQueueing: () => emails.failNextAdd(new Error('Redis is unreachable')),
     queuedEmails: () => emails.jobs(),
-    runEmailJobAgain: async (notificationId) => {
-      await emails.add(BUDGET_EMAIL_JOB, { notificationId }, { jobId: `budget-email-${notificationId}` });
-      await sendEmails(Date.now());
-    },
-    notificationsOf: (projectId, kind) =>
-      db
-        .select()
-        .from(budgetNotifications)
-        .where(and(eq(budgetNotifications.projectId, projectId), kind ? eq(budgetNotifications.kind, kind) : undefined))
-        .orderBy(budgetNotifications.createdAt),
     emailOf: async (userId) => {
       const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId));
       if (!user?.email) throw new Error(`User ${userId} has no email`);

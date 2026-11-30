@@ -1,4 +1,6 @@
 {
+  "id": "ea1e9f9d-8129-4ec9-9b58-b604be85ebaf",
+  "prevId": "e22fb5c6-bf7d-4281-9d2e-da120065a231",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1305,6 +1307,18 @@
           "type": "timestamp",
           "primaryKey": false,
           "notNull": true
+        },
+        "warning_crossed_at": {
+          "name": "warning_crossed_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "out_crossed_at": {
+          "name": "out_crossed_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -4846,6 +4860,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": 262144
+        },
+        "warning_email": {
+          "name": "warning_email",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "warning_threshold_percent": {
+          "name": "warning_threshold_percent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "out_of_budget_email": {
+          "name": "out_of_budget_email",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -4867,7 +4899,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "project_settings_warning_threshold_check": {
+          "name": "project_settings_warning_threshold_check",
+          "value": "\"project_settings\".\"warning_threshold_percent\" between 1 and 99"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.project_skill_deliveries": {
@@ -5669,8 +5706,8 @@
             },
             {
               "expression": "lower(\"name\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
@@ -5685,8 +5722,8 @@
           "columns": [
             {
               "expression": "lower(\"name\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
@@ -7714,10 +7751,8 @@
   "policies": {},
   "views": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
-  },
-  "id": "d6b16948-9aa5-4740-a085-eb5b978025d6",
-  "prevId": "e22fb5c6-bf7d-4281-9d2e-da120065a231"
+    "tables": {}
+  }
 }

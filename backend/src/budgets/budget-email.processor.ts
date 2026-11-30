@@ -4,26 +4,19 @@ import { ConfigService } from '@nestjs/config';
 import type { Job } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../../db';
-import { budgetNotifications, budgetStates, projects, tenants, users } from '../../db/schema';
+import { budgetStates, projects, tenants, users } from '../../db/schema';
 import { Mailer, type MailMessage } from '../mail/mailer';
 import { nearlyOutOfBudgetEmail, outOfBudgetEmail } from './budget-emails';
 import { BUDGET_EMAIL_QUEUE, type BudgetEmailJobData } from './budgets.types';
 
-type BudgetNotification = typeof budgetNotifications.$inferSelect;
-
-type Settled = Partial<Pick<BudgetNotification, 'status' | 'providerMessageId' | 'sentAt'>>;
-
 const UNTITLED_PROJECT = 'Untitled project';
-
-async function settle(notificationId: string, outcome: Settled): Promise<void> {
-  await db
-    .update(budgetNotifications)
-    .set(outcome)
-    .where(and(eq(budgetNotifications.id, notificationId), eq(budgetNotifications.status, 'sending')));
-}
 
 function isLastAttempt(job: Job): boolean {
   return job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+}
+
+function nameOf({ projectId, budget, kind }: BudgetEmailJobData): string {
+  return `${kind} email for Project ${projectId}'s ${budget} Budget`;
 }
 
 @Processor(BUDGET_EMAIL_QUEUE)
@@ -40,44 +33,19 @@ export class BudgetEmailProcessor extends WorkerHost {
   }
 
   async process(job: Job<BudgetEmailJobData>): Promise<void> {
-    const { notificationId } = job.data;
-    const isPending = and(eq(budgetNotifications.id, notificationId), eq(budgetNotifications.status, 'pending'));
-    const [notification] = await db.select().from(budgetNotifications).where(isPending);
-    if (!notification) return;
-    const message = await this.messageFor(notification);
-    const [claimed] = await db
-      .update(budgetNotifications)
-      .set({ status: 'sending' })
-      .where(isPending)
-      .returning({ id: budgetNotifications.id });
-    if (!claimed) return;
-
+    const message = await this.messageFor(job.data);
     if (!message) {
-      this.logger.warn(`Budget email ${notificationId} has no recipient address or stored Budget; not sent`);
-      await settle(notificationId, { status: 'failed' });
+      this.logger.warn(`The ${nameOf(job.data)} has no recipient address or stored Budget; not sent`);
       return;
     }
-
     const result = await this.mailer.send(message);
-    if (result.kind === 'sent') {
-      await settle(notificationId, { status: 'sent', providerMessageId: result.id, sentAt: new Date() });
-      return;
-    }
-    this.logger.warn(`Budget email ${notificationId} to ${message.to} was not sent: ${result.reason}`);
-    if (result.kind === 'unknown') {
-      await settle(notificationId, { status: 'unknown' });
-      return;
-    }
-    if (!result.retryable || isLastAttempt(job)) {
-      await settle(notificationId, { status: 'failed' });
-      return;
-    }
-    await settle(notificationId, { status: 'pending' });
-    throw new Error(`Budget email ${notificationId} will be retried: ${result.reason}`);
+    if (result.kind === 'sent') return;
+    this.logger.warn(`The ${nameOf(job.data)} to ${message.to} was not sent: ${result.reason}`);
+    if (result.kind === 'unknown' || !result.retryable || isLastAttempt(job)) return;
+    throw new Error(`The ${nameOf(job.data)} will be retried: ${result.reason}`);
   }
 
-  private async messageFor(notification: BudgetNotification): Promise<MailMessage | null> {
-    if (!notification.recipientUserId) return null;
+  private async messageFor({ projectId, budget, kind }: BudgetEmailJobData): Promise<MailMessage | null> {
     const [facts] = await db
       .select({
         title: projects.title,
@@ -89,27 +57,26 @@ export class BudgetEmailProcessor extends WorkerHost {
       })
       .from(projects)
       .innerJoin(tenants, eq(tenants.id, projects.tenantId))
-      .innerJoin(users, eq(users.id, notification.recipientUserId))
+      .innerJoin(users, eq(users.id, projects.createdBy))
       .innerJoin(
         budgetStates,
-        and(eq(budgetStates.projectId, projects.id), eq(budgetStates.scope, notification.budget))
+        and(eq(budgetStates.projectId, projects.id), eq(budgetStates.scope, budget))
       )
-      .where(eq(projects.id, notification.projectId));
+      .where(eq(projects.id, projectId));
     if (!facts?.to || facts.cap === null || facts.resetsAt === null) return null;
-    const compose = notification.kind === 'warning' ? nearlyOutOfBudgetEmail : outOfBudgetEmail;
+    const compose = kind === 'warning' ? nearlyOutOfBudgetEmail : outOfBudgetEmail;
     const email = compose({
       projectTitle: facts.title?.trim() || UNTITLED_PROJECT,
       tenantName: facts.tenantName,
-      budget: notification.budget,
+      budget,
       spent: facts.spent,
       cap: facts.cap,
       resetsAt: facts.resetsAt,
-      settingsUrl: `${this.platformUrl}/projects/${notification.projectId}?settings=budgets`,
+      settingsUrl: `${this.platformUrl}/projects/${projectId}?settings=budgets`,
     });
     return {
       to: facts.to,
       ...email,
-      tags: { 'notification-id': notification.id },
       headers: { 'Auto-Submitted': 'auto-generated' },
       tracking: false,
     };

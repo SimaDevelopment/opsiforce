@@ -28,15 +28,15 @@ export const BUDGET_EMAIL_ATTEMPTS = 5;
 
 export const BUDGET_EMAIL_FIRST_RETRY_MS = 60_000;
 
-export interface BudgetEmailJobData {
-  notificationId: string;
-}
-
 export type ProjectBudgetLevel = Exclude<BudgetLevel, 'tenant'>;
 
-export type BudgetNotificationKind = 'warning' | 'out';
+export type BudgetEmailKind = 'warning' | 'out';
 
-export type BudgetNotificationSkipReason = 'email_off' | 'first_sight' | 'mail_not_configured' | 'jumped_past_both';
+export interface BudgetEmailJobData {
+  projectId: string;
+  budget: ProjectBudgetLevel;
+  kind: BudgetEmailKind;
+}
 
 export interface BudgetCheckOptions {
   keysFromMemory?: boolean;
