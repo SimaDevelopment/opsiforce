@@ -95,98 +95,133 @@ function formatPlatformValue(name: SettingName, platform: BudgetNotificationSett
   return value ? 'on' : 'off';
 }
 
+type EmailSettingName = 'warningEmail' | 'outOfBudgetEmail';
+
+interface SettingProps {
+  draft: BudgetNotificationDraft;
+  disabled?: boolean;
+}
+
+function SettingCard(props: { children: JSX.Element }) {
+  return <div class="rounded-lg border border-[var(--border-subtle)] p-3 space-y-2">{props.children}</div>;
+}
+
+function SettingFooter(props: SettingProps & { name: SettingName }) {
+  return (
+    <Show when={props.draft.platform()}>
+      {(defaults) => (
+        <p class="text-xs t-sub">
+          <Show when={props.draft.draft()[props.name] !== null} fallback="Platform default">
+            Changed for this Project ·{' '}
+            <button
+              type="button"
+              class="text-[var(--ink-default)] underline underline-offset-2 disabled:opacity-50"
+              disabled={props.disabled}
+              onClick={() => props.draft.set(props.name, null)}
+            >
+              Use the platform default ({formatPlatformValue(props.name, defaults())})
+            </button>
+          </Show>
+        </p>
+      )}
+    </Show>
+  );
+}
+
+function EmailSwitch(props: SettingProps & { name: EmailSettingName; label: string; description: string }) {
+  const checked = () => props.draft.draft()[props.name] ?? props.draft.platform()?.[props.name] ?? false;
+  return (
+    <>
+      <KobalteSwitch
+        checked={checked()}
+        disabled={props.disabled}
+        onChange={(on) => props.draft.set(props.name, on)}
+        class="flex items-start justify-between gap-3"
+      >
+        <div class="min-w-0 space-y-0.5">
+          <KobalteSwitch.Label class="block text-xs font-medium text-[var(--ink-default)]">
+            {props.label}
+          </KobalteSwitch.Label>
+          <KobalteSwitch.Description class="block text-xs t-sub text-pretty">
+            {props.description}
+          </KobalteSwitch.Description>
+        </div>
+        <SwitchControl class="mt-0.5">
+          <SwitchThumb />
+        </SwitchControl>
+      </KobalteSwitch>
+      <SettingFooter draft={props.draft} disabled={props.disabled} name={props.name} />
+    </>
+  );
+}
+
+function ThresholdField(props: SettingProps) {
+  const shown = () =>
+    props.draft.draft().warningThresholdPercent ?? String(props.draft.platform()?.warningThresholdPercent ?? '');
+  return (
+    <>
+      <NumberField
+        class="gap-1.5"
+        minValue={1}
+        maxValue={99}
+        step={1}
+        formatOptions={{ useGrouping: false, maximumFractionDigits: 0 }}
+        value={shown()}
+        onChange={(value) => {
+          if (value !== shown()) props.draft.set('warningThresholdPercent', value);
+        }}
+        validationState={props.draft.invalid() ? 'invalid' : 'valid'}
+        disabled={props.disabled}
+      >
+        <NumberFieldLabel class="text-xs font-medium text-[var(--ink-default)]">Warning threshold</NumberFieldLabel>
+        <div class="flex items-center gap-2">
+          <NumberFieldGroup class="w-20">
+            <NumberFieldInput
+              name="warningThresholdPercent"
+              autocomplete="off"
+              inputMode="numeric"
+              class="pr-2.5 aria-[invalid=true]:border-[var(--job-failed)]"
+            />
+          </NumberFieldGroup>
+          <span class="text-xs t-sub">% of each Budget</span>
+        </div>
+      </NumberField>
+      <p class="text-xs t-sub text-pretty">
+        The sidebar and the banner above the chat turn amber at this point, whether or not the warning email is on.
+      </p>
+      <SettingFooter draft={props.draft} disabled={props.disabled} name="warningThresholdPercent" />
+    </>
+  );
+}
+
 export function BudgetNotificationFields(props: {
   draft: BudgetNotificationDraft;
   author: 'the Project’s author' | 'each Project’s author';
   disabled?: boolean;
 }) {
-  const draft = () => props.draft.draft();
-  const platform = () => props.draft.platform();
-  const shownSwitch = (name: 'warningEmail' | 'outOfBudgetEmail') => draft()[name] ?? platform()?.[name] ?? false;
-  const shownThreshold = () => draft().warningThresholdPercent ?? String(platform()?.warningThresholdPercent ?? '');
-
-  function footer(name: SettingName): JSX.Element {
-    return (
-      <Show when={platform()}>
-        {(defaults) => (
-          <p class="text-xs t-sub">
-            <Show when={draft()[name] !== null} fallback="Platform default">
-              Changed for this Project ·{' '}
-              <button
-                type="button"
-                class="text-[var(--ink-default)] underline underline-offset-2 disabled:opacity-50"
-                disabled={props.disabled}
-                onClick={() => props.draft.set(name, null)}
-              >
-                Use the platform default ({formatPlatformValue(name, defaults())})
-              </button>
-            </Show>
-          </p>
-        )}
-      </Show>
-    );
-  }
-
-  function emailRow(name: 'warningEmail' | 'outOfBudgetEmail', label: string, description: string) {
-    return (
-      <div class="rounded-lg border border-[var(--border-subtle)] p-3 space-y-2">
-        <KobalteSwitch
-          checked={shownSwitch(name)}
-          disabled={props.disabled}
-          onChange={(on) => props.draft.set(name, on)}
-          class="flex items-start justify-between gap-3"
-        >
-          <div class="min-w-0 space-y-0.5">
-            <KobalteSwitch.Label class="block text-xs font-medium text-[var(--ink-default)]">
-              {label}
-            </KobalteSwitch.Label>
-            <KobalteSwitch.Description class="block text-xs t-sub text-pretty">{description}</KobalteSwitch.Description>
-          </div>
-          <SwitchControl class="mt-0.5">
-            <SwitchThumb />
-          </SwitchControl>
-        </KobalteSwitch>
-        {footer(name)}
-      </div>
-    );
-  }
-
   return (
     <div class="space-y-3">
-      {emailRow('warningEmail', 'Warning email', `Email ${props.author} when a Budget reaches the Warning threshold.`)}
-      <div class="rounded-lg border border-[var(--border-subtle)] p-3 space-y-2">
-        <NumberField
-          class="gap-1.5"
-          minValue={1}
-          maxValue={99}
-          step={1}
-          formatOptions={{ useGrouping: false, maximumFractionDigits: 0 }}
-          value={shownThreshold()}
-          onChange={(value) => {
-            if (value !== shownThreshold()) props.draft.set('warningThresholdPercent', value);
-          }}
-          validationState={props.draft.invalid() ? 'invalid' : 'valid'}
+      <SettingCard>
+        <ThresholdField draft={props.draft} disabled={props.disabled} />
+        <div class="border-t border-[var(--border-subtle)] pt-3 space-y-2">
+          <EmailSwitch
+            draft={props.draft}
+            disabled={props.disabled}
+            name="warningEmail"
+            label="Warning email"
+            description={`Email ${props.author} when a Budget reaches this threshold.`}
+          />
+        </div>
+      </SettingCard>
+      <SettingCard>
+        <EmailSwitch
+          draft={props.draft}
           disabled={props.disabled}
-        >
-          <NumberFieldLabel class="text-xs font-medium text-[var(--ink-default)]">Warning threshold</NumberFieldLabel>
-          <div class="flex items-center gap-2">
-            <NumberFieldGroup class="w-20">
-              <NumberFieldInput
-                name="warningThresholdPercent"
-                autocomplete="off"
-                inputMode="numeric"
-                class="pr-2.5 aria-[invalid=true]:border-[var(--job-failed)]"
-              />
-            </NumberFieldGroup>
-            <span class="text-xs t-sub">% of each Budget</span>
-          </div>
-        </NumberField>
-        <p class="text-xs t-sub text-pretty">
-          The sidebar and the banner above the chat turn amber at this point, whether or not the warning email is on.
-        </p>
-        {footer('warningThresholdPercent')}
-      </div>
-      {emailRow('outOfBudgetEmail', 'Out-of-budget email', `Email ${props.author} when a Budget runs out.`)}
+          name="outOfBudgetEmail"
+          label="Out-of-budget email"
+          description={`Email ${props.author} when a Budget runs out.`}
+        />
+      </SettingCard>
     </div>
   );
 }
