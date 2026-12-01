@@ -11,13 +11,31 @@ export interface FakeProviderConfig {
   key_ids: string[];
 }
 
+export interface FakeBudgetRow {
+  id: string;
+  max_limit: number;
+  reset_duration: string;
+  current_usage: number;
+  created_at: string;
+  last_reset: string;
+}
+
 export interface FakeVirtualKey {
   id: string;
   name: string;
   value: string;
   team_id: string | null;
-  budgets: JsonValue[];
+  budgets: FakeBudgetRow[];
   provider_configs: FakeProviderConfig[];
+}
+
+export type FakeBudgetOwner = { customer: string } | { team: string } | { virtualKey: string };
+
+export interface FakeBudgetSetting {
+  spent?: number;
+  cap?: number | null;
+  duration?: string;
+  createdAt?: Date;
 }
 
 export type FakeProviderStatus = 'active' | 'error';
@@ -50,6 +68,11 @@ export interface RecordedBifrostWrite {
   body: JsonValue;
 }
 
+export interface FakeLoggedRequest {
+  virtualKeyId: string;
+  at: Date;
+}
+
 export interface FakeBifrost {
   url: string;
   env: Record<string, string>;
@@ -68,6 +91,8 @@ export interface FakeBifrost {
   setProviderKeyed: (name: string, keyed: boolean) => void;
   becomeUnreachable: () => void;
   becomeReachable: () => void;
+  setBudget: (owner: FakeBudgetOwner, setting: FakeBudgetSetting) => void;
+  setUnflushedSpend: (virtualKey: string, spent: number) => void;
   virtualKeyNamed: (name: string) => FakeVirtualKey | undefined;
   holdVirtualKeys: (ids: string[]) => void;
   chatKeyOf: (projectId: string) => FakeVirtualKey;
@@ -77,10 +102,30 @@ export interface FakeBifrost {
   acceptProviderConfigWrites: () => void;
   refuseKeyWritesTo: (provider: string | null) => void;
   refuseKeyReadsOf: (provider: string | null) => void;
+  logRequests: (virtualKeyId: string, at: Date, count?: number) => void;
+  rankingsRequests: URLSearchParams[];
+  failRankings: (failing: boolean) => void;
+  limitModelConfigPages: (size: number) => void;
   close: () => Promise<void>;
 }
 
 export const DOCK_BASE_URL = 'https://codex-oauth-dock.example.test/api/openai-oauth/v1';
+
+const RANKINGS_DEFAULT_LIMIT = 100;
+
+const MODEL_CONFIGS_DEFAULT_LIMIT = 25;
+
+const MODEL_CONFIGS_MAX_LIMIT = 100;
+
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+function rfc3339(value: string | null): Date | null {
+  return value !== null && RFC3339.test(value) ? new Date(value) : null;
+}
+
+function modelConfigIdOf(key: FakeVirtualKey): string {
+  return `mc-${key.id}`;
+}
 
 const STANDARD_PROVIDER_NAMES = new Set(['openai', 'anthropic', 'azure', 'bedrock', 'cohere', 'gemini', 'vertex']);
 
@@ -159,6 +204,60 @@ function providerResponse(provider: FakeProvider): JsonObject {
   };
 }
 
+function budgetRowFrom(value: JsonValue, existing: readonly FakeBudgetRow[]): FakeBudgetRow {
+  const budget = value as JsonObject;
+  const maxLimit = typeof budget.max_limit === 'number' ? budget.max_limit : 0;
+  const resetDuration = textOf(budget.reset_duration);
+  const kept = existing.find((row) => row.reset_duration === resetDuration);
+  if (kept) return { ...kept, max_limit: maxLimit };
+  const now = new Date().toISOString();
+  return {
+    id: randomUUID(),
+    max_limit: maxLimit,
+    reset_duration: resetDuration,
+    current_usage: 0,
+    created_at: now,
+    last_reset: now,
+  };
+}
+
+function budgetRowsFrom(values: JsonValue[], existing: readonly FakeBudgetRow[]): FakeBudgetRow[] {
+  return values.map((value) => budgetRowFrom(value, existing));
+}
+
+function budgetsWritten(body: JsonObject, existing: readonly FakeBudgetRow[]): FakeBudgetRow[] | undefined {
+  const written = body.budget !== undefined ? [body.budget] : Array.isArray(body.budgets) ? body.budgets : undefined;
+  if (written === undefined) return undefined;
+  const rows = budgetRowsFrom(written, existing);
+  return body.reset_budget_usage === true ? rows.map((row) => ({ ...row, current_usage: 0 })) : rows;
+}
+
+const BUDGET_FIELDS = new Set(['budget', 'budgets', 'reset_budget_usage']);
+
+function withoutBudgetFields(body: JsonObject): JsonObject {
+  return Object.fromEntries(Object.entries(body).filter(([field]) => !BUDGET_FIELDS.has(field)));
+}
+
+function budgetRowsOf(entity: JsonObject): FakeBudgetRow[] {
+  return (entity.budgets as unknown as FakeBudgetRow[] | undefined) ?? [];
+}
+
+function settledBudget(existing: readonly FakeBudgetRow[], setting: FakeBudgetSetting): FakeBudgetRow[] {
+  if (setting.cap === null) return [];
+  const current = existing[0];
+  const createdAt = (setting.createdAt ?? (current ? new Date(current.created_at) : new Date())).toISOString();
+  return [
+    {
+      id: current?.id ?? randomUUID(),
+      max_limit: setting.cap ?? current?.max_limit ?? 0,
+      reset_duration: setting.duration ?? current?.reset_duration ?? '1M',
+      current_usage: setting.spent ?? current?.current_usage ?? 0,
+      created_at: createdAt,
+      last_reset: current?.last_reset ?? createdAt,
+    },
+  ];
+}
+
 export async function startFakeBifrost(): Promise<FakeBifrost> {
   const writes: RecordedBifrostWrite[] = [];
   const requests: RecordedBifrostWrite[] = [];
@@ -167,12 +266,17 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
   let unreachable = false;
   const keyedProviders = new Set<string>();
   const virtualKeys = new Map<string, FakeVirtualKey>();
+  const unflushedSpend = new Map<string, number>();
   const customers = new Map<string, JsonObject>();
   const teams = new Map<string, JsonObject>();
   const refusedProviderConfigKeys = new Set<string>();
   let refuseEveryProviderConfigWrite = false;
   let keyWritesRefusedTo: string | null = null;
   let keyReadsRefusedOf: string | null = null;
+  const loggedRequests: FakeLoggedRequest[] = [];
+  const rankingsRequests: URLSearchParams[] = [];
+  let rankingsFailing = false;
+  let modelConfigsMaxLimit = MODEL_CONFIGS_MAX_LIMIT;
 
   function send(res: ServerResponse, status: number, body: JsonValue): void {
     res.writeHead(status, { 'content-type': 'application/json' });
@@ -200,7 +304,27 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     return parsed;
   }
 
-  function handleVirtualKeys(method: string, id: string | undefined, body: JsonObject, res: ServerResponse): void {
+  function keyInMemory(key: FakeVirtualKey): FakeVirtualKey {
+    const spent = unflushedSpend.get(key.id);
+    if (spent === undefined) return key;
+    return { ...key, budgets: key.budgets.map((budget) => ({ ...budget, current_usage: spent })) };
+  }
+
+  function transcribe(authorization: string | undefined, res: ServerResponse): void {
+    const key = [...virtualKeys.values()].find((candidate) => authorization === `Bearer ${candidate.value}`);
+    if (!key) return send(res, 401, { error: { message: 'invalid virtual key' } });
+    const usedUp = keyInMemory(key).budgets.some((budget) => budget.current_usage >= budget.max_limit);
+    if (usedUp) return send(res, 402, { error: { type: 'budget_exceeded', message: 'Budget exceeded' } });
+    send(res, 200, { text: 'fake transcript' });
+  }
+
+  function handleVirtualKeys(
+    method: string,
+    id: string | undefined,
+    body: JsonObject,
+    fromMemory: boolean,
+    res: ServerResponse
+  ): void {
     if (method === 'POST' && !id) {
       const configs = providerConfigsFrom(body.provider_configs);
       if ('invalid' in configs)
@@ -210,7 +334,7 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
         name: textOf(body.name),
         value: `sk-bf-${randomUUID()}`,
         team_id: (body.team_id as string | undefined) ?? null,
-        budgets: (body.budgets as JsonValue[] | undefined) ?? [],
+        budgets: budgetsWritten(body, []) ?? [],
         provider_configs: configs,
       };
       virtualKeys.set(key.id, key);
@@ -218,7 +342,9 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     }
     const key = id ? virtualKeys.get(id) : undefined;
     if (!key) return notFound(res);
-    if (method === 'GET') return send(res, 200, { virtual_key: key as unknown as JsonObject });
+    if (method === 'GET') {
+      return send(res, 200, { virtual_key: (fromMemory ? keyInMemory(key) : key) as unknown as JsonObject });
+    }
     if (method === 'DELETE') {
       virtualKeys.delete(key.id);
       return send(res, 200, { message: 'deleted' });
@@ -233,7 +359,7 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
         }
         key.provider_configs = configs;
       }
-      if (body.budgets !== undefined) key.budgets = body.budgets as JsonValue[];
+      key.budgets = budgetsWritten(body, key.budgets) ?? key.budgets;
       if (typeof body.team_id === 'string') key.team_id = body.team_id;
       return send(res, 200, { message: 'updated', virtual_key: key as unknown as JsonObject });
     }
@@ -384,8 +510,12 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     res: ServerResponse
   ): void {
     if (method === 'POST' && !id) {
-      const entity = { ...body, id: randomUUID() };
-      store.set(entity.id, entity);
+      const entity: JsonObject = {
+        ...withoutBudgetFields(body),
+        id: randomUUID(),
+        budgets: (budgetsWritten(body, []) ?? []) as unknown as JsonValue[],
+      };
+      store.set(entity.id as string, entity);
       return send(res, 200, { message: 'created', [field]: entity });
     }
     const entity = id ? store.get(id) : undefined;
@@ -396,20 +526,68 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
       return send(res, 200, { message: 'deleted' });
     }
     if (method === 'PUT') {
-      Object.assign(entity, body);
+      Object.assign(entity, withoutBudgetFields(body));
+      const budgets = budgetsWritten(body, budgetRowsOf(entity));
+      if (budgets !== undefined) entity.budgets = budgets as unknown as JsonValue[];
       return send(res, 200, { message: 'updated', [field]: entity });
     }
     notFound(res);
   }
 
+  function budgetRowsWithOwners(): JsonObject[] {
+    return [
+      ...[...customers.values()].flatMap((customer) =>
+        budgetRowsOf(customer).map((row) => ({ ...row, customer_id: customer.id as string }))
+      ),
+      ...[...teams.values()].flatMap((team) =>
+        budgetRowsOf(team).map((row) => ({ ...row, team_id: team.id as string }))
+      ),
+      ...[...virtualKeys.values()].flatMap((key) =>
+        key.budgets.map((row) => ({ ...row, model_config_id: modelConfigIdOf(key) }))
+      ),
+    ];
+  }
+
+  function listModelConfigs(query: URLSearchParams, res: ServerResponse): void {
+    const configs = [...virtualKeys.values()]
+      .filter((key) => key.budgets.length > 0 && query.get('scope') === 'virtual_key')
+      .map((key) => ({ id: modelConfigIdOf(key), model_name: '*', scope: 'virtual_key', scope_id: key.id }));
+    const requested = Number(query.get('limit') ?? MODEL_CONFIGS_DEFAULT_LIMIT);
+    const limit = Math.min(requested > 0 ? requested : MODEL_CONFIGS_DEFAULT_LIMIT, modelConfigsMaxLimit);
+    const offset = Number(query.get('offset') ?? 0);
+    const page = configs.slice(offset, offset + limit);
+    send(res, 200, { model_configs: page, count: page.length, total_count: configs.length, limit, offset });
+  }
+
+  function rankVirtualKeys(query: URLSearchParams, res: ServerResponse): void {
+    rankingsRequests.push(query);
+    if (rankingsFailing) return send(res, 500, { error: { message: 'log store unavailable' } });
+    if (query.get('dimension') !== 'virtual_key') return send(res, 400, { error: { message: 'invalid dimension' } });
+    const start = rfc3339(query.get('start_time'));
+    const end = rfc3339(query.get('end_time'));
+    const counts = new Map<string, number>();
+    for (const request of loggedRequests) {
+      if (start && request.at < start) continue;
+      if (end && request.at > end) continue;
+      counts.set(request.virtualKeyId, (counts.get(request.virtualKeyId) ?? 0) + 1);
+    }
+    const limit = query.get('all') === 'true' ? Infinity : Number(query.get('limit') ?? RANKINGS_DEFAULT_LIMIT);
+    const rankings = [...counts.entries()]
+      .toSorted(([, a], [, b]) => b - a)
+      .slice(0, limit)
+      .map(([id, total]) => ({ id, name: virtualKeys.get(id)?.name ?? id, total_requests: total, total_cost: 0 }));
+    send(res, 200, { rankings, dimension: 'virtual_key' });
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
-    const path = new URL(req.url ?? '/', 'http://fake-bifrost').pathname;
+    const { pathname: path, searchParams } = new URL(req.url ?? '/', 'http://fake-bifrost');
     const raw = await text(req);
     const body = (parseJson(raw) ?? {}) as JsonObject;
     requests.push({ method, path, body });
     if (method !== 'GET') writes.push({ method, path, body });
 
+    if (method === 'POST' && path === '/v1/audio/transcriptions') return transcribe(req.headers.authorization, res);
     const [, api, area, collection, id] = path.split('/');
     if (api !== 'api') return notFound(res);
 
@@ -428,8 +606,21 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
       return notFound(res);
     }
 
+    if (area === 'logs' && method === 'GET' && collection === 'rankings' && id === 'by-dimension') {
+      return rankVirtualKeys(searchParams, res);
+    }
+
     if (area === 'governance') {
-      if (collection === 'virtual-keys') return handleVirtualKeys(method, id, body, res);
+      if (method === 'GET' && collection === 'budgets' && !id) {
+        const rows = budgetRowsWithOwners();
+        return send(res, 200, { budgets: rows, count: rows.length });
+      }
+      if (method === 'GET' && collection === 'model-configs' && !id) {
+        return listModelConfigs(searchParams, res);
+      }
+      if (collection === 'virtual-keys') {
+        return handleVirtualKeys(method, id, body, searchParams.get('from_memory') === 'true', res);
+      }
       if (collection === 'customers') return handleGroup(customers, 'customer', method, id, body, res);
       if (collection === 'teams') return handleGroup(teams, 'team', method, id, body, res);
     }
@@ -520,6 +711,23 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     becomeReachable: () => {
       unreachable = false;
     },
+    setBudget: (owner, setting) => {
+      if ('virtualKey' in owner) {
+        const key = virtualKeys.get(owner.virtualKey);
+        if (!key) throw new Error(`The fake Bifrost has no virtual key ${owner.virtualKey}`);
+        key.budgets = settledBudget(key.budgets, setting);
+        if (setting.spent !== undefined) unflushedSpend.delete(key.id);
+        return;
+      }
+      const [store, id] = 'customer' in owner ? [customers, owner.customer] : [teams, owner.team];
+      const entity = store.get(id);
+      if (!entity) throw new Error(`The fake Bifrost has no ${'customer' in owner ? 'customer' : 'team'} ${id}`);
+      entity.budgets = settledBudget(budgetRowsOf(entity), setting) as unknown as JsonValue[];
+    },
+    setUnflushedSpend: (virtualKey, spent) => {
+      if (!virtualKeys.has(virtualKey)) throw new Error(`The fake Bifrost has no virtual key ${virtualKey}`);
+      unflushedSpend.set(virtualKey, spent);
+    },
     virtualKeyNamed,
     holdVirtualKeys: (ids) => {
       for (const id of ids) {
@@ -549,6 +757,16 @@ export async function startFakeBifrost(): Promise<FakeBifrost> {
     },
     refuseKeyReadsOf: (name) => {
       keyReadsRefusedOf = name;
+    },
+    logRequests: (virtualKeyId, at, count = 1) => {
+      for (let n = 0; n < count; n++) loggedRequests.push({ virtualKeyId, at });
+    },
+    rankingsRequests,
+    failRankings: (failing) => {
+      rankingsFailing = failing;
+    },
+    limitModelConfigPages: (size) => {
+      modelConfigsMaxLimit = size;
     },
     close: () =>
       new Promise<void>((resolve, reject) => {

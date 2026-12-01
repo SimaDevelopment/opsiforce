@@ -1,4 +1,4 @@
-import { Controller, Get, Req, Res } from '@nestjs/common';
+import { Controller, Get, Logger, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { CurrentTenant, type TenantContext } from '../tenant/tenant.decorator';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
@@ -8,9 +8,12 @@ import { ProjectEventsService } from './project-events.service';
 import { AgentStatusService } from './agent-status.service';
 import { AppReadinessService } from './app-readiness.service';
 import { AgentStatus } from './project.types';
+import { crossedBudgetsOf } from '../budgets/budget-states';
 
 @Controller('agent-status')
 export class AgentStatusStreamController {
+  private readonly logger = new Logger(AgentStatusStreamController.name);
+
   constructor(
     private readonly projectService: ProjectService,
     private readonly userService: UserService,
@@ -103,6 +106,24 @@ export class AgentStatusStreamController {
       }
     };
 
+    const sentBudgets = new Map<string, string>();
+    const writeBudgets = async (projectIds: readonly string[]) => {
+      const crossed = await crossedBudgetsOf(projectIds);
+      for (const projectId of projectIds) {
+        if (closed) return;
+        const message = JSON.stringify({ projectId, budgets: crossed.get(projectId) ?? [] });
+        if (sentBudgets.get(projectId) === message) continue;
+        sentBudgets.set(projectId, message);
+        reply.raw.write(`event: budget\ndata: ${message}\n\n`);
+      }
+    };
+    let budgetsWritten = Promise.resolve();
+    const sendBudgets = (projectIds: readonly string[]) => {
+      budgetsWritten = budgetsWritten
+        .then(() => (closed ? undefined : writeBudgets(projectIds)))
+        .catch((err: Error) => this.logger.warn(`Could not send Budget states: ${err.message}`));
+    };
+
     const send = (projectId: string) => {
       if (closed) return;
       sendProject(projectId);
@@ -111,12 +132,18 @@ export class AgentStatusStreamController {
     };
 
     for (const projectId of visibleIds) {
-      unsubscribes.push(this.projectEventsService.subscribe(projectId, () => send(projectId)));
+      unsubscribes.push(
+        this.projectEventsService.subscribe(projectId, () => {
+          send(projectId);
+          sendBudgets([projectId]);
+        })
+      );
     }
 
     req.raw.on('close', close);
     for (const projectId of visibleIds) {
       send(projectId);
     }
+    sendBudgets(visibleIds);
   }
 }

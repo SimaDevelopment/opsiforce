@@ -14,14 +14,30 @@ export interface AppStateEvent {
   serving: boolean;
 }
 
+export interface CrossedBudgetEvent {
+  level: string;
+  state: string;
+  spent: number;
+  cap: number;
+  percent: number;
+  resetsAt: string;
+}
+
+export interface BudgetEvent {
+  projectId: string;
+  budgets: CrossedBudgetEvent[];
+}
+
 export interface AgentStatusStream {
   events: AgentStatusEvent[];
   environmentEvents: EnvironmentStatusEvent[];
   appEvents: AppStateEvent[];
+  budgetEvents: BudgetEvent[];
   statusesOf: (projectId: string) => string[];
   waitingOf: (projectId: string) => boolean[];
   environmentStatusesOf: (environmentId: string) => string[];
   servingOf: (environmentId: string) => boolean[];
+  budgetsOf: (projectId: string) => CrossedBudgetEvent[][];
   close: () => void;
 }
 
@@ -37,6 +53,7 @@ export async function openAgentStatusStream(
   const events: AgentStatusEvent[] = [];
   const environmentEvents: EnvironmentStatusEvent[] = [];
   const appEvents: AppStateEvent[] = [];
+  const budgetEvents: BudgetEvent[] = [];
   let buffered = '';
 
   void (async () => {
@@ -56,6 +73,7 @@ export async function openAgentStatusStream(
           .join('\n');
         if (data && name === 'environment') environmentEvents.push(JSON.parse(data) as EnvironmentStatusEvent);
         else if (data && name === 'app') appEvents.push(JSON.parse(data) as AppStateEvent);
+        else if (data && name === 'budget') budgetEvents.push(JSON.parse(data) as BudgetEvent);
         else if (data) events.push(JSON.parse(data) as AgentStatusEvent);
         boundary = buffered.indexOf('\n\n');
       }
@@ -66,6 +84,7 @@ export async function openAgentStatusStream(
     events,
     environmentEvents,
     appEvents,
+    budgetEvents,
     statusesOf: (projectId) => events.filter((event) => event.projectId === projectId).map((e) => e.agentStatus),
     waitingOf: (projectId) =>
       events.filter((event) => event.projectId === projectId).map((e) => e.waitingForInput === true),
@@ -73,6 +92,8 @@ export async function openAgentStatusStream(
       environmentEvents.filter((event) => event.environmentId === environmentId).map((e) => e.agentStatus),
     servingOf: (environmentId) =>
       appEvents.filter((event) => event.environmentId === environmentId).map((e) => e.serving),
+    budgetsOf: (projectId) =>
+      budgetEvents.filter((event) => event.projectId === projectId).map((event) => event.budgets),
     close: () => aborter.abort(),
   };
 }

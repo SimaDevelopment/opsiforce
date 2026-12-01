@@ -1,6 +1,7 @@
 import { Show, createSignal } from 'solid-js';
-import { isAgentWaiting, isAgentWorking } from '~/api/agent-status';
+import { crossedBudgetsOf, isAgentWaiting, isAgentWorking } from '~/api/agent-status';
 import type { Project } from '~/api/client';
+import { budgetTone, rowBudgetSign } from '~/lib/budget-sign';
 import { cn } from '~/lib/cn';
 import { projectDisplayTitle } from '~/lib/project-display';
 import { EnvironmentBadges } from './project/environment-badges';
@@ -27,6 +28,7 @@ export function ProjectCard(props: {
   const isDisabled = () => props.project.status === 'disabled';
   const isFailed = () => props.project.status === 'failed';
   const isWaiting = () => isAgentWaiting(props.project.id);
+  const budgetSign = () => rowBudgetSign(crossedBudgetsOf(props.project.id));
   const upcomingCleanup = () => {
     const step = nextCleanup(props.project);
     return step && isSoon(step.at) ? step : null;
@@ -116,7 +118,7 @@ export function ProjectCard(props: {
             </div>
           </Show>
           <Show when={!editing()}>
-            <div class="flex items-center gap-1.5 mt-0.5">
+            <div class="flex items-center gap-1.5 mt-0.5 min-w-0 overflow-hidden">
               <Show when={isDisabled()}>
                 <span class="text-xs text-sidebar-muted-foreground">Disabled</span>
               </Show>
@@ -125,6 +127,13 @@ export function ProjectCard(props: {
               </Show>
               <Show when={upcomingCleanup()}>
                 {(cleanup) => <CleanupCountdown cleanup={cleanup()} projectDisabled={isDisabled()} />}
+              </Show>
+              <Show when={budgetSign()}>
+                {(sign) => (
+                  <span class={cn('text-xs of-ink whitespace-nowrap', budgetTone(sign().state))} title={sign().tooltip}>
+                    {sign().label}
+                  </span>
+                )}
               </Show>
               <EnvironmentBadges environmentIds={props.project.environmentIds} dimmed={isDisabled()} size="sm" />
             </div>

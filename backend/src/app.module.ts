@@ -17,6 +17,7 @@ import { TenantModule } from './tenant/tenant.module';
 import { TenantGuard } from './tenant/tenant.guard';
 import { HealthController } from './health.controller';
 import { BifrostModule } from './bifrost/bifrost.module';
+import { BudgetsModule } from './budgets/budgets.module';
 import { PermissionModule } from './permission/permission.module';
 import { CleanupModule } from './cleanup/cleanup.module';
 import { GatewayModule } from './gateway/gateway.module';
@@ -93,6 +94,7 @@ function parseRedisUrl(url: string) {
     FilesModule,
     TranscriptionModule,
     BifrostModule,
+    BudgetsModule,
     PermissionModule,
     CleanupModule,
     GatewayModule,

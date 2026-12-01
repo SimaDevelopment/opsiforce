@@ -26,15 +26,11 @@ import {
 export const GATE_SECRET = 'cookie-encryption-secret-for-app-users-tests';
 export const ISSUER = 'https://opsiforce.test/api/app-auth';
 
-const MAILGUN_ENV = {
-  MAILGUN_API_KEY: 'key-test',
-  MAILGUN_DOMAIN: 'mail.example-org.com',
-  MAILGUN_SENDER: 'Opsiforce <apps@mail.example-org.com>',
-} as const;
-
-export async function createAppUsersTestApp(options: { mailgunUrl?: string } = {}): Promise<NestFastifyApplication> {
+export async function createAppUsersTestApp(
+  options: { mailgun?: Record<string, string> } = {}
+): Promise<NestFastifyApplication> {
   process.env.OIDC_PLUGIN_SECRET = GATE_SECRET;
-  const mailgun = options.mailgunUrl ? { ...MAILGUN_ENV, MAILGUN_URL: options.mailgunUrl } : {};
+  const mailgun = options.mailgun ?? {};
   Object.assign(process.env, mailgun);
   const moduleRef = await Test.createTestingModule({
     imports: [

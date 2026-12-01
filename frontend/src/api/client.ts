@@ -350,6 +350,22 @@ export interface InactivityCleanup {
   deleteAfter: number | null;
 }
 
+export interface BudgetNotificationSettings {
+  warningEmail: boolean;
+  warningThresholdPercent: number;
+  outOfBudgetEmail: boolean;
+}
+
+export interface BudgetNotificationSetting<T> {
+  value: T;
+  source: 'platform' | 'project';
+  platformDefault: T;
+}
+
+export type ProjectBudgetNotificationSettings = {
+  [K in keyof BudgetNotificationSettings]: BudgetNotificationSetting<BudgetNotificationSettings[K]>;
+};
+
 export interface BudgetDefaults {
   defaultTenantBudget: number;
   defaultTenantBudgetDuration: string;

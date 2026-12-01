@@ -51,7 +51,6 @@ config:
   podBrowserIgnoresHttpsErrors: false
   # Days a Call log row is kept; empty = the backend default (30). Usage counters are kept forever.
   externalServiceCallLogRetentionDays: ""
-  # mailgunApiKey, mailgunDomain, mailgunSender and mailgunUrl send App User emails (invites and password resets); empty sends none.
   mailgunApiKey: ""
   mailgunDomain: ""
   mailgunReceiveDomain: ""

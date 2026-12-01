@@ -293,12 +293,22 @@ if is_standalone:
         labels=['data'],
     )
 
-# Optional mail stub that swallows the backend's outbound mail. Off unless the wizard's
-# email-testing step opted in (config.emailTesting); startable from the Tilt UI any time.
+# Optional local email testing: Mailpit's inbox on :8025, and the mail mock on :8089, a Mailgun
+# stand-in the backend reaches over host.minikube.internal that forwards every send to Mailpit.
+# Both are off unless the wizard's email-testing step opted in (config.emailTesting); startable
+# from the Tilt UI any time.
 config_path = os.path.join(os.getenv('HOME', ''), '.opsiforce', 'config.json')
 email_testing = False
 if os.path.exists(config_path):
     email_testing = read_json(config_path, default={}).get('emailTesting', False) == True
+
+local_resource(
+    'mailpit',
+    serve_cmd='docker rm -f opsiforce-mailpit >/dev/null 2>&1; exec docker run --rm --name opsiforce-mailpit -p 8025:8025 axllent/mailpit:v1.32.0',
+    readiness_probe=probe(period_secs=10, http_get=http_get_action(port=8025, path='/livez')),
+    auto_init=email_testing,
+    labels=['optional'],
+)
 
 local_resource(
     'mail-mock',

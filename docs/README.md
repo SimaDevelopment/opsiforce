@@ -34,6 +34,10 @@
 - [Desktop](projects/desktops.md) — the pod's one GUI display, how it streams to the preview panel and how the Agent hands it over
 - [File Downloads](projects/file-downloads.md) — how a `/workspace/...` chat link becomes a download
 - [Dictation](projects/dictation.md) — speech into the prompt draft and what decides availability
+- [Out of budget](projects/out-of-budget.md) — the sidebar row's sign and the banner when a Budget is used up or nearly
+- [Budget checks](projects/budget-checks.md) — when a Project's Budgets are read back from Bifrost
+- [Budget notification settings](projects/budget-notification-settings.md) — the Warning threshold and email switches a Project follows or overrides
+- [Budget emails](projects/budget-emails.md) — the author's warning and out-of-budget emails, once per crossing
 
 **Agent system** (`agent-system/`)
 - [Agent](agent-system/agent.md) — the profile, how it reaches a workspace, the model and the model catalog
@@ -103,6 +107,7 @@
 **Operations** (`operations/`)
 - [Quickstart](operations/quickstart.md) — stand up the local stack with `yarn dev`
 - [Commands](operations/commands.md) — day-to-day checks, database tasks and local ports
+- [Outgoing email](operations/outgoing-email.md) — the four `MAILGUN_*` values, the Pulumi stack the deploy reads the key from, and local Mailpit
 - [Test the desktop in an image](operations/test-the-desktop.md) — the desktop manager's tests against a real X11 display
 - [Local orchestration](operations/local-orchestration.md) — the tunnel, Tilt and the static identity
 - [Test Custom domains locally](operations/test-custom-domains-locally.md) — point a domain you own at a local App, and where to look when a status gets stuck

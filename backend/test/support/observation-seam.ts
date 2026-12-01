@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, type ModuleMetadata, type Type } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { GatewayAuthGuard } from '../../src/gateway/gateway-auth.guard';
 import { GatewayKeyService } from '../../src/gateway/gateway-key.service';
@@ -23,6 +23,11 @@ import { waitFor } from './wait-for';
 })
 class ObservationRoutesModule {}
 
+export interface RunError {
+  type: string;
+  status?: number;
+}
+
 export interface ObservedProject {
   tenant: TenantFixture;
   member: MemberFixture;
@@ -40,7 +45,11 @@ export interface ObservationSeam {
   createRunningProject: () => Promise<ObservedProject>;
   observe: (gatewayKey: string | null, body: unknown) => ReturnType<NestFastifyApplication['inject']>;
   runStarted: (project: ObservedProject, sessionId: string) => ReturnType<NestFastifyApplication['inject']>;
-  runEnded: (project: ObservedProject, sessionId: string) => ReturnType<NestFastifyApplication['inject']>;
+  runEnded: (
+    project: ObservedProject,
+    sessionId: string,
+    error?: RunError
+  ) => ReturnType<NestFastifyApplication['inject']>;
   inputRequested: (project: ObservedProject, requestId: string) => ReturnType<NestFastifyApplication['inject']>;
   inputResolved: (project: ObservedProject, requestId: string) => ReturnType<NestFastifyApplication['inject']>;
   agentStatusOf: (project: ObservedProject) => Promise<string>;
@@ -49,11 +58,21 @@ export interface ObservationSeam {
   close: () => Promise<void>;
 }
 
-export async function createObservationSeam(): Promise<ObservationSeam> {
+export interface ObservationSeamOptions {
+  env?: Record<string, string>;
+  modules?: NonNullable<ModuleMetadata['imports']>;
+  realServices?: Type[];
+}
+
+export async function createObservationSeam(options: ObservationSeamOptions = {}): Promise<ObservationSeam> {
   const pod = await startFakePod();
   let harness: PublicApiTestApp;
   try {
-    harness = await createPublicApiTestApp({ AGENT_PORT: String(pod.port) }, [ObservationRoutesModule]);
+    harness = await createPublicApiTestApp(
+      { ...options.env, AGENT_PORT: String(pod.port) },
+      [ObservationRoutesModule, ...(options.modules ?? [])],
+      options.realServices
+    );
   } catch (error) {
     await pod.stop();
     throw error;
@@ -104,8 +123,8 @@ export async function createObservationSeam(): Promise<ObservationSeam> {
     return observe(project.gatewayKey, { kind: 'run.started', sessionId });
   }
 
-  function runEnded(project: ObservedProject, sessionId: string) {
-    return observe(project.gatewayKey, { kind: 'run.ended', sessionId });
+  function runEnded(project: ObservedProject, sessionId: string, error?: RunError) {
+    return observe(project.gatewayKey, { kind: 'run.ended', sessionId, ...(error && { error }) });
   }
 
   function inputRequested(project: ObservedProject, requestId: string) {

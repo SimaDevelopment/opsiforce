@@ -1,19 +1,29 @@
-import { Show, createMemo, createSignal, onMount, type JSX } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onMount, type JSX } from 'solid-js';
 import { useQueryClient } from '@tanstack/solid-query';
 import { createAppQuery } from '~/lib/create-app-query';
 import { toast } from '~/lib/toast';
-import { api, type TimeoutDefaults, type BudgetDefaults } from '~/api/client';
+import { api, type TimeoutDefaults, type BudgetDefaults, type BudgetNotificationSettings } from '~/api/client';
 import { usePermissions } from '~/api/permissions';
-import { Archive, Clock, CircleDollarSign, SlidersHorizontal } from '~/components/icons';
+import { AppWindow, Archive, Building2, Clock, CircleDollarSign, Mail, SlidersHorizontal } from '~/components/icons';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '~/components/ui/tabs';
 import { Button } from '~/components/ui/button';
 import { SettingsSection } from '~/components/settings/settings-section';
 import { TimeoutRow } from '~/components/ui/timeout-row';
 import { BudgetRow } from '~/components/ui/budget-row';
 import { InactivityCleanupFields, createInactivityCleanupDraft } from '~/components/inactivity-cleanup-fields';
+import { BudgetNotificationFields, createBudgetNotificationDraft } from '~/components/budget-notification-fields';
 import { MIN_IDLE_TIMEOUT_LABEL, MIN_IDLE_TIMEOUT_MS, msToUnit, unitToMs } from '~/lib/duration-units';
 
 type Scope = 'global' | 'tenant';
+
+type Section = 'timeouts' | 'cleanup' | 'budgets' | 'notifications';
+
+const SECTIONS: readonly { value: Section; label: string; icon: typeof Clock }[] = [
+  { value: 'timeouts', label: 'Timeouts', icon: Clock },
+  { value: 'cleanup', label: 'Inactivity cleanup', icon: Archive },
+  { value: 'budgets', label: 'Budgets', icon: CircleDollarSign },
+  { value: 'notifications', label: 'Budget notifications', icon: Mail },
+];
 
 export function DefaultsPage() {
   const { hasPermission } = usePermissions();
@@ -21,6 +31,7 @@ export function DefaultsPage() {
   const canTenant = () => hasPermission('can_manage_tenant_defaults');
   const defaultScope = createMemo<Scope>(() => (canPlatform() ? 'global' : 'tenant'));
   const [scope, setScope] = createSignal<Scope>(defaultScope());
+  const [section, setSection] = createSignal<Section>('timeouts');
 
   const scopeDescription = () =>
     scope() === 'global'
@@ -36,21 +47,27 @@ export function DefaultsPage() {
       <Tabs value={scope()} onChange={(v) => setScope(v as Scope)}>
         <TabsList>
           <Show when={canPlatform()}>
-            <TabsTrigger value="global">New organizations</TabsTrigger>
+            <TabsTrigger value="global" class="inline-flex items-center gap-1.5">
+              <Building2 class="h-3.5 w-3.5" />
+              New organizations
+            </TabsTrigger>
           </Show>
           <Show when={canTenant()}>
-            <TabsTrigger value="tenant">New projects</TabsTrigger>
+            <TabsTrigger value="tenant" class="inline-flex items-center gap-1.5">
+              <AppWindow class="h-3.5 w-3.5" />
+              New projects
+            </TabsTrigger>
           </Show>
         </TabsList>
         <p class="mt-3 text-xs text-muted-foreground">{scopeDescription()}</p>
         <Show when={canPlatform()}>
           <TabsContent value="global">
-            <DefaultsForm scope="global" />
+            <DefaultsForm scope="global" section={section()} onSectionChange={setSection} />
           </TabsContent>
         </Show>
         <Show when={canTenant()}>
           <TabsContent value="tenant">
-            <DefaultsForm scope="tenant" />
+            <DefaultsForm scope="tenant" section={section()} onSectionChange={setSection} />
           </TabsContent>
         </Show>
       </Tabs>
@@ -58,7 +75,7 @@ export function DefaultsPage() {
   );
 }
 
-function DefaultsForm(props: { scope: Scope }) {
+function DefaultsForm(props: { scope: Scope; section: Section; onSectionChange: (section: Section) => void }) {
   const qc = useQueryClient();
   const base = () => `/defaults/${props.scope}`;
   const keyPrefix = () => ['defaults', props.scope] as const;
@@ -79,14 +96,41 @@ function DefaultsForm(props: { scope: Scope }) {
     ]);
   }
 
+  const sections = () => SECTIONS.filter((section) => props.scope === 'global' || section.value !== 'notifications');
+  const shownSection = () =>
+    sections().some((section) => section.value === props.section) ? props.section : sections()[0].value;
+
   return (
-    <div class="space-y-4 mt-4">
-      <Show when={timeouts.data}>{(data) => <TimeoutsSection base={base()} data={data()} onSaved={invalidate} />}</Show>
-      <Show when={timeouts.data}>
-        {(data) => <InactivityCleanupSection scope={props.scope} base={base()} data={data()} onSaved={invalidate} />}
+    <Tabs value={shownSection()} onChange={(value) => props.onSectionChange(value as Section)} class="mt-4">
+      <TabsList class="w-auto">
+        <For each={sections()}>
+          {(section) => (
+            <TabsTrigger value={section.value} class="inline-flex items-center gap-1.5">
+              <section.icon class="h-3.5 w-3.5" />
+              {section.label}
+            </TabsTrigger>
+          )}
+        </For>
+      </TabsList>
+      <TabsContent value="timeouts">
+        <Show when={timeouts.data}>
+          {(data) => <TimeoutsSection base={base()} data={data()} onSaved={invalidate} />}
+        </Show>
+      </TabsContent>
+      <TabsContent value="cleanup">
+        <Show when={timeouts.data}>
+          {(data) => <InactivityCleanupSection scope={props.scope} base={base()} data={data()} onSaved={invalidate} />}
+        </Show>
+      </TabsContent>
+      <TabsContent value="budgets">
+        <Show when={budgets.data}>{(data) => <BudgetsSection base={base()} data={data()} onSaved={invalidate} />}</Show>
+      </TabsContent>
+      <Show when={props.scope === 'global'}>
+        <TabsContent value="notifications">
+          <BudgetNotificationsSection />
+        </TabsContent>
       </Show>
-      <Show when={budgets.data}>{(data) => <BudgetsSection base={base()} data={data()} onSaved={invalidate} />}</Show>
-    </div>
+    </Tabs>
   );
 }
 
@@ -311,6 +355,56 @@ function BudgetsSection(props: { base: string; data: BudgetDefaults; onSaved: ()
         }}
       />
     </SectionCard>
+  );
+}
+
+function BudgetNotificationsSection() {
+  const qc = useQueryClient();
+  const queryKey = ['defaults', 'global', 'budget-notifications'];
+  const draft = createBudgetNotificationDraft();
+  const [saving, setSaving] = createSignal(false);
+  const settings = createAppQuery(() => ({
+    queryKey,
+    queryFn: () => api.get<BudgetNotificationSettings>('/defaults/global/budget-notifications'),
+  }));
+
+  createEffect(() => {
+    if (settings.data) draft.loadPlatform(settings.data);
+  });
+
+  async function save() {
+    if (draft.invalid()) return;
+    setSaving(true);
+    try {
+      const saved = await api.put<BudgetNotificationSettings>(
+        '/defaults/global/budget-notifications',
+        draft.toOverrides()
+      );
+      draft.loadPlatform(saved);
+      await qc.invalidateQueries({ queryKey });
+      toast.success('Budget notifications updated');
+    } catch {
+      toast.error('Failed to save budget notifications');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Show when={settings.data}>
+      <SectionCard
+        icon={<Mail class="w-4 h-4 text-muted-foreground" />}
+        title="Budget notifications"
+        saving={saving()}
+        dirty={draft.dirty() && !draft.invalid()}
+        onSave={save}
+      >
+        <p class="text-xs text-muted-foreground text-pretty">
+          Every Project follows these unless its own settings change them. Changes apply right away.
+        </p>
+        <BudgetNotificationFields draft={draft} author="each Project’s author" disabled={saving()} />
+      </SectionCard>
+    </Show>
   );
 }
 
