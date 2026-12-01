@@ -1,8 +1,9 @@
-import { createEffect, onMount, untrack } from 'solid-js';
+import { createEffect, createMemo, onMount, untrack } from 'solid-js';
 import { timelinePresets, type TimelineDetail } from '@opencode/session-ui/timeline/detail';
 import { useTheme } from '@opencode/ui/theme/context';
 import { useSettings } from '@opencode/app/settings/model';
 import { useGlobal } from '@opencode/app/runtime/server/runtime';
+import { useCommand } from '@opencode/app/shell/commands/command';
 import type { ServerConnection } from '@opencode/app';
 import { BASE_FORMAT_IDS } from '~/api/model-providers';
 import { useAppearance } from '~/lib/appearance';
@@ -63,6 +64,20 @@ function pinModelVisibilityToCatalog(server: ServerConnection.Any, reachableMode
   });
 }
 
+const PROVIDER_METRICS_TOGGLE = 'debug.toggle';
+
+function showProviderMetrics() {
+  const command = useCommand();
+  const registered = createMemo(() => command.options.some((option) => option.id === PROVIDER_METRICS_TOGGLE));
+  let shown = false;
+
+  createEffect(() => {
+    if (shown || !registered()) return;
+    shown = true;
+    void command.trigger(PROVIDER_METRICS_TOGGLE);
+  });
+}
+
 function openWorkspaceAsProject(server: ServerConnection.Any) {
   const ctx = useGlobal().ensureServerCtx(server);
 
@@ -108,6 +123,7 @@ export function OpencodeOverrides(props: { server: ServerConnection.Any; reachab
     () => props.reachableModels()
   );
   openWorkspaceAsProject(untrack(() => props.server));
+  showProviderMetrics();
 
   return null;
 }

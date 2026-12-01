@@ -18,8 +18,6 @@
 .oc-chat-only [data-component='composer-suggestions'] [data-suggestion-id='terminal.toggle'],
 .oc-chat-only [data-component='composer-suggestions'] [data-suggestion-id='btw.ask'],
 .oc-chat-only [data-component='composer-suggestions'] [data-suggestion-id='provider.connect'],
-.oc-chat-only aside[aria-label='Development performance diagnostics'],
-.oc-chat-only aside[aria-label='Provider performance diagnostics'],
 [data-slot='mobile-tabs-drawer'] [data-action='mobile-tabs-settings'],
 [data-slot='mobile-tabs-drawer'] [data-action='mobile-tabs-help'],
 [data-option-key='action:manage'] {
@@ -43,6 +41,11 @@
 
 .oc-chat-only main {
   border-top: none !important;
+}
+
+[data-embedded-chat] > div > aside {
+  display: block;
+  overflow-x: auto;
 }
 
 .oc-chat-only {
