@@ -303,6 +303,23 @@ describe('the Project access check', () => {
     expect(asked).toHaveLength(1);
   });
 
+  it('reads an answer from a running version other than the published one as unavailable', async () => {
+    await connect(consumer.projectEnvironmentId, 'write');
+    await pod?.close();
+    pod = await startSdk2ServicePod({
+      gatewayKey: service.key,
+      gatewayUrl: gatewayUrlOf(backendUrl),
+      port: podPort,
+      manifest: { ...DEPLOYS_MANIFEST, description: 'An older version that lets everyone write.' },
+      handlers: { canAccessProject: (_projectConfiguration, ctx) => ctx.allow() },
+    });
+
+    const res = await open(reader);
+
+    expect(res.statusCode, res.body).toBe(403);
+    expect(res.json().reasons).toEqual([expect.objectContaining({ kind: 'unavailable' })]);
+  });
+
   it('reads a handler slower than 5 s as unavailable', async () => {
     await connect(consumer.projectEnvironmentId, 'read');
     behaviour = 'sleep';

@@ -355,6 +355,31 @@ test('the access question is refused unless the platform asks it for a person, a
   assert.equal(noBody.status, 502);
 });
 
+test('an access question meant for another version fails, and every access answer names its manifest', async () => {
+  const rows: CallRow[] = [];
+  const { manifestHash } = makara();
+  const ask = (expected: string) =>
+    accessPipeline(rows).answer({
+      method: 'POST',
+      target: '/.well-known/opsiforce/access',
+      headers: new Headers({
+        'x-opsiforce-caller': mintCallerIdentity({ ...platformCaller, user: 'alice' }, testGatewayKey),
+        'x-opsiforce-expected-manifest': expected,
+      }),
+      body: new Response(JSON.stringify({ projectConfiguration: { environment: 'dev', access: 'write' } })).body,
+    });
+
+  const stale = await ask('another-version');
+  const current = await ask(manifestHash);
+
+  assert.equal(stale.status, 502);
+  assert.equal(stale.headers.get('x-opsiforce-manifest'), manifestHash);
+  assert.equal(((await stale.json()) as { allowed?: boolean }).allowed, undefined);
+  assert.equal(current.status, 200);
+  assert.equal(current.headers.get('x-opsiforce-manifest'), manifestHash);
+  assert.deepEqual(await current.json(), { allowed: true });
+});
+
 test('the access question runs before the not-connected and incomplete guards', async () => {
   const rows: CallRow[] = [];
   const service = makara();

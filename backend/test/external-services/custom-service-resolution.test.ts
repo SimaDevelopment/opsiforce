@@ -24,6 +24,7 @@ import {
 import { gatewayUrlOf, resolveCaller } from './support/gate-proxy';
 import { configurePlatformService, READY_FIXTURE_CRM, type GateCallerFixture } from './support/gate';
 import {
+  BOARDS_MANIFEST,
   consumerIn,
   freePort,
   publishCustomService,
@@ -213,6 +214,7 @@ describe("an Organization's Custom External Services next to the built-ins", () 
         gatewayKey: service.key,
         gatewayUrl: gatewayUrlOf(backendUrl),
         port: podPort,
+        manifest: BOARDS_MANIFEST,
       });
       const saved = await app
         .inject({

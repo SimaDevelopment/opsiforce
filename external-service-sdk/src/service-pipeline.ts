@@ -22,7 +22,7 @@ import {
   type WebhookContext,
 } from './define-service.ts';
 import type { Field } from './fields.ts';
-import { createFormHandlers, formHandlerPathOf } from './form-handlers.ts';
+import { createFormHandlers, expectedManifestHeader, formHandlerPathOf } from './form-handlers.ts';
 import { fieldNamed, valueFieldsOf, withSecrets, type FormValues } from './form-levels.ts';
 import { BodyTooLarge, InboundBody } from './inbound-body.ts';
 import {
@@ -543,20 +543,29 @@ export function createServicePipeline(defined: DefinedService, platform: Service
 
       if (path === accessPath && !upgrade) {
         recording.route = 'access';
-        if (caller.kind !== 'platform') {
-          return await notSupported('The access question answers only the platform');
-        }
-        if (call.method !== 'POST') {
-          return await notSupported(`${call.method} ${path} is not supported; the access question is a POST`);
-        }
-        if (caller.user === undefined) {
-          return await failed(new StepFailure('the access question names no person'));
-        }
-        const result = await accessCheck({ body: call.body, caller, callerIdentity }, caller.user);
-        if (result.kind === 'failed') return await failed(new StepFailure(result.reason));
-        if (result.answer.allowed) settle('handled');
-        else settle('not allowed', result.answer.message);
-        return Response.json(result.answer);
+        const answerAccess = async (): Promise<Response> => {
+          if (caller.kind !== 'platform') {
+            return await notSupported('The access question answers only the platform');
+          }
+          if (call.method !== 'POST') {
+            return await notSupported(`${call.method} ${path} is not supported; the access question is a POST`);
+          }
+          const expected = call.headers.get(expectedManifestHeader);
+          if (expected !== null && expected !== defined.manifestHash) {
+            return await failed(
+              new StepFailure(`the platform asked about another version of this service (${expected})`)
+            );
+          }
+          if (caller.user === undefined) {
+            return await failed(new StepFailure('the access question names no person'));
+          }
+          const result = await accessCheck({ body: call.body, caller, callerIdentity }, caller.user);
+          if (result.kind === 'failed') return await failed(new StepFailure(result.reason));
+          if (result.answer.allowed) settle('handled');
+          else settle('not allowed', result.answer.message);
+          return Response.json(result.answer);
+        };
+        return formHandlers.stamped(await answerAccess());
       }
 
       const handlerPath = path.startsWith(`${wellKnownPath}/`) ? formHandlerPathOf(path) : null;

@@ -9,13 +9,18 @@ function builtOn(sdkVersion: string | null): RegisteredService {
     slug: 'deploys',
     origin: 'custom',
     manifest: { displayName: 'Deploys' },
+    manifestHash: 'manifest-now',
     home: { sdkVersion },
   } as RegisteredService;
 }
 
-function answering(status: number, body = ''): AccessQuestions {
+function answering(status: number, body = '', manifest: string | null = 'manifest-now'): AccessQuestions {
   const dispatcher = {
-    dispatch: async () => ({ status, body: new TextEncoder().encode(body) }),
+    dispatch: async () => ({
+      status,
+      headers: manifest === null ? {} : { 'x-opsiforce-manifest': manifest },
+      body: new TextEncoder().encode(body),
+    }),
   } as unknown as ServiceDispatcher;
   return new AccessQuestions(dispatcher);
 }
@@ -41,5 +46,14 @@ describe('the access question to a Custom External Service', () => {
     await expect(
       ask(answering(200, JSON.stringify({ allowed: false, setting: 'access', message: 'No.' })), builtOn('2.3.0'))
     ).resolves.toEqual({ allowed: false, setting: 'access', message: 'No.' });
+  });
+
+  it('reads an answer from another version of the service as no answer', async () => {
+    await expect(
+      ask(answering(200, JSON.stringify({ allowed: true }), 'manifest-before'), builtOn('2.3.0'))
+    ).rejects.toThrow('answered for manifest manifest-before, the platform uses manifest-now');
+    await expect(ask(answering(200, JSON.stringify({ allowed: true }), null), builtOn('2.3.0'))).rejects.toThrow(
+      'answered for manifest none'
+    );
   });
 });

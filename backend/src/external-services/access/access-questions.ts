@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { accessTimeoutSeconds, type AccessAnswer } from '@opsiforce/external-service-sdk/server';
+import { accessTimeoutSeconds, manifestHeader, type AccessAnswer } from '@opsiforce/external-service-sdk/server';
 import { isPlainValues, type ConfigurationValues } from '../configuration/configuration-values';
-import { ServiceDispatcher, type PlatformCallFor } from '../gate/service-dispatcher';
+import { ServiceDispatcher, type PlatformCallFor, type ServiceResponse } from '../gate/service-dispatcher';
 import { builtOnSdkOlderThan } from '../publishing/sdk-status';
 import type { RegisteredService } from '../registry/service-registry';
 
@@ -11,9 +11,16 @@ const accessQuestionSdk = '2.3.0';
 
 class AccessUnavailable extends Error {}
 
-function answerOf(service: RegisteredService, status: number, body: Uint8Array): AccessAnswer {
+function answerOf(service: RegisteredService, response: ServiceResponse): AccessAnswer {
+  const { status, body } = response;
   if (status === 404 && builtOnSdkOlderThan(service.home?.sdkVersion ?? null, accessQuestionSdk)) {
     return { allowed: true };
+  }
+  const answeredHash = response.headers[manifestHeader];
+  if (answeredHash !== service.manifestHash) {
+    throw new AccessUnavailable(
+      `answered for manifest ${answeredHash ?? 'none'}, the platform uses ${service.manifestHash}`
+    );
   }
   if (status !== 200) throw new AccessUnavailable(`answered ${status}`);
   let parsed: unknown;
@@ -61,7 +68,7 @@ export class AccessQuestions {
         signal,
         for: asking,
       });
-      return answerOf(service, response.status, response.body);
+      return answerOf(service, response);
     });
   }
 }
