@@ -19,7 +19,7 @@ import { seedLiveAgent } from '../support/agent-fixtures';
 import { createExternalServicesTestApp, type ExternalServicesTestApp } from '../support/external-services-app';
 import { ensureExternalServiceBuilder, TENANT_SERVICES } from '../support/custom-services';
 import { tenantAdmin, type PersonFixture } from '../support/external-service-fixtures';
-import { addMember, createProject, type MemberFixture } from '../support/project-fixtures';
+import { addMember, createProject, stampProjectKind, type MemberFixture } from '../support/project-fixtures';
 import { gatewayUrlOf } from './support/gate-proxy';
 import { projectServiceUrl } from './support/generating';
 import {
@@ -429,6 +429,17 @@ describe('every write of a Project configuration asks for the user writing', () 
   });
 
   describe('a service that connects every new Project', () => {
+    it("leaves out a service a Skill or Agent Builder chat's author may not use", async () => {
+      expect((await restrictAllowedUsers([writer.userId])).statusCode).toBe(200);
+      const chat = await createProject(app, admin.tenant, { createdBy: reader.userId });
+      await stampProjectKind(chat, 'skill_builder_chat');
+      await app.get(ProjectConfigurationStore).forget(await deploys(), chat);
+
+      await app.get(ConfigurationsAtCreate).startConfigurations(chat);
+
+      expect((await configurationOf(chat)).saved).toBe(false);
+    });
+
     it('leaves out a service the creator is not among the Allowed users of', async () => {
       expect((await restrictAllowedUsers([writer.userId])).statusCode).toBe(200);
 

@@ -1,3 +1,4 @@
+import { governedByExternalServiceAmong } from '../../project/project-visibility';
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { valueFieldsOf } from '@opsiforce/external-service-sdk/platform';
 import { eq } from 'drizzle-orm';
@@ -148,14 +149,14 @@ export class ConfigurationsAtCreate {
         projectId: projects.id,
         tenantId: projects.tenantId,
         createdBy: projects.createdBy,
-        kind: projects.kind,
         environment: environments.slug,
       })
       .from(projectEnvironments)
       .innerJoin(projects, eq(projects.id, projectEnvironments.projectId))
       .leftJoin(environments, eq(environments.id, projectEnvironments.environmentId))
       .where(eq(projectEnvironments.id, projectEnvironmentId));
-    if (!row?.createdBy || !row.tenantId || row.kind !== null) return null;
+    if (!row?.createdBy || !row.tenantId) return null;
+    if ((await governedByExternalServiceAmong([row.projectId])).has(row.projectId)) return null;
     return {
       writer: { tenantId: row.tenantId, userId: row.createdBy },
       projectId: row.projectId,
