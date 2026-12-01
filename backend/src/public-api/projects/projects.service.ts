@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AgentConnectionService } from '../../agent-session/agent-connection.service';
 import type { ChatRow } from '../../builder/builder-chat.repository';
 import { BuilderChatService } from '../../builder/builder-chat.service';
+import { ProjectAccess } from '../../project/project-access';
 import {
   CREATED_PROJECT_AGENTS,
   CREATED_PROJECTS_WORKSPACE,
@@ -47,6 +48,7 @@ export class PublicProjectsService {
     private readonly provenance: ProjectProvenanceRepository,
     private readonly publicApiSettings: PublicApiSettings,
     private readonly publicUrls: PublicUrlService,
+    private readonly projectAccess: ProjectAccess,
     config: ConfigService
   ) {
     this.runtimeProxyUrl = config.get<string>('runtimeProxyUrl', '').replace(/\/+$/, '');
@@ -206,7 +208,14 @@ export class PublicProjectsService {
 
   async requireVisible(caller: Caller, projectId: string): Promise<ProjectRow> {
     const project = await this.findReachable(caller, projectId);
-    if (project) return project;
+    if (project) {
+      const access = await this.projectAccess.check(
+        { tenantId: caller.tenant.id, userId: caller.user.platformId },
+        projectId
+      );
+      if (access.state === 'blocked') throw Errors.projectAccessBlocked(access.reasons);
+      return project;
+    }
     throw Errors.projectNotFound(
       caller.projectId === undefined ? undefined : this.publicApiSettings.unreachedProjectDetail()
     );

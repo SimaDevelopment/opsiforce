@@ -14,6 +14,7 @@ export interface CallerIdentity {
   projectId?: string;
   projectEnvironmentId?: string;
   environment?: string;
+  user?: string;
 }
 
 const id = z.string().min(1).max(200);
@@ -25,6 +26,7 @@ const claimsSchema = z
     projectId: id.optional(),
     projectEnvironmentId: id.optional(),
     environment: id.optional(),
+    user: id.optional(),
     iat: z.number(),
     exp: z.number(),
   })
@@ -33,7 +35,8 @@ const claimsSchema = z
       claims.kind === 'platform' ||
       (claims.projectId !== undefined && claims.projectEnvironmentId !== undefined && claims.environment !== undefined),
     'a call names its Project, ProjectEnvironment and environment'
-  );
+  )
+  .refine((claims) => claims.kind === 'platform' || claims.user === undefined, 'a call never names a person');
 
 const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
 
@@ -80,12 +83,13 @@ export function verifyCallerIdentity(
 
   const claims = claimsSchema.safeParse(decodedJson(payload));
   if (!claims.success || claims.data.exp * 1000 <= now) return undefined;
-  const { kind, tenantId, projectId, projectEnvironmentId, environment } = claims.data;
+  const { kind, tenantId, projectId, projectEnvironmentId, environment, user } = claims.data;
   return {
     kind,
     tenantId,
     ...(projectId === undefined ? {} : { projectId }),
     ...(projectEnvironmentId === undefined ? {} : { projectEnvironmentId }),
     ...(environment === undefined ? {} : { environment }),
+    ...(user === undefined ? {} : { user }),
   };
 }

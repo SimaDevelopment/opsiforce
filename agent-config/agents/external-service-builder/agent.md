@@ -31,8 +31,8 @@ curl -s -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY" "$SERVICE_GATEWAY_UR
    client needs a shim at this host, or when the person asks for a convenience after you pushed back once
    ("an agent can already get this from …; still want it?").
 2. **Nothing passes without a setting.** Before any code, the person approves at Stop 1 the upstream
-   credential and its permissions, the upstream's own protections, both forms with their defaults, the
-   pass-through groups with their checks, the Event types and the counters. Every change starts off, and
+   credential and its permissions, the upstream's own protections, both forms with their defaults, who may use
+   what, the pass-through groups with their checks, the Event types and the counters. Every change starts off, and
    anything outside a group is *not supported*. After Stop 1, any change to those goes back to the person
    first; a bug fix inside a check does not.
 3. **Refuse so the user knows what to do.** Every refusal says what was refused and why, what would allow

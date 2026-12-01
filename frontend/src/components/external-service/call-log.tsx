@@ -67,6 +67,7 @@ const PLATFORM_ACTIVITIES: [prefix: string, activity: string][] = [
   ['buttons.', 'Form button'],
   ['hooks.onServiceConfigurationSaved', 'Applying the Service configuration'],
   ['hooks.onProjectConfigurationSaved', 'Applying the Project configuration'],
+  ['access', 'Checking who may use these settings'],
 ];
 
 function platformActivity(call: CallLogEntry): string {

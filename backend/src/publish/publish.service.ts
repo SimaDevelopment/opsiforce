@@ -172,7 +172,12 @@ export class PublishService implements OnApplicationBootstrap {
     };
   }
 
-  async publish(projectId: string, tenantId: string, dto: PublishDto): Promise<PublishJobResponse> {
+  async publish(
+    projectId: string,
+    tenantId: string,
+    dto: PublishDto,
+    publisherId: string | null
+  ): Promise<PublishJobResponse> {
     if (!dto || typeof dto.environmentId !== 'string') {
       throw new BadRequestException("'environmentId' is required");
     }
@@ -196,9 +201,9 @@ export class PublishService implements OnApplicationBootstrap {
     const existing = instances.find((i) => i.environmentId === dto.environmentId);
     const isFirstPublish = !existing || existing.deployedCommitSha === null;
     const projectEnvironmentId = existing?.id ?? crypto.randomUUID();
+    const devEnv = await this.projectEnvironmentService.findDefaultByProjectId(projectId);
 
     if (!existing) {
-      const devEnv = await this.projectEnvironmentService.findDefaultByProjectId(projectId);
       try {
         await this.projectEnvironmentService.create({
           id: projectEnvironmentId,
@@ -214,6 +219,27 @@ export class PublishService implements OnApplicationBootstrap {
       } catch (err) {
         if (isProjectEnvironmentConflict(err)) {
           throw new ConflictException(PUBLISH_IN_PROGRESS);
+        }
+        throw err;
+      }
+    }
+
+    if (publisherId !== null) {
+      try {
+        await this.projectConfigurationCarry.assertCarriable(
+          { tenantId, userId: publisherId },
+          devEnv.id,
+          { projectId, projectEnvironmentId, environment: registryEnv.slug },
+          dto.serviceIds ?? null
+        );
+      } catch (err) {
+        if (!existing) {
+          await this.projectEnvironmentService.delete({
+            id: projectEnvironmentId,
+            projectId,
+            tenantId,
+            directory: `projects/${projectEnvironmentId}`,
+          });
         }
         throw err;
       }

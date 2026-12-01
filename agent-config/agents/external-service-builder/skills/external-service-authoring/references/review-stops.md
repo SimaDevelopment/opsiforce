@@ -29,7 +29,7 @@ question. Every part below appears, even when its answer is "none":
    credential, project roles, the token's account being a member of only the allowed boards, a key
    restricted to chosen projects or queues, IP or scope limits on the key. Propose the concrete ones the upstream offers, or say it offers none.
 3. **The Service form**: each field with its key, type, whether it is required, its default and what it
-   holds. Mark every `secret`, every generated value and every list (one item per account). The
+   holds. Mark every `secret`, every generated value, every User picker and every list (one item per account). The
    upstream's address follows where it runs: left blank, it is the upstream's public service, and an
    address is filled in only for a self-hosted, regional or sandbox instance; an upstream that exists
    only self-hosted makes the address required, accepting `http` too (`allowHttp`) when the person's
@@ -41,7 +41,12 @@ question. Every part below appears, even when its answer is "none":
    handler that lists what the service's credential can see, labelled as people know them, storing the
    upstream's id (`references/handlers.md`). Targets differ per Organization and change upstream, so
    they are never typed in and never a fixed list in `service.json`.
-5. **The pass-through groups**, one row each, in plain words:
+5. **Who may use what**: whether everyone the Organization lets use the service may choose every
+   setting, or some choices belong to chosen people only (who may pick a target, who may make changes
+   on it). For each such choice, the User picker in the Service form that holds it, its default, and what
+   a person outside it sees: the choice missing from their dropdown, and a Project already set to it
+   refused when they open it, with the message. Say "everyone, any setting" when nothing is limited.
+6. **The pass-through groups**, one row each, in plain words:
 
    | Group | Lets through | Setting | Check | Filters or narrows |
    | --- | --- | --- | --- | --- |
@@ -52,20 +57,20 @@ question. Every part below appears, even when its answer is "none":
    what it covers (the upstream's settings, permissions, webhooks, deletions, anything the brief did not
    ask for). Say which client actions each group makes work (a CLI's create command, a push to a
    feature branch, the App's list call).
-6. **Events**, when the upstream sends webhooks or can be polled: each Event type, when it arrives and
+7. **Events**, when the upstream sends webhooks or can be polled: each Event type, when it arrives and
    the keys its `data` will carry, **how a Project chooses what it hears** (an opt-in field such as
    "Notify on", empty by default, for a chatty source), and how the upstream learns the Webhook address
    (`references/inbound.md`). When the upstream offers none, say "none" and why. When it offers Events
    the brief did not ask for, propose them and ask whether the person wants them now; if not, the row
    says "none in this version" and the Event types go under **Not in this version**, so the person knows
    they can be added later.
-7. **Usage counters**: the counts worth keeping (cards created, emails sent), each with its label, or
+8. **Usage counters**: the counts worth keeping (cards created, emails sent), each with its label, or
    none. They are display only.
-8. **Not in this version**: the upstream's next capabilities the brief did not ask for, one line each,
+9. **Not in this version**: the upstream's next capabilities the brief did not ask for, one line each,
    so the person can pull one in now or ask for it later; and anything asked for that a service cannot
    do (an OAuth sign-in flow, a non-HTTP client).
-9. **The Service skill's outline**: its headings with one line each (`references/service-skill.md`).
-10. For a service already published: what the change does to stored configurations. A renamed field
+10. **The Service skill's outline**: its headings with one line each (`references/service-skill.md`).
+11. For a service already published: what the change does to stored configurations. A renamed field
     carries its value (`was`), a new field gets its default written into every stored configuration at
     Publish, a newly required field with no default makes those configurations *incomplete* until
     someone fills it, a removed field stays stored and unread.
@@ -89,6 +94,8 @@ App code; the tracker issues one API token per account, with no scopes.
 > (default) or `Change cards`.
 > *Notify on*: card created, card moved; empty by default.
 >
+> **Who may use what.** Everyone the Organization lets use the service, any setting.
+>
 > | Group | Lets through | Setting | Check | Filters or narrows |
 > | --- | --- | --- | --- | --- |
 > | reads | every read of a chosen board, its lists and cards | Boards | the board is in Boards; a card or list id is looked up to its board first | "my boards" keeps only chosen boards; search narrowed to them |
@@ -103,8 +110,8 @@ App code; the tracker issues one API token per account, with no scopes.
 
 - When the person's reply itself decides a change ("let people pick it from a list"), make it, show the
   changed rows and carry on; ask again only about what their reply left open.
-- A change to a group, a check's rule, a form field or default, the credential's permissions, an Event
-  type or a counter goes back to the person before you write it: show the changed rows, wait for yes.
+- A change to a group, a check's rule, a form field or default, who may use what, the credential's
+  permissions, an Event type or a counter goes back to the person before you write it: show the changed rows, wait for yes.
 - A bug fix inside an approved check does not. Name it in `PUBLISH.md`.
 
 ## The hand-over
@@ -127,7 +134,8 @@ Before you say the service is ready:
   for an earlier step ("used for discovery first") misleads the admin who reads it later.
 
 Then tell the person, in plain words and in this order: what the service lets through and under which
-setting (each group and the file in `src/groups/` that holds it), what you agreed with them after
+setting (each group and the file in `src/groups/` that holds it), who may use what (each User picker and
+what `canAccessProject` refuses), what you agreed with them after
 Stop 1 and the bug fixes inside checks, what was tested and by which source, what was not and why, the upstream
 protections still to set up on their side, and that someone with the permission publishes it from the
 service's page in Store → External Services. The Publish review shows your test warnings first, then `PUBLISH.md`, the form and Event
@@ -144,12 +152,16 @@ holds the evidence, so name each source instead of retelling it.
 # <What this version does, in one line>
 
 ## What changed
-- One line per change a reviewer should know: new or changed groups, settings and defaults, Event types,
-  counters, bug fixes inside checks.
+- One line per change a reviewer should know: new or changed groups, settings and defaults, who may use
+  what, Event types, counters, bug fixes inside checks.
 
 ## What each group lets through
 - **<group>** — <what passes, in plain words> — under <setting> (<default>).
 - Everything else is not supported.
+
+## Who may use what
+- <setting or choice> — <the User picker that holds it, its default> — <what a person outside it is refused>.
+- Or: everyone the Organization lets use the service may choose any setting.
 
 ## Upstream credential and protections
 - <credential kind and its permissions>; <the upstream's own protections, set or still to set>.

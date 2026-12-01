@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { GateCallers, type GateCaller } from '../gate/gate-caller';
 import { HookCalls, type HookFailure, type HookOutcome } from '../gate/hook-calls';
-import { platformCallTargetOf } from '../gate/service-dispatcher';
+import { askedBy, platformCallTargetOf } from '../gate/service-dispatcher';
 import type { RegisteredService } from '../registry/service-registry';
 import { ConfigurationDelivery } from './configuration-delivery';
 import type { ConfigurationValues } from './configuration-values';
@@ -37,7 +37,8 @@ export class ProjectConfigurationSaveHooks {
   async saved(
     service: RegisteredService,
     projectEnvironmentId: string,
-    change: ProjectConfigurationChange
+    change: ProjectConfigurationChange,
+    savedBy: string | null = null
   ): Promise<HookFailure | null> {
     const configId = await this.store.rowIdOf(service, projectEnvironmentId);
     if (!configId) return null;
@@ -47,7 +48,7 @@ export class ProjectConfigurationSaveHooks {
     const previous = pending
       ? applied(pending.previous && projectConfigurationFromStored(service, pending.previous))
       : applied(change.previous);
-    const outcome = await this.send(service, caller, previous, stored(change.current));
+    const outcome = await this.send(service, caller, previous, stored(change.current), savedBy);
     return this.pending.settle(
       { projectConfigId: configId },
       outcome,
@@ -86,13 +87,14 @@ export class ProjectConfigurationSaveHooks {
     service: RegisteredService,
     caller: GateCaller,
     previous: ConfigurationValues | null,
-    current: ConfigurationValues | null
+    current: ConfigurationValues | null,
+    savedBy: string | null = null
   ): Promise<HookOutcome> {
     const projectEnvironmentId = caller.projectEnvironmentId;
     return this.hooks.call({
       service,
       hook: HOOK,
-      for: platformCallTargetOf(caller),
+      for: { ...platformCallTargetOf(caller), ...askedBy(savedBy) },
       deliver: () => this.delivery.forProjectHook({ service, projectEnvironmentId, previous, current }),
     });
   }

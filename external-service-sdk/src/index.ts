@@ -1,10 +1,20 @@
 export { sdkVersion, type ServiceEvent, type ServiceManifest } from './manifest.ts';
-export { type Field, type FieldType, type Form, type OptionsSource, type VisibleWhen } from './fields.ts';
+export {
+  type Field,
+  type FieldType,
+  type Form,
+  type OptionsSource,
+  type UserSelection,
+  type VisibleWhen,
+} from './fields.ts';
+export { pickerIncludes } from './user-picker.ts';
 export { checkServiceManifest, type ManifestCheck, type ManifestProblem } from './check-manifest.ts';
 export { Secret } from './secret.ts';
 export { type FormValues } from './form-levels.ts';
 export {
   allowAll,
+  type AccessContext,
+  type CanAccessProject,
   defineService,
   route,
   ServiceDefinitionError,

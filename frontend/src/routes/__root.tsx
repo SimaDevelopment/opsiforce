@@ -4,7 +4,7 @@ import { Outlet, createRootRoute, useRouter, useLocation } from '@tanstack/solid
 import { TanStackDevtools } from '@tanstack/solid-devtools';
 import { SolidQueryDevtoolsPanel } from '@tanstack/solid-query-devtools';
 import { TanStackRouterDevtoolsPanel } from '@tanstack/solid-router-devtools';
-import { ApiError } from '~/api/client';
+import { ApiError, PROJECT_ACCESS_BLOCKED } from '~/api/client';
 import { AppSidebar } from '~/components/sidebar/app-sidebar';
 import { BrandMark } from '~/components/sidebar/brand-mark';
 import { JobDockHost } from '~/components/project/jobs/job-dock-host';
@@ -24,7 +24,7 @@ const queryClient = new QueryClient({
       staleTime: 0,
       refetchOnWindowFocus: true,
       retry: (failureCount, error) => {
-        if (error instanceof ApiError && error.status === 404) return false;
+        if (error instanceof ApiError && (error.status === 404 || error.code === PROJECT_ACCESS_BLOCKED)) return false;
         return failureCount < 3;
       },
     },

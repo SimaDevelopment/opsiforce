@@ -1,8 +1,10 @@
 import type { DbExecutor } from '../common/locks';
+import type { ProjectViewer } from './project-access';
 
 export const PROJECT_LIFECYCLE = 'PROJECT_LIFECYCLE';
 
 export interface ProjectLifecycle {
+  creating(creator: ProjectViewer, agentId: string): Promise<void>;
   created(projectEnvironmentId: string): Promise<void>;
   delivered(projectEnvironmentId: string): Promise<void>;
   copied(projectEnvironmentId: string): Promise<void>;

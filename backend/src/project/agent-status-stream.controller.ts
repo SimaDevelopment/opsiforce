@@ -1,5 +1,7 @@
 import { Controller, Get, Logger, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { ProjectAccess } from './project-access';
+import type { SidebarAccess } from '../external-services/access/access-refusal';
 import { CurrentTenant, type TenantContext } from '../tenant/tenant.decorator';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
 import { UserService } from '../user/user.service';
@@ -19,7 +21,8 @@ export class AgentStatusStreamController {
     private readonly userService: UserService,
     private readonly projectEventsService: ProjectEventsService,
     private readonly agentStatusService: AgentStatusService,
-    private readonly appReadiness: AppReadinessService
+    private readonly appReadiness: AppReadinessService,
+    private readonly projectAccess: ProjectAccess
   ) {}
 
   @Get('events')
@@ -41,6 +44,8 @@ export class AgentStatusStreamController {
       tenantId: tenant.tenantId,
       userId: dbUser.id,
     });
+    const viewer = { tenantId: tenant.tenantId, userId: dbUser.id };
+    const access: Map<string, SidebarAccess> = await this.projectAccess.sidebarAccessOf(viewer, visibleIds);
 
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -67,6 +72,7 @@ export class AgentStatusStreamController {
         projectId,
         agentStatus: this.agentStatusService.statusOf(projectId),
         waitingForInput: this.agentStatusService.waitingForInput(projectId),
+        access: access.get(projectId) ?? 'unknown',
       });
       if (lastSent.get(projectId) === message) return;
       lastSent.set(projectId, message);
@@ -131,10 +137,20 @@ export class AgentStatusStreamController {
       sendApps(projectId);
     };
 
+    const refreshAccess = async (projectId: string) => {
+      const refreshed = await this.projectAccess.sidebarAccessOf(viewer, [projectId]);
+      access.set(projectId, refreshed.get(projectId) ?? 'unknown');
+      if (!closed) sendProject(projectId);
+    };
+    const refreshAndSend = (projectId: string) => {
+      send(projectId);
+      refreshAccess(projectId).catch(() => undefined);
+    };
+
     for (const projectId of visibleIds) {
       unsubscribes.push(
         this.projectEventsService.subscribe(projectId, () => {
-          send(projectId);
+          refreshAndSend(projectId);
           sendBudgets([projectId]);
         })
       );

@@ -219,8 +219,11 @@ export class BuilderLane {
 
   async saveConfiguration(chat: BuilderChat, values: unknown): Promise<SavedTestProjectConfigurationView> {
     const { testProject, development } = await this.testLane(chat);
-    const saved = await this.saves.project(development, testProject.projectEnvironmentId, () =>
-      this.projectConfigurationStore.saveAndReport(development, testProject.projectEnvironmentId, values)
+    const saved = await this.saves.project(
+      development,
+      testProject.projectEnvironmentId,
+      () => this.projectConfigurationStore.saveAndReport(development, testProject.projectEnvironmentId, values),
+      null
     );
     return { ...this.configurationView(development, saved.current), revealed: saved.revealed };
   }

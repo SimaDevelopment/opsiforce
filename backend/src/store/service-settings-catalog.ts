@@ -52,6 +52,18 @@ export abstract class ServiceSettingsCatalog {
     body: unknown,
     askedBy: string
   ): Promise<ProjectlessOptionsAnswer>;
+  abstract assertSettingsAllowed(
+    tenantId: string,
+    externalServiceId: string,
+    settings: AgentServiceSettings,
+    editor: string
+  ): Promise<void>;
+  abstract settingsRefusal(
+    tenantId: string,
+    externalServiceId: string,
+    settings: AgentServiceSettings,
+    editor: string
+  ): Promise<string | null>;
 }
 
 export interface KeptServiceSettings {

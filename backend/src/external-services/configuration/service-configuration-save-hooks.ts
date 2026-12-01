@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { HookCalls, type HookFailure } from '../gate/hook-calls';
+import { askedBy } from '../gate/service-dispatcher';
 import type { RegisteredService } from '../registry/service-registry';
 import { ConfigurationDelivery } from './configuration-delivery';
 import { servicePlaceOf, type ConfigurationOwner, type ConfigurationValues } from './configuration-values';
@@ -29,7 +30,8 @@ export class ServiceConfigurationSaveHooks {
   async saved(
     service: RegisteredService,
     owner: ConfigurationOwner,
-    change: ServiceConfigurationChange
+    change: ServiceConfigurationChange,
+    savedBy: string | null = null
   ): Promise<HookFailure | null> {
     const configId = await this.store.rowIdOf(service, owner);
     if (!configId) return null;
@@ -38,6 +40,7 @@ export class ServiceConfigurationSaveHooks {
     const outcome = await this.hooks.call({
       service,
       hook: HOOK,
+      for: askedBy(savedBy),
       deliver: () => this.delivery.forServiceHook({ service, owner, previous, current: change.current }),
     });
     return this.pending.settle({ serviceConfigId: configId }, outcome, previous, servicePlaceOf(service, owner));

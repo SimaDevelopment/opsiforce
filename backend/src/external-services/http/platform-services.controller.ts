@@ -1,19 +1,10 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  NotFoundException,
-  Param,
-  Post,
-  Put,
-  Res,
-  UseFilters,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, Post, Put, Res, UseFilters } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { RequirePermission } from '../../permission/permission.guard';
 import { PlatformScope } from '../../tenant/tenant.decorator';
+import { CurrentUser, type UserContext } from '../../user/user.decorator';
 import { InvalidConfigurationFilter } from '../configuration/invalid-configuration.error';
+import { userIdOf } from '../configuration/user-ids';
 import { FormCalls, formCallRouteOf } from '../gate/form-calls';
 import { sendGateAnswer } from '../gate/service-answers';
 import {
@@ -44,17 +35,22 @@ export class PlatformServicesController {
   }
 
   @Put(':id/configuration')
-  saveServiceConfiguration(
+  async saveServiceConfiguration(
     @Param('id') id: string,
-    @Body() body: { values?: unknown } | undefined
+    @Body() body: { values?: unknown } | undefined,
+    @CurrentUser() user: UserContext
   ): Promise<SavedOperatorServiceView> {
-    return this.views.saveServiceConfiguration(id, body?.values);
+    return this.views.saveServiceConfiguration(id, body?.values, await userIdOf(user.userId));
   }
 
   @Post(':id/configuration/rotate')
   @HttpCode(200)
-  rotateServiceConfiguration(@Param('id') id: string, @Body() body: unknown): Promise<SavedOperatorServiceView> {
-    return this.views.rotateServiceConfiguration(id, body);
+  async rotateServiceConfiguration(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentUser() user: UserContext
+  ): Promise<SavedOperatorServiceView> {
+    return this.views.rotateServiceConfiguration(id, body, await userIdOf(user.userId));
   }
 
   @Post(':id/configuration/hook/retry')
@@ -75,13 +71,20 @@ export class PlatformServicesController {
     @Param('route') route: string,
     @Param('name') name: string,
     @Body() body: unknown,
+    @CurrentUser() user: UserContext,
     @Res() reply: FastifyReply
   ): Promise<void> {
     const formCallRoute = formCallRouteOf(route);
     if (!formCallRoute) throw new NotFoundException(`No form call route ${route}`);
     await sendGateAnswer(
       reply,
-      await this.formCalls.callServiceForm({ serviceId: id, route: formCallRoute, name, body })
+      await this.formCalls.callServiceForm({
+        serviceId: id,
+        route: formCallRoute,
+        name,
+        body,
+        askedBy: await userIdOf(user.userId),
+      })
     );
   }
 }

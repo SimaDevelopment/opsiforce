@@ -22,6 +22,8 @@ import { readTolerantly } from './tolerant-read';
 import type { Transaction } from './transaction';
 import { savedKeepingValuesUnique } from './unique-values';
 
+const candidateGeneration = new GeneratedValueSource();
+
 export interface ProjectConfigurationChange {
   previous: ProjectConfiguration | null;
   current: ProjectConfiguration | null;
@@ -188,6 +190,26 @@ export class ProjectConfigurationStore {
     submitted: unknown
   ): Promise<ProjectConfiguration> {
     return (await this.saveAndReport(service, projectEnvironmentId, submitted)).current;
+  }
+
+  async candidate(
+    service: RegisteredService,
+    projectEnvironmentId: string,
+    submitted: unknown
+  ): Promise<ConfigurationValues> {
+    const [row] = await db
+      .select({ values: externalServiceProjectConfigs.values })
+      .from(externalServiceProjectConfigs)
+      .where(this.rowOf(service, projectEnvironmentId));
+    return savedFormValues({
+      sealer: this.sealer,
+      form: service.manifest.projectForm ?? [],
+      stored: row?.values ?? {},
+      submitted,
+      placeOf: projectPlaceOf(service, projectEnvironmentId),
+      reservedKeys: reservedProjectConfigurationKeys,
+      generation: { source: candidateGeneration, fillEmpty: true },
+    }).values;
   }
 
   async saveAndReport(

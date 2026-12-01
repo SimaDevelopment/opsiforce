@@ -6,7 +6,7 @@ The SDK every External Service is written against, Built-in or Custom. A service
 | --- | --- |
 | `service.json` | The Service manifest: `"sdk": 2`, display name, description, icon, `inbound`, `connectedByDefault`, the Service form, the Project form and the Event types (a title and a description each). There are no Operations, bounds or `$defs`. |
 | `service.types.ts` | Generated from `service.json` by `external-service-cli types`. Never edit it; commit it. |
-| `service.ts` | `export default defineService<Manifest>({ manifest, routes, counters, options, info, buttons, hooks, webhook, background, refusal })`. |
+| `service.ts` | `export default defineService<Manifest>({ manifest, routes, counters, options, info, buttons, hooks, canAccessProject, webhook, background, refusal })`. |
 | `icon.svg` | Optional, at most 32 KB, no scripts and no outside links. |
 
 What the platform relies on is [WIRE-CONTRACT.md](WIRE-CONTRACT.md).
@@ -25,7 +25,7 @@ Bodies and answers stream untouched unless a check, `through` or `handle` reads 
 
 ## Entry points
 
-- `@opsiforce/external-service-sdk`: what a service imports. `defineService`, `route`, `upstream`, `allowAll`, the route, handler and `ctx` types, the manifest types and `checkServiceManifest`, `Secret` and `sdkVersion` (the major).
+- `@opsiforce/external-service-sdk`: what a service imports. `defineService`, `route`, `upstream`, `allowAll`, `pickerIncludes`, the route, handler and `ctx` types, the manifest types and `checkServiceManifest`, `Secret` and `sdkVersion` (the major).
 - `@opsiforce/external-service-sdk/server`: Node only. `createServiceHttpServer`, the records file, the Caller identity, `computeManifestHash` and `sdkPackageVersion`.
 - `@opsiforce/external-service-sdk/testing`: Node only, for `node:test`. `testService(service, options)`.
 - `@opsiforce/external-service-sdk/service-folder`: Node only. `checkServiceFolder` and `readServiceFolder`.
@@ -45,7 +45,36 @@ A Service route's `ctx` has:
 - `ctx.service`: the service as a whole (`configuration()`, `projectConfigurations()`, `deliver()`, `count()`, `state`, `webhookUrl`, the copy's Webhook address from `$SERVICE_WEBHOOK_URL`).
 - `ctx.count(name, n)` adds to a declared counter, `ctx.note(fields)` adds fields to this request's Call log row.
 
-Form calls and save hooks run named handlers, never routes: `options: { name: (draft, ctx) => [{ value, label }] }`, `info`, `buttons` and `hooks: { onServiceConfigurationSaved, onProjectConfigurationSaved }`. `draft` is `{ form, values, query?, item? }`; `ctx.serviceConfiguration` is the draft itself for a Service-form call, so `upstream.fetch(ctx, …)` tests the values just typed. A Project-form `options` handler may also be asked with no Project, for an Agent's Service settings: `ctx.projectConfiguration` is then `null`, so list what the Service configuration reaches. `webhook(request, ctx)` answers the service's Webhook address when `"inbound": true`; `service.deliver(event, { to })` stores Events for the ProjectEnvironments it names.
+Form calls and save hooks run named handlers, never routes: `options: { name: (draft, ctx) => [{ value, label }] }`, `info`, `buttons` and `hooks: { onServiceConfigurationSaved, onProjectConfigurationSaved }`. `draft` is `{ form, values, query?, item? }`; `ctx.serviceConfiguration` is the draft itself for a Service-form call, so `upstream.fetch(ctx, …)` tests the values just typed. A Project-form `options` handler may also be asked with no Project, for an Agent's Service settings: `ctx.projectConfiguration` is then `null`, so list what the Service configuration reaches. `ctx.user` is the platform user id of the person configuring or saving, `null` when no person is behind the call. `webhook(request, ctx)` answers the service's Webhook address when `"inbound": true`; `service.deliver(event, { to })` stores Events for the ProjectEnvironments it names.
+
+## Who may use what: User pickers and canAccessProject
+
+A User picker (`"type": "users"`, Service form only, also inside `list` items) holds `{ mode: 'all' }` or `{ mode: 'selected', userIds }`. What a choice means is the service's business; `pickerIncludes(value, user)` reads it. When a service has a User picker it also has a `canAccessProject` using the same helper as the options that depend on it:
+
+```ts
+const allowed = (env, user, access) => pickerIncludes(access === 'write' ? env.canWrite : env.canRead, user);
+
+export default defineService<Manifest>({
+  manifest,
+  routes,
+  options: {
+    access: (draft, ctx) => {
+      const env = itemOf(ctx.serviceConfiguration.environments, draft.values.environment);
+      return ['read', 'write']
+        .filter((access) => env && allowed(env, ctx.user, access))
+        .map((access) => ({ value: access, label: access }));
+    },
+  },
+  canAccessProject: (projectConfiguration, ctx) => {
+    const env = itemOf(ctx.serviceConfiguration.environments, projectConfiguration.environment);
+    return env && allowed(env, ctx.user, projectConfiguration.access)
+      ? ctx.allow()
+      : ctx.notAllowed({ setting: 'access', message: `This Project writes to ${env?.name}, which you may not write to.` });
+  },
+});
+```
+
+The platform asks `canAccessProject` when a person opens a Project and when they write a Project configuration; it never runs for a Service route. It reads only the person, the Service configuration and the Project configuration it is given (no `ctx.state`) and never calls the upstream, so the same inputs always give the same answer. It answers `ctx.allow()` or `ctx.notAllowed({ setting?, message })` (at most 300 characters); a throw, more than 5 s or anything else fails closed. A service without one allows anyone.
 
 ## Records
 
@@ -84,7 +113,7 @@ test('reads an issue on an allowed repository', async () => {
 });
 ```
 
-`testService` runs the real in-memory server with a valid Caller identity, so a refusal in a test is the refusal a caller gets. `upstreams` answers each upstream by name; `kit.service` is the service handle and `kit.deliveries` the Events delivered.
+`testService` runs the real in-memory server with a valid Caller identity, so a refusal in a test is the refusal a caller gets. `upstreams` answers each upstream by name; `kit.service` is the service handle and `kit.deliveries` the Events delivered. `user` names the person on every form call and hook (`ctx.user`), and `kit.canAccessProject({ user, projectConfiguration, serviceConfiguration? })` asks the access question, answering `{ allowed: true }`, `{ allowed: false, setting?, message }` or `{ failed: true, reason }`.
 
 ## Versions
 

@@ -500,12 +500,28 @@ The public address, on the platform's own host, that an outside system sends an 
 _Avoid_: Webhook URL, Inbound endpoint, Callback URL
 
 **Caller identity**:
-The platform's short-lived, signed statement of whom a request to an External Service is for, valid only at the copy of the service it was made for: a ProjectEnvironment calling it, the platform acting for one ProjectEnvironment or for the service as a whole, or an inbound delivery with no caller. It is the only thing a service trusts about who is asking; nothing the request says about itself counts, and an App's signed-in end user is never part of it.
+The platform's short-lived, signed statement of whom a request to an External Service is for, valid only at the copy of the service it was made for: a ProjectEnvironment calling it, the platform acting for one ProjectEnvironment or for the service as a whole — naming the user it acts for when a user fills a form, saves a configuration or opens a Project — or an inbound delivery with no caller. A ProjectEnvironment's own calls never name a user. It is the only thing a service trusts about who is asking; nothing the request says about itself counts, and an App's signed-in end user is never part of it.
 _Avoid_: Caller context, Via, Gate key, Caller token
 
 **Service policy**:
 The code in an External Service that decides, for each request, whether and how the calling ProjectEnvironment may proceed, reading its Project configuration — refusing a repository the Project was not given, or a ticket queue it may only read. It answers a refusal the way the caller's client expects, saying what to fix or whom to ask. The platform never sees it.
 _Avoid_: Permission (the platform's `can_*` word), Bounds, Rule, Admission, Access control
+
+**Allowed users**:
+The people of an Organization who may use one External Service at all — all of them, or the ones chosen — set by its service managers, built-in services included, and starting at all. The platform enforces it whatever the service's own code says: someone outside it cannot connect the service to a Project, set it on an Agent, or open a Project that has it connected. Someone who has left the Organization matches nothing, even under all.
+_Avoid_: Allowlist, Access list, Service permissions
+
+**User picker**:
+A field of a Service form that holds people of the Organization — all of them, or the ones chosen — so an External Service can give its own settings to some people only, such as who may write to one environment. A service may have several, also inside list items; only a Service form has them, never a Project form, so the people a Project configures cannot choose who is allowed. What a choice means is for the service alone.
+_Avoid_: User field, People field, Me (a shortcut for choosing yourself, never a stored value)
+
+**canAccessProject**:
+The question an External Service answers for one person and one Project connected to it — may this person open this Project with these settings — reading only its Service configuration and that Project's configurations. It also answers for whoever writes a Project configuration — saving one, Publishing one, setting an Agent's Service settings, or creating a Project from them — about the values written. A service that has none, and every Built-in External Service, lets everyone its Allowed users let through; a service that cannot answer counts as no.
+_Avoid_: canUserViewProject, Can see project
+
+**Project access check**:
+What decides whether a person may open a Project, beyond seeing it in a Workspace: for every External Service connected in any of its environments, the person is among its Allowed users and its canAccessProject says yes. Failing it leaves the Project in the person's list, opening to the services' reasons and nothing of its content; a service that cannot answer blocks it until it can. It holds wherever the Project's content or agent is reached, for Organization admins too and for an agent acting as its Project's creator. A service's own Builder chat and Test Project are exempt.
+_Avoid_: Disabled (the whole Project, for everyone), Permission denied, Locked
 
 **Call log**:
 An External Service's own record of every request it receives — from a calling ProjectEnvironment or from the platform — saying who asked, what was asked for, what the service did with it and why, never what was sent or returned. The service writes it and keeps it for a limited time; the platform writes none of it and only shows it to the Organization's service managers and to each Project's people for their own calls.

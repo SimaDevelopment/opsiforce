@@ -254,6 +254,7 @@ describe('form calls and save hooks of an SDK 2 service', () => {
             projectId: project.projectId,
             projectEnvironmentId: project.projectEnvironmentId,
             environment: expect.any(String),
+            user: project.configurer.userId,
           },
           serviceConfiguration: READY,
           projectConfiguration: { boardIds: ['b1'], signingSecret: 'stored-signing-secret' },
@@ -319,7 +320,7 @@ describe('form calls and save hooks of an SDK 2 service', () => {
         {
           handler: 'buttons.testConnection',
           draft: { form: 'serviceForm', values: { apiToken: 'typed-api-token-2', region: 'us' } },
-          caller: { kind: 'platform', tenantId: admin.tenant.tenantId },
+          caller: { kind: 'platform', tenantId: admin.tenant.tenantId, user: admin.userId },
           serviceConfiguration: { apiToken: 'typed-api-token-2', region: 'us' },
           projectConfiguration: null,
           saved: READY,
@@ -417,7 +418,7 @@ describe('form calls and save hooks of an SDK 2 service', () => {
         expect.objectContaining({
           previous: null,
           current: READY,
-          caller: { kind: 'platform', tenantId: admin.tenant.tenantId },
+          caller: { kind: 'platform', tenantId: admin.tenant.tenantId, user: admin.userId },
           serviceConfiguration: READY,
         }),
         expect.objectContaining({

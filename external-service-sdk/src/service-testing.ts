@@ -1,3 +1,4 @@
+import { accessPath, type AccessAnswer } from './access-check.ts';
 import { callerIdentityHeader, mintCallerIdentity, type CallerIdentity } from './caller-identity.ts';
 import type {
   DefinedService,
@@ -10,7 +11,7 @@ import type {
 import type { Field } from './fields.ts';
 import type { FormValues } from './form-levels.ts';
 import { missingRequiredFieldKeys } from './form-values.ts';
-import { createServicePipeline, webhookPath, type ConfigurationSource } from './service-pipeline.ts';
+import { createServicePipeline, webhookPath, type CallRow, type ConfigurationSource } from './service-pipeline.ts';
 import { createMemoryServiceState, withAtomicUpdate } from './service-state.ts';
 import type { UpstreamCall, UpstreamTransport } from './upstream-forwarding.ts';
 import { wellKnownPath } from './well-known.ts';
@@ -21,7 +22,8 @@ export interface ServiceTestOptions {
   serviceConfiguration?: FormValues;
   projectConfiguration?: FormValues;
   projectConfigurations?: ProjectConfigurationEntry[];
-  caller?: Partial<CallerIdentity>;
+  caller?: Partial<Omit<CallerIdentity, 'user'>>;
+  user?: string;
   upstreams?: Record<string, UpstreamFake>;
   deliveryResults?: Record<string, DeliveryResultKind>;
 }
@@ -31,8 +33,17 @@ export interface TestDelivery {
   to: readonly string[];
 }
 
+export interface AccessQuestion {
+  user: string;
+  projectConfiguration: FormValues;
+  serviceConfiguration?: FormValues;
+}
+
+export type TestAccessAnswer = AccessAnswer | { failed: true; reason: string };
+
 export interface ServiceTestKit {
   fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
+  canAccessProject(question: AccessQuestion): Promise<TestAccessAnswer>;
   readonly service: ServiceHandle;
   readonly deliveries: readonly TestDelivery[];
 }
@@ -116,22 +127,28 @@ function targetOf(input: string | URL | Request): string {
 export function testDefinedService(defined: DefinedService, options: ServiceTestOptions = {}): ServiceTestKit {
   const deliveries: TestDelivery[] = [];
   const caller = { ...testServiceCaller, ...options.caller };
-  const pipeline = createServicePipeline(defined, {
-    gatewayKey: testGatewayKey,
-    configurations: staticConfigurations({ ...options, manifest: defined.manifest }),
-    upstreams: fakeUpstreams(options.upstreams ?? {}),
-    state: withAtomicUpdate(createMemoryServiceState()),
-    webhookUrl: testServiceWebhookUrl,
-    events: {
-      async deliver(event, to): Promise<DeliveryResult[]> {
-        deliveries.push({ event, to });
-        return to.map((projectEnvironmentId) => ({
-          projectEnvironmentId,
-          result: options.deliveryResults?.[projectEnvironmentId] ?? 'stored',
-        }));
+  const state = withAtomicUpdate(createMemoryServiceState());
+  const pipelineFor = (serviceConfiguration: FormValues | undefined, records?: (row: CallRow) => void) =>
+    createServicePipeline(defined, {
+      gatewayKey: testGatewayKey,
+      configurations: staticConfigurations({ ...options, serviceConfiguration, manifest: defined.manifest }),
+      upstreams: fakeUpstreams(options.upstreams ?? {}),
+      state,
+      webhookUrl: testServiceWebhookUrl,
+      ...(records === undefined ? {} : { records: { call: records, count: () => undefined } }),
+      events: {
+        async deliver(event, to): Promise<DeliveryResult[]> {
+          deliveries.push({ event, to });
+          return to.map((projectEnvironmentId) => ({
+            projectEnvironmentId,
+            result: options.deliveryResults?.[projectEnvironmentId] ?? 'stored',
+          }));
+        },
       },
-    },
-  });
+    });
+  const pipeline = pipelineFor(options.serviceConfiguration);
+  const platformIdentity = (user: string | undefined) =>
+    mintCallerIdentity({ ...caller, kind: 'platform', ...(user === undefined ? {} : { user }) }, testGatewayKey);
 
   return {
     service: pipeline.service,
@@ -148,13 +165,32 @@ export function testDefinedService(defined: DefinedService, options: ServiceTest
         const path = target.split('?')[0] ?? target;
         const identity =
           path === webhookPath || path.startsWith(`${webhookPath}/`)
-            ? { kind: 'platform' as const, tenantId: caller.tenantId }
-            : { ...caller, kind: target.startsWith(`${wellKnownPath}/`) ? ('platform' as const) : ('call' as const) };
-        headers.set(callerIdentityHeader, mintCallerIdentity(identity, testGatewayKey));
+            ? mintCallerIdentity({ kind: 'platform', tenantId: caller.tenantId }, testGatewayKey)
+            : target.startsWith(`${wellKnownPath}/`)
+              ? platformIdentity(options.user)
+              : mintCallerIdentity({ ...caller, kind: 'call' }, testGatewayKey);
+        headers.set(callerIdentityHeader, identity);
       } else if (headers.get(callerIdentityHeader) === '') {
         headers.delete(callerIdentityHeader);
       }
       return pipeline.answer({ method: request.method, target, headers, body: request.body, signal: request.signal });
+    },
+    async canAccessProject(question) {
+      const rows: CallRow[] = [];
+      const asked = pipelineFor(question.serviceConfiguration ?? options.serviceConfiguration, (row) => rows.push(row));
+      const answer = await asked.answer({
+        method: 'POST',
+        target: accessPath,
+        headers: new Headers({
+          host: testServiceHost,
+          'content-type': 'application/json',
+          [callerIdentityHeader]: platformIdentity(question.user),
+        }),
+        body: new Response(JSON.stringify({ projectConfiguration: question.projectConfiguration })).body,
+      });
+      const body = (await answer.json()) as AccessAnswer;
+      if (answer.status === 200) return body;
+      return { failed: true, reason: rows.at(-1)?.reason ?? `answered ${answer.status}` };
     },
   };
 }

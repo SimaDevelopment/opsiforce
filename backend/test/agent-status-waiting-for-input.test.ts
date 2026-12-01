@@ -39,11 +39,11 @@ describe('waiting for input from input observations', () => {
 
     await waitFor(() => stream.waitingOf(project.projectId).length === 5);
     expect(stream.events.filter((event) => event.projectId === project.projectId)).toEqual([
-      { projectId: project.projectId, agentStatus: 'idle', waitingForInput: false },
-      { projectId: project.projectId, agentStatus: 'working', waitingForInput: false },
-      { projectId: project.projectId, agentStatus: 'working', waitingForInput: true },
-      { projectId: project.projectId, agentStatus: 'working', waitingForInput: false },
-      { projectId: project.projectId, agentStatus: 'idle', waitingForInput: false },
+      { projectId: project.projectId, agentStatus: 'idle', waitingForInput: false, access: 'unknown' },
+      { projectId: project.projectId, agentStatus: 'working', waitingForInput: false, access: 'unknown' },
+      { projectId: project.projectId, agentStatus: 'working', waitingForInput: true, access: 'unknown' },
+      { projectId: project.projectId, agentStatus: 'working', waitingForInput: false, access: 'unknown' },
+      { projectId: project.projectId, agentStatus: 'idle', waitingForInput: false, access: 'unknown' },
     ]);
     stream.close();
   });

@@ -16,9 +16,11 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { RequireAnyPermission, RequirePermission } from '../../permission/permission.guard';
 import { getGroupsHeader, hasPermission } from '../../permission/permission.utils';
 import { CurrentTenant, type TenantContext } from '../../tenant/tenant.decorator';
+import { CurrentUser, type UserContext } from '../../user/user.decorator';
 import { parseCallLogQuery, ServiceCallLog, type CallLogPage } from '../calls/service-call-log';
 import { parseServiceCopy } from '../calls/service-records-file';
 import { InvalidConfigurationFilter } from '../configuration/invalid-configuration.error';
+import { userIdOf } from '../configuration/user-ids';
 import {
   ServiceViews,
   type CustomServiceView,
@@ -37,7 +39,7 @@ import { parseUsageMonth, ServiceUsage, type ServiceUsageView } from '../usage/s
 
 export type TenantServiceEntry = TenantServiceView | CustomServiceSummary;
 
-function managesCustomServices(req: FastifyRequest): boolean {
+export function managesCustomServices(req: FastifyRequest): boolean {
   return hasPermission(getGroupsHeader(req), 'can_manage_tenant_external_services');
 }
 
@@ -87,23 +89,25 @@ export class TenantServicesController {
 
   @Put(':id/configuration')
   @RequirePermission('can_manage_tenant_external_services')
-  saveServiceConfiguration(
+  async saveServiceConfiguration(
     @Param('id') id: string,
     @Body() body: { values?: unknown } | undefined,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<SavedCustomServiceView> {
-    return this.views.saveCustomServiceConfiguration(tenant.tenantId, id, body?.values);
+    return this.views.saveCustomServiceConfiguration(tenant.tenantId, id, body?.values, await userIdOf(user.userId));
   }
 
   @Post(':id/configuration/rotate')
   @HttpCode(200)
   @RequirePermission('can_manage_tenant_external_services')
-  rotateServiceConfiguration(
+  async rotateServiceConfiguration(
     @Param('id') id: string,
     @Body() body: unknown,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<SavedCustomServiceView> {
-    return this.views.rotateCustomServiceConfiguration(tenant.tenantId, id, body);
+    return this.views.rotateCustomServiceConfiguration(tenant.tenantId, id, body, await userIdOf(user.userId));
   }
 
   @Post(':id/configuration/hook/retry')
@@ -134,23 +138,25 @@ export class TenantServicesController {
 
   @Put(':id/development/configuration')
   @RequirePermission('can_manage_tenant_external_services')
-  saveDevelopmentConfiguration(
+  async saveDevelopmentConfiguration(
     @Param('id') id: string,
     @Body() body: { values?: unknown } | undefined,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<DevelopmentServiceView> {
-    return this.views.saveDevelopmentConfiguration(tenant.tenantId, id, body?.values);
+    return this.views.saveDevelopmentConfiguration(tenant.tenantId, id, body?.values, await userIdOf(user.userId));
   }
 
   @Post(':id/development/configuration/rotate')
   @HttpCode(200)
   @RequirePermission('can_manage_tenant_external_services')
-  rotateDevelopmentConfiguration(
+  async rotateDevelopmentConfiguration(
     @Param('id') id: string,
     @Body() body: unknown,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<DevelopmentServiceView> {
-    return this.views.rotateDevelopmentConfiguration(tenant.tenantId, id, body);
+    return this.views.rotateDevelopmentConfiguration(tenant.tenantId, id, body, await userIdOf(user.userId));
   }
 
   @Post(':id/development/configuration/hook/retry')
@@ -176,11 +182,12 @@ export class TenantServicesController {
   @Post(':id/development/configuration/copy-from-production')
   @HttpCode(200)
   @RequirePermission('can_manage_tenant_external_services')
-  copyProductionToDevelopment(
+  async copyProductionToDevelopment(
     @Param('id') id: string,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<DevelopmentServiceView> {
-    return this.views.copyProductionToDevelopment(tenant.tenantId, id);
+    return this.views.copyProductionToDevelopment(tenant.tenantId, id, await userIdOf(user.userId));
   }
 
   @Post(':id/development/:route/:name')
@@ -191,9 +198,10 @@ export class TenantServicesController {
     @Param('name') name: string,
     @Body() body: unknown,
     @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext,
     @Res() reply: FastifyReply
   ): Promise<void> {
-    await this.sendServiceFormCall(reply, { id, route, name, body, tenant, lane: 'development' });
+    await this.sendServiceFormCall(reply, { id, route, name, body, tenant, user, lane: 'development' });
   }
 
   @Post(':id/:route/:name')
@@ -204,9 +212,10 @@ export class TenantServicesController {
     @Param('name') name: string,
     @Body() body: unknown,
     @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext,
     @Res() reply: FastifyReply
   ): Promise<void> {
-    await this.sendServiceFormCall(reply, { id, route, name, body, tenant, lane: 'default' });
+    await this.sendServiceFormCall(reply, { id, route, name, body, tenant, user, lane: 'default' });
   }
 
   private async sendServiceFormCall(
@@ -217,6 +226,7 @@ export class TenantServicesController {
       name: string;
       body: unknown;
       tenant: TenantContext;
+      user: UserContext;
       lane: ServiceLane;
     }
   ): Promise<void> {
@@ -231,6 +241,7 @@ export class TenantServicesController {
         name: call.name,
         body: call.body,
         lane: call.lane,
+        askedBy: await userIdOf(call.user.userId),
       })
     );
   }

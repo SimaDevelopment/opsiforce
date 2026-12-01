@@ -65,6 +65,7 @@
 - [Gate](external-services/gate.md) — how a pod's call reaches a service's Service host, the Caller identity it carries, and the platform's own form calls and hooks
 - [Configuration](external-services/configuration.md) — the Service and Project configurations: storage, sealing, Available, saves, Rotate and after-save hooks
 - [Event](external-services/events.md) — webhooks into Events: the Webhook address, delivery to chosen environments, the per-environment store and the doorbell
+- [Project access check](external-services/project-access-check.md) — Allowed users, User pickers and canAccessProject: who may use a service, and the check on opening and writing a Project
 - [Call log](external-services/call-log.md) — what each call records, retention, Usage and who reads them
 - [Service skill](external-services/service-skill.md) — a service's Skill in the Store, given per Agent or per configured Project, and how it reaches Projects
 - [External Service Builder](external-services/external-service-builder.md) — writing, testing, publishing and retiring a Custom External Service, and its Default environment

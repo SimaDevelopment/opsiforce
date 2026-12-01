@@ -3,8 +3,12 @@ import { eq } from 'drizzle-orm';
 import { db } from '../../../db';
 import { projectEnvironments, projects } from '../../../db/schema';
 import { errorMessage } from '../../common/error-message';
+import type { ProjectViewer } from '../../project/project-access';
 import { SecretUnreadableError } from '../../sealing/secret-sealer';
+import { ConfigurationNotAllowed, ConfigurationWriteCheck } from '../access/configuration-write-check';
+import type { PlatformCallTarget } from '../gate/service-dispatcher';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
+import { ConfigurationDelivery } from './configuration-delivery';
 import { ConfigurationSaves } from './configuration-saves';
 import { ProjectConfigurationStore } from './project-configuration.store';
 
@@ -16,6 +20,8 @@ export type ProjectConfigurationCarryLine =
       outcome: 'carried';
     }
   | { kind: 'project-configuration'; service: string; displayName: string; outcome: 'failed'; code: string };
+
+export type CarryTarget = Omit<PlatformCallTarget, 'tenantId' | 'user'>;
 
 export interface CarryChoice {
   id: string;
@@ -30,7 +36,9 @@ export class ProjectConfigurationCarry {
   constructor(
     private readonly registry: ServiceRegistry,
     private readonly store: ProjectConfigurationStore,
-    private readonly saves: ConfigurationSaves
+    private readonly saves: ConfigurationSaves,
+    private readonly writeCheck: ConfigurationWriteCheck,
+    private readonly delivery: ConfigurationDelivery
   ) {}
 
   async choices(sourceEnvironmentId: string, targetEnvironmentId: string | null): Promise<CarryChoice[]> {
@@ -42,21 +50,60 @@ export class ProjectConfigurationCarry {
     }));
   }
 
+  async assertCarriable(
+    publisher: ProjectViewer,
+    sourceEnvironmentId: string,
+    target: CarryTarget,
+    chosenServiceIds: readonly string[] | null
+  ): Promise<void> {
+    if (sourceEnvironmentId === target.projectEnvironmentId) return;
+    for (const service of await this.chosenServices(
+      sourceEnvironmentId,
+      target.projectEnvironmentId,
+      chosenServiceIds
+    )) {
+      const source = await this.store.read(service, sourceEnvironmentId);
+      const refusal = await this.writeCheck.refusalOf({
+        writer: publisher,
+        service,
+        caller: target,
+        projectConfiguration: this.delivery.forStoredProject(service, {
+          projectEnvironmentId: sourceEnvironmentId,
+          values: source.values,
+        }),
+      });
+      if (refusal) {
+        throw new ConfigurationNotAllowed({
+          ...refusal,
+          message: `${service.manifest.displayName}: ${refusal.message}`,
+        });
+      }
+    }
+  }
+
   async carry(
     sourceEnvironmentId: string,
     targetEnvironmentId: string,
     chosenServiceIds: readonly string[] | null
   ): Promise<ProjectConfigurationCarryLine[]> {
     if (sourceEnvironmentId === targetEnvironmentId) return [];
-    const targetOwn = new Set(await this.store.configuredServiceIds(targetEnvironmentId));
-    const chosen = (service: RegisteredService) =>
-      chosenServiceIds ? chosenServiceIds.includes(service.id) : !targetOwn.has(service.id);
     const lines: ProjectConfigurationCarryLine[] = [];
-    for (const service of (await this.configuredServices(sourceEnvironmentId)).filter(chosen)) {
+    for (const service of await this.chosenServices(sourceEnvironmentId, targetEnvironmentId, chosenServiceIds)) {
       const line = await this.carryService(service, sourceEnvironmentId, targetEnvironmentId);
       if (line) lines.push(line);
     }
     return lines;
+  }
+
+  private async chosenServices(
+    sourceEnvironmentId: string,
+    targetEnvironmentId: string,
+    chosenServiceIds: readonly string[] | null
+  ): Promise<RegisteredService[]> {
+    const targetOwn = new Set(await this.store.configuredServiceIds(targetEnvironmentId));
+    const chosen = (service: RegisteredService) =>
+      chosenServiceIds ? chosenServiceIds.includes(service.id) : !targetOwn.has(service.id);
+    return (await this.configuredServices(sourceEnvironmentId)).filter(chosen);
   }
 
   private async configuredServices(projectEnvironmentId: string): Promise<RegisteredService[]> {

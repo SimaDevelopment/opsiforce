@@ -247,12 +247,16 @@ export class DeliveryService {
   }
 
   /** Development for a Test Project or a Built-in Agent, otherwise the Default environment (Agent). */
+  agentBehaviourEnvironmentId(tenantId: string, agentId: string, agentOrigin: string): Promise<string | undefined> {
+    return agentOrigin === 'custom'
+      ? this.repository.defaultEnvironmentId(agentId, tenantId)
+      : this.repository.developmentEnvironmentId(tenantId);
+  }
+
   private async behaviourEnvironmentId(target: DeliveryTarget): Promise<string | undefined> {
     if (!target.tenantId) return undefined;
-    const readsDevelopment = target.agentOrigin !== 'custom' || target.kind === TEST_PROJECT_KIND;
-    return readsDevelopment
-      ? this.repository.developmentEnvironmentId(target.tenantId)
-      : this.repository.defaultEnvironmentId(target.agentId, target.tenantId);
+    if (target.kind === TEST_PROJECT_KIND) return this.repository.developmentEnvironmentId(target.tenantId);
+    return this.agentBehaviourEnvironmentId(target.tenantId, target.agentId, target.agentOrigin);
   }
 
   private async readTrees(pinned: PinnedSkill[]): Promise<DeliverySkill[]> {

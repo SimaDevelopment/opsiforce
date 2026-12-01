@@ -15,6 +15,7 @@ import {
   type ConfigurationValues,
 } from './configuration-values';
 import { repeatableItemIds, savedFormValues } from './form-save';
+import { tenantUsersAmong, pickedUserIds } from './user-pickers';
 import { GeneratedValueSource, revealedSecrets, type RevealedSecret, type SaveOptions } from './generated-values';
 import { ProjectConfigurationStore, type CascadedProjectConfiguration } from './project-configuration.store';
 import { removedListItems } from './removed-items';
@@ -181,6 +182,10 @@ export class ServiceConfigurationStore {
     const form = service.manifest.serviceForm ?? [];
     const placeOf = servicePlaceOf(service, owner);
     const itemIds = repeatableItemIds();
+    const pickableUsers = new Set([
+      ...pickedUserIds(form, stored),
+      ...(await tenantUsersAmong(tx, owner.tenantId, pickedUserIds(form, submitted))),
+    ]);
     const saved = await savedKeepingValuesUnique(tx, {
       serviceId: service.id,
       form,
@@ -195,6 +200,7 @@ export class ServiceConfigurationStore {
           submitted,
           placeOf,
           keepRenamedKeys: options.keepRenamedKeys,
+          pickableUsers,
           generation: { source: this.generatedValues, fillEmpty: true, rotate: options.rotate, chosen },
           newItemId: itemIds.next,
         });

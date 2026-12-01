@@ -1,7 +1,7 @@
 import { createMutation, useQueryClient } from '@tanstack/solid-query';
 import { createAppQuery } from '~/lib/create-app-query';
 import { createEffect, createSignal, onCleanup } from 'solid-js';
-import { ApiError, api, type Project, type ProjectState } from './client';
+import { ApiError, PROJECT_ACCESS_BLOCKED, api, type Project, type ProjectState } from './client';
 import { environmentKeys } from './environments';
 import { detectTimezone } from '~/lib/timezone';
 
@@ -10,6 +10,23 @@ export const projectKeys = {
   list: () => [...projectKeys.all, 'list'] as const,
   detail: (id: string) => [...projectKeys.all, id] as const,
 };
+
+export interface AccessRefusal {
+  serviceId: string;
+  serviceName: string;
+  kind: 'not-allowed-to-use' | 'not-allowed' | 'unavailable';
+  message: string;
+}
+
+export function accessRefusalsOf(error: unknown): AccessRefusal[] | null {
+  if (!(error instanceof ApiError) || error.code !== PROJECT_ACCESS_BLOCKED) return null;
+  const { reasons } = error.details;
+  return Array.isArray(reasons) ? (reasons as AccessRefusal[]) : [];
+}
+
+export function refusalLine(reason: AccessRefusal): string {
+  return reason.kind === 'not-allowed' ? `${reason.serviceName}: ${reason.message}` : reason.message;
+}
 
 interface ProjectStatusErrorPayload {
   code: 'not_found' | 'forbidden' | 'internal';

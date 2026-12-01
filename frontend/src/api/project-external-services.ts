@@ -20,6 +20,7 @@ export type ProjectServiceState = 'enabled' | 'needs-configuration' | 'available
 export interface ProjectServiceSummary extends ExternalServiceSummary {
   state: ProjectServiceState;
   configuration: ProjectConfigurationState;
+  allowed: boolean;
 }
 
 export interface ProjectServiceList {

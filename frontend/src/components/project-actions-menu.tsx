@@ -3,7 +3,7 @@ import { createMutation, useQueryClient } from '@tanstack/solid-query';
 import { toast } from '~/lib/toast';
 import { usePermissions } from '~/api/permissions';
 import { api, type Project } from '~/api/client';
-import { limitRefusalMessage } from '~/api/limits';
+import { createRefusalMessage, limitRefusalMessage } from '~/api/limits';
 import { startProjectExport, type ExportJob } from '~/api/export';
 import { startProjectDuplicate } from '~/api/duplicate';
 import { useJobDock } from '~/components/project/jobs/job-dock-context';
@@ -141,7 +141,7 @@ export function ProjectActionsMenu(props: {
       qc.invalidateQueries({ queryKey: ['projects'] });
       jobDock.trackDuplicate({ projectId: p.id, title: p.title?.trim() || projectTitle() });
     },
-    onError: (err) => toast.error(limitRefusalMessage(err, 'Failed to duplicate project')),
+    onError: (err) => toast.error(createRefusalMessage(err, 'Failed to duplicate project')),
   }));
 
   const exportProject = createMutation(() => ({

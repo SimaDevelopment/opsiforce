@@ -1,7 +1,6 @@
-import { Global, Module } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { db } from '../../db';
 import { modelProviders, projectEnvironments, projectPodSettings, projects } from '../../db/schema';
 import { writeAgentPodSettings } from '../../src/agent/agent-pod-settings';
@@ -177,25 +176,7 @@ async function suspendEarlierPoolRows(agentId: string): Promise<void> {
     );
 }
 
-const lifecycle: ProjectLifecycle = {
-  created: vi.fn(async () => {}),
-  delivered: vi.fn(async () => {}),
-  copied: vi.fn(async () => {}),
-  updated: vi.fn(async () => {}),
-  resetting: vi.fn(async () => {}),
-  disabled: vi.fn(async () => {}),
-  enabled: vi.fn(async () => {}),
-  environmentRemoving: vi.fn(async () => {}),
-  gatewayKeysRevoked: vi.fn(async () => {}),
-  removing: vi.fn(async () => {}),
-  neverSleeps: vi.fn(async () => false),
-};
-
 const RUNTIME_PROXY_URL = 'http://runtime-proxy.test';
-
-@Global()
-@Module({ providers: [{ provide: PROJECT_LIFECYCLE, useValue: lifecycle }], exports: [PROJECT_LIFECYCLE] })
-class RecordedLifecycleModule {}
 
 describe('a pooled Project takes the Organization’s Model providers when it is claimed', () => {
   let bifrost: FakeBifrost;
@@ -203,6 +184,7 @@ describe('a pooled Project takes the Organization’s Model providers when it is
   let app: NestFastifyApplication;
   let pool: ProjectPoolService;
   let pods: FakePodService;
+  let delivered: MockInstance<ProjectLifecycle['delivered']>;
   let agentId: string;
 
   beforeAll(async () => {
@@ -211,12 +193,13 @@ describe('a pooled Project takes the Organization’s Model providers when it is
     await suspendEarlierPoolRows(agentId);
     harness = await createPublicApiTestApp(
       { ...bifrost.env, POOL_SIZE_OVERRIDE: '1', OPSIFORCE_RUNTIME_PROXY_URL: RUNTIME_PROXY_URL },
-      [RecordedLifecycleModule],
+      [],
       [BifrostService, ProjectPoolService]
     );
     app = harness.app;
     pool = app.get(ProjectPoolService);
     pods = app.get<FakePodService>(PodService);
+    delivered = vi.spyOn(app.get<ProjectLifecycle>(PROJECT_LIFECYCLE), 'delivered');
   });
 
   afterAll(async () => {
@@ -322,7 +305,7 @@ describe('a pooled Project takes the Organization’s Model providers when it is
     const projectId = await createProject(await addMember(app, await createTenant(app)));
 
     expect(projectId).toBe(slotId);
-    expect(lifecycle.delivered).toHaveBeenCalledWith(slotId);
+    expect(delivered).toHaveBeenCalledWith(slotId);
   });
 
   it('confirms delivery and starts the inherited configurations when it recovers a claim left mid-way', async () => {
@@ -335,7 +318,7 @@ describe('a pooled Project takes the Organization’s Model providers when it is
       .where(eq(projectEnvironments.id, slotId));
     await pool.runIntegrityJob('interval');
 
-    expect(lifecycle.delivered).toHaveBeenCalledWith(slotId);
+    expect(delivered).toHaveBeenCalledWith(slotId);
     const [row] = await db
       .select({ status: projectEnvironments.status })
       .from(projectEnvironments)

@@ -13,6 +13,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { FastifyRequest } from 'fastify';
 import { legacyAppHost } from '../common/app-host';
+import { ProjectAccess } from '../project/project-access';
 import { WHO_CHANGES_PUBLIC_API_SETTINGS } from '../external-services/built-ins/public-api-service';
 import { PublicApiSettings } from '../external-services/configuration/public-api-settings';
 import { GatewayKeyService } from '../gateway/gateway-key.service';
@@ -83,7 +84,8 @@ export class ProxyController {
     private readonly identities: ForwardedIdentityService,
     private readonly gatewayKeys: GatewayKeyService,
     private readonly provenance: ProjectProvenanceRepository,
-    private readonly publicApiSettings: PublicApiSettings
+    private readonly publicApiSettings: PublicApiSettings,
+    private readonly projectAccess: ProjectAccess
   ) {
     this.proxyControlToken = this.configService.getOrThrow<string>('proxyControlToken');
     this.appDomains = {
@@ -221,6 +223,7 @@ export class ProxyController {
     if (!(await isProjectAccessible(tenantId, identity.platformId, projectId))) {
       throw new NotFoundException('Project not found');
     }
+    await this.projectAccess.assertCanOpen({ tenantId, userId: identity.platformId }, projectId);
   }
 
   /** The third predicate beside tenant membership and project visibility (ADR-0064). */
@@ -256,6 +259,7 @@ export class ProxyController {
     ) {
       throw new NotFoundException(this.publicApiSettings.unreachedProjectDetail());
     }
+    await this.projectAccess.assertCanOpen({ tenantId, userId: creatorId }, projectId);
   }
 
   private assertToken(token: string | undefined): void {

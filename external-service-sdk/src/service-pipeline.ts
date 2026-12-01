@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
+import { accessPath, createAccessCheck } from './access-check.ts';
 import { callerIdentityHeader, verifyCallerIdentity, type CallerIdentity } from './caller-identity.ts';
 import {
   builtInCounterNames,
@@ -403,6 +404,8 @@ export function createServicePipeline(defined: DefinedService, platform: Service
     containsServiceSecret: (texts, values) => containsSecret(texts, secretValuesOf(manifest.serviceForm, values)),
   });
 
+  const accessCheck = createAccessCheck(defined, { configurations: platform.configurations });
+
   const settingLabel = (key: string): string => {
     const field = fieldNamed(manifest.projectForm, key);
     return field && 'label' in field && field.label ? field.label : key;
@@ -532,6 +535,24 @@ export function createServicePipeline(defined: DefinedService, platform: Service
           statusText: answer.statusText,
           headers: answer.headers,
         });
+      }
+
+      if (path === accessPath && !upgrade) {
+        recording.route = 'access';
+        if (caller.kind !== 'platform') {
+          return await notSupported('The access question answers only the platform');
+        }
+        if (call.method !== 'POST') {
+          return await notSupported(`${call.method} ${path} is not supported; the access question is a POST`);
+        }
+        if (caller.user === undefined) {
+          return await failed(new StepFailure('the access question names no person'));
+        }
+        const result = await accessCheck({ body: call.body, caller, callerIdentity }, caller.user);
+        if (result.kind === 'failed') return await failed(new StepFailure(result.reason));
+        if (result.answer.allowed) settle('handled');
+        else settle('not allowed', result.answer.message);
+        return Response.json(result.answer);
       }
 
       const handlerPath = path.startsWith(`${wellKnownPath}/`) ? formHandlerPathOf(path) : null;

@@ -1,5 +1,5 @@
 import { createMutation, useQueryClient } from '@tanstack/solid-query';
-import { api, ApiError } from './client';
+import { AGENT_SERVICE_SETTINGS_NOT_ALLOWED, api, ApiError } from './client';
 import { createAppQuery } from '~/lib/create-app-query';
 
 export type LimitKey = 'projects' | 'warm_pool' | 'custom_domains';
@@ -46,6 +46,11 @@ export function useReachedLimit(key: LimitKey): () => number | null {
 
 export function limitRefusalMessage(err: unknown, fallback: string): string {
   return err instanceof ApiError && err.code === 'limit_reached' ? err.message : fallback;
+}
+
+export function createRefusalMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.code === AGENT_SERVICE_SETTINGS_NOT_ALLOWED) return err.message;
+  return limitRefusalMessage(err, fallback);
 }
 
 export function usePlatformLimits() {

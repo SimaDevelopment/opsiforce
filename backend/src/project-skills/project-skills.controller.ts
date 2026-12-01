@@ -21,6 +21,7 @@ import {
   type EnvironmentSkill,
   type EnvironmentSkills,
 } from '../delivery/environment-skills';
+import { ProjectAccess } from '../project/project-access';
 import { hasPermission } from '../permission/permission.utils';
 import { isProjectAccessible } from '../project/project-visibility';
 import { visibleSkillsWhere } from '../store/skill-visibility';
@@ -29,7 +30,10 @@ import { CurrentUser, type UserContext } from '../user/user.decorator';
 
 @Controller('projects/:projectId/environments/:projectEnvironmentId/skills')
 export class ProjectSkillsController {
-  constructor(private readonly environmentSkills: EnvironmentSkillsService) {}
+  constructor(
+    private readonly environmentSkills: EnvironmentSkillsService,
+    private readonly projectAccess: ProjectAccess
+  ) {}
 
   @Get()
   async list(
@@ -38,7 +42,7 @@ export class ProjectSkillsController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ): Promise<LinkedEnvironmentSkills> {
-    const userId = await reachableUserId(tenant, user, projectId, projectEnvironmentId);
+    const userId = await this.openableUserId(tenant, user, projectId, projectEnvironmentId);
     return withSkillLinks(tenant.tenantId, userId, await this.environmentSkills.list(projectEnvironmentId));
   }
 
@@ -52,7 +56,7 @@ export class ProjectSkillsController {
     @CurrentUser() user: UserContext
   ): Promise<LinkedEnvironmentSkills> {
     if (typeof body?.on !== 'boolean') throw new BadRequestException('Send {"on": true} or {"on": false}');
-    const userId = await reachableUserId(tenant, user, projectId, projectEnvironmentId);
+    const userId = await this.openableUserId(tenant, user, projectId, projectEnvironmentId);
     try {
       const skill = await this.environmentSkills.find(projectEnvironmentId, skillName);
       assertMaySwitch(user, skill);
@@ -62,6 +66,17 @@ export class ProjectSkillsController {
       throw asHttpError(err);
     }
     return withSkillLinks(tenant.tenantId, userId, await this.environmentSkills.list(projectEnvironmentId));
+  }
+
+  private async openableUserId(
+    tenant: TenantContext,
+    user: UserContext,
+    projectId: string,
+    projectEnvironmentId: string
+  ): Promise<string> {
+    const userId = await reachableUserId(tenant, user, projectId, projectEnvironmentId);
+    await this.projectAccess.assertCanOpen({ tenantId: tenant.tenantId, userId }, projectId);
+    return userId;
   }
 }
 

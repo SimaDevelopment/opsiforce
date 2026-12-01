@@ -1,4 +1,4 @@
-import { Show, children, type Component, type ParentProps } from 'solid-js';
+import { Show, children, type Component, type JSX, type ParentProps } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { LoaderCircle } from '~/components/icons';
 import { cn } from '~/lib/cn';
@@ -15,6 +15,7 @@ export function ProjectStatePanel(
   props: ParentProps<{
     title: string;
     description?: string;
+    detail?: JSX.Element;
     icon?: Component<{ class?: string }>;
     tone?: ProjectStateTone;
     busy?: boolean;
@@ -37,6 +38,9 @@ export function ProjectStatePanel(
         <p class="text-sm font-medium text-foreground">{props.title}</p>
         <Show when={props.description}>
           <p class="mt-1.5 text-sm leading-relaxed text-muted-foreground">{props.description}</p>
+        </Show>
+        <Show when={props.detail}>
+          <div class="mt-1.5 text-sm leading-relaxed text-muted-foreground">{props.detail}</div>
         </Show>
         <Show when={actions.toArray().some(Boolean)}>
           <div class="mt-5 flex flex-wrap items-center justify-center gap-2">{actions()}</div>

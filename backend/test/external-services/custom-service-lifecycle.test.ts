@@ -252,6 +252,12 @@ describe('disabling and enabling a Custom External Service', () => {
     expect((await resolveConsumer()).statusCode).toBe(404);
     expect(await projectServiceIds()).not.toContain(service.id);
 
+    const podName = pods().assignedPodName(service.projectEnvironmentId);
+    const startups = () =>
+      pods()
+        .callsTo('waitForReady')
+        .filter((call) => call.args.podName === podName).length;
+    const startupsBefore = startups();
     const enabling = await skillDeliveriesQueuedDuring(async () => {
       const res = await change('enable');
       expect(res.statusCode, res.body).toBe(status);
@@ -259,6 +265,9 @@ describe('disabling and enabling a Custom External Service', () => {
 
     expect(enabling).toContain(consumer.projectEnvironmentId);
     expect((await builderProjectRow(service.builderChatId))?.disabled).toBe(false);
+    await waitFor(() => startups() > startupsBefore);
+    pods().markPodReady(podName, '127.0.0.1');
+    await waitFor(async () => (await serviceEnvironmentRow(service.projectEnvironmentId))?.status === 'active');
     expect(await projectServiceIds()).toContain(service.id);
   });
 

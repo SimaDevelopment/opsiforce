@@ -24,6 +24,8 @@ import {
 } from '../support/project-fixtures';
 import { createPublicApiTestApp, type PublicApiTestApp } from '../public-api/support/app';
 
+const PUBLISHER = 'a-publisher-of-no-services';
+
 const ENTRA = {
   name: 'Example staff',
   discoveryUrl: 'https://login.microsoftonline.com/example-org/v2.0',
@@ -344,13 +346,13 @@ describe('Organization sign-in providers', () => {
       app.get(ProjectEnvironmentService),
       app.get(PublicUrlService),
       app.get(ProjectService),
-      {} as never,
+      { assertCarriable: async () => undefined } as never,
       app.get(ProjectEventsService),
       new PublishCancellations(),
       new FakeQueue() as never
     );
 
-    const job = await publisher.publish(projectId, tenant.tenantId, { environmentId: production.id });
+    const job = await publisher.publish(projectId, tenant.tenantId, { environmentId: production.id }, PUBLISHER);
     const [published] = await db
       .select()
       .from(projectEnvironments)

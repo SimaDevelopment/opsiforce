@@ -68,3 +68,12 @@ test('the generated types compile with the services that use them', () => {
 
   assert.equal(run.status, 0, run.stdout + run.stderr);
 });
+
+test('types gives a User picker the UserSelection type', () => {
+  const manifest = trelloManifest();
+  manifest.serviceForm.push({ key: 'admins', type: 'users', label: 'Admins', required: true });
+  const generated = generatedFor('trello', manifest);
+
+  assert.match(generated, /import type \{ Secret, UserSelection \} from '@opsiforce\/external-service-sdk';/);
+  assert.match(generated, /admins: UserSelection;/);
+});

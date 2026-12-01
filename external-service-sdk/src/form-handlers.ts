@@ -158,6 +158,7 @@ export function createFormHandlers(defined: DefinedService, platform: FormHandle
 
   const contextOf = (call: FormHandlerCall, form: FormName, configurations: Configurations): FormHandlerContext => ({
     caller: call.caller,
+    user: call.caller.user ?? null,
     form,
     serviceConfiguration: configurations.serviceConfiguration,
     projectConfiguration: configurations.projectConfiguration,

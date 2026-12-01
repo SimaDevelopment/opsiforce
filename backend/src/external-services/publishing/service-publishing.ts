@@ -216,11 +216,16 @@ export class ServicePublishing {
     }
     await this.probes.assertGuarded(next);
     await this.saveNewlyRequired(asCallers(next), next, submission);
-    return this.publisher.publish(service.builderChatId, tenantId, {
-      environmentId: target.environmentId,
-      variables: {},
-      scheduleIds: [],
-    });
+    return this.publisher.publish(
+      service.builderChatId,
+      tenantId,
+      {
+        environmentId: target.environmentId,
+        variables: {},
+        scheduleIds: [],
+      },
+      null
+    );
   }
 
   async publishJob(tenantId: string, id: string, environmentId: unknown): Promise<PublishJobResponse | null> {

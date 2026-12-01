@@ -5,8 +5,8 @@ Everything the Opsiforce platform depends on in an External Service (`"sdk": 2` 
 ## Who is calling: the Caller identity
 
 - Every request reaching the service carries `X-Opsiforce-Caller`: a JWT (`{"alg":"HS256","typ":"JWT"}`), HMAC-SHA256 signed with the receiving pod's own Gateway Key (`SERVICE_GATEWAY_API_KEY`). Development and Default copies hold different keys, so a token checks out only at the copy it was made for.
-- Claims: `kind` (`call` | `platform`), `tenantId`, `projectId`, `projectEnvironmentId`, `environment` (the environment slug), `iat`, `exp` (about 2 minutes after `iat`). A `call` always names `projectId`, `projectEnvironmentId` and `environment`; a `platform` token names a ProjectEnvironment only when the platform acts for one.
-- The service checks it once, at request start: a missing, malformed, wrongly signed or expired token, or a `call` without a ProjectEnvironment, is answered `401` with `Opsiforce-Outcome: unidentified` before anything else, with no Call log row and no opt-out.
+- Claims: `kind` (`call` | `platform`), `tenantId`, `projectId`, `projectEnvironmentId`, `environment` (the environment slug), `user` (since 2.3), `iat`, `exp` (about 2 minutes after `iat`). A `call` always names `projectId`, `projectEnvironmentId` and `environment`, and never a `user`; a `platform` token names a ProjectEnvironment only when the platform acts for one, and a `user` (the platform user id, an id only) when a person is behind it: a form call, a save hook run for a person, an access question.
+- The service checks it once, at request start: a missing, malformed, wrongly signed or expired token, a `call` without a ProjectEnvironment or a `call` naming a `user`, is answered `401` with `Opsiforce-Outcome: unidentified` before anything else, with no Call log row and no opt-out.
 - **Publish probe 1:** a request with no Caller identity must answer exactly `401` + `Opsiforce-Outcome: unidentified`.
 
 ## Connections
@@ -50,10 +50,17 @@ Answered by the SDK before any route, for `call` and `platform` callers alike; t
 
 ## Form calls and save hooks: `/.well-known/opsiforce/{options|info|buttons|hooks}/<name>`
 
-- Backend → pod directly, `POST`, `application/json`, with a `platform` Caller identity: it names the ProjectEnvironment for a Project-form call and `onProjectConfigurationSaved`, and none for a Service-form call and `onServiceConfigurationSaved`. A `call` identity there is answered `404` + `not supported`, and so is a Project-form `info` or `buttons` call or `onProjectConfigurationSaved` whose identity names no ProjectEnvironment. A Project-form `options` call naming none asks for choices outside any Project (an Agent's Service settings): the handler runs with `projectConfiguration` `null`. These paths run the named handlers, never a Service route.
+- Backend → pod directly, `POST`, `application/json`, with a `platform` Caller identity: it names the ProjectEnvironment for a Project-form call and `onProjectConfigurationSaved`, and none for a Service-form call and `onServiceConfigurationSaved`; it names the `user` configuring, or the one who saved, when a person is behind it (`ctx.user`, else `null`). A `call` identity there is answered `404` + `not supported`, and so is a Project-form `info` or `buttons` call or `onProjectConfigurationSaved` whose identity names no ProjectEnvironment. A Project-form `options` call naming none asks for choices outside any Project (an Agent's Service settings): the handler runs with `projectConfiguration` `null`. These paths run the named handlers, never a Service route.
 - `options|info|buttons/<name>` body: `{ "form": "serviceForm" | "projectForm", "values": {…}, "query"?: "…", "item"?: "<list item id>" }`; `values` is the whole unsaved draft, stored secrets merged in and opened. Answer `200` JSON: options `[{ value, label, description? }]`, info `{ text, level? }`, a button `{ message, level? }`, `{ image: { mimeType, base64 }, caption? }` or `{ link, label? }`. The platform keeps the first 50 options, an image only as png, jpeg, gif or webp of at most 1 MB, and reads at most 2 MB of any answer.
 - `hooks/<onServiceConfigurationSaved|onProjectConfigurationSaved>` body: `{ "previous": {…} | null, "current": {…} | null }`, secrets opened. The service drops its kept configuration first, then runs its hook, and answers `204`, also when it declares no such hook.
 - An unknown handler name is `404` + `not supported`; a handler that throws, or an answer containing a secret value of the Service configuration, is `502` + `failed`. A form call the service cannot take (unknown name, unreadable body, no `form`, no ProjectEnvironment where one is needed) answers `"This form is out of date. Reload the page and try again."`, with what was wrong in the Call log reason. Every answer on these paths carries the manifest hash in `x-opsiforce-manifest`, and a request naming another hash in `x-opsiforce-expected-manifest` is answered `503 { code: "service-reloading" }` before any handler runs.
+
+## The access question: `POST /.well-known/opsiforce/access`
+
+- Backend → pod directly, since 2.3: "may this person open a Project with this Project configuration?". `application/json` body `{ "projectConfiguration": {…} }`, secrets opened as form calls get them, with a `platform` Caller identity naming the `user` and the ProjectEnvironment asked about (none for an Agent's Service settings). The values may not be stored yet: the platform asks it for a save too, so the *not connected* and *incomplete* refusals never apply here.
+- The service runs its `canAccessProject(projectConfiguration, ctx)` and answers `200 { "allowed": true }` or `200 { "allowed": false, "setting"?: "<Project-form key>", "message": "<at most 300 characters>" }`. A service with no `canAccessProject` answers `{ "allowed": true }`; a service built before 2.3 answers `404`, which the platform reads as no handler.
+- A `call` identity is answered `404` + `not supported`. A `platform` identity without a `user`, a body without a `projectConfiguration` object, a handler that throws, takes longer than 5 s, or answers anything but `ctx.allow()` or `ctx.notAllowed({ setting?, message })` with a message of 1 to 300 characters, is `502` + `failed`: it never reads as allowed.
+- The Call log row has route `access` and outcome `handled` (allowed), `not allowed` (the message as reason) or `failed`.
 
 ## The Webhook address: `/.well-known/opsiforce/webhook/<rest of path>`
 
@@ -98,7 +105,7 @@ CREATE TABLE calls (
   environment TEXT,                    -- the environment slug
   method TEXT NOT NULL,
   path TEXT NOT NULL,                  -- without the query
-  route TEXT,                          -- the matched route's summary, the handler (options.<name>, hooks.<name>, …), webhook, the /.well-known/opsiforce path, or NULL
+  route TEXT,                          -- the matched route's summary, the handler (options.<name>, hooks.<name>, …), access, webhook, the /.well-known/opsiforce path, or NULL
   outcome TEXT NOT NULL,               -- proxied | handled | not supported | not allowed | failed
   reason TEXT,                         -- the refusal or failure text; on a handled webhook row what it delivered or the status it refused with; else NULL
   status INTEGER NOT NULL,             -- the status the caller got (101 for an upgraded connection)
@@ -112,7 +119,7 @@ CREATE INDEX calls_by_project ON calls (project_id, time, id);
 CREATE INDEX calls_by_project_environment ON calls (project_environment_id, time, id);
 ```
 
-- `outcome`: `proxied` = forwarded to an upstream, its status kept (a `through` route too); `handled` = answered by service code or the SDK itself; `not supported` = no route, a refuse route, an unsafe path or a `notSupported` verdict; `not allowed` = a `notAllowed` verdict, and the SDK's own *not connected* and *incomplete* refusals; `failed` = a check or handler threw or gave no verdict, the configuration fetch or the upstream failed, a body over `bodyLimit`.
+- `outcome`: `proxied` = forwarded to an upstream, its status kept (a `through` route too); `handled` = answered by service code or the SDK itself, an allowed access question included; `not supported` = no route, a refuse route, an unsafe path or a `notSupported` verdict; `not allowed` = a `notAllowed` verdict (an access question's too), and the SDK's own *not connected* and *incomplete* refusals; `failed` = a check or handler threw or gave no verdict, the configuration fetch or the upstream failed, a body over `bodyLimit`.
 - No headers, bodies, query strings or person are ever stored.
 - Readers page newest first by `(time, id)`.
 

@@ -31,6 +31,7 @@ import {
 import { callLogSources, type ServiceCopy } from '~/api/external-service-call-log';
 import { usePermissions } from '~/api/permissions';
 import { ActionsMenu, ActionsMenuItem } from '~/components/actions-menu';
+import { AllowedUsersCard } from '~/components/external-service/allowed-users-card';
 import { CallLog } from '~/components/external-service/call-log';
 import { ConnectedProjects } from '~/components/external-service/connected-projects';
 import { ServiceUsage } from '~/components/external-service/service-usage';
@@ -531,6 +532,8 @@ function OverviewTab(props: {
   onEnv: (environmentId: string) => void;
   onOpenConfiguration: () => void;
 }) {
+  const { hasPermission } = usePermissions();
+  const choosesUsers = () => canManageExternalService('custom', hasPermission);
   const perEnvironment = () => props.service.builderChatId !== null && props.canManage;
   const registry = useEnvironments({ enabled: perEnvironment });
   const manifests = useEnvironmentManifests(() => props.service.id, perEnvironment);
@@ -596,7 +599,9 @@ function OverviewTab(props: {
       </Show>
       <Show when={!props.editable && props.service.builderChatId === null}>
         <ReadOnlyNotice>
-          View only. Platform operators configure built-in services; your Organization's Projects can use this one.
+          {choosesUsers()
+            ? 'Platform operators configure built-in services. You choose who in your Organization can use this one.'
+            : "View only. Platform operators configure built-in services; your Organization's Projects can use this one."}
         </ReadOnlyNotice>
       </Show>
 
@@ -612,6 +617,12 @@ function OverviewTab(props: {
       >
         {(manifest) => <ManifestLists manifest={manifest()} shown={shown()} />}
       </Show>
+
+      <AllowedUsersCard
+        serviceId={props.service.id}
+        serviceName={props.service.displayName}
+        editable={choosesUsers()}
+      />
 
       <Show when={props.canManage && props.service.origin === 'custom'}>
         <ConnectedProjects serviceId={props.service.id} serviceName={props.service.displayName} />

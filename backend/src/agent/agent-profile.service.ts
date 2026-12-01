@@ -32,7 +32,12 @@ import { AgentTemplateStore } from '../agent-template/agent-template.store';
 import { compareTemplates } from '../agent-template/agent-template.types';
 import { lockAgentTemplate } from '../common/locks';
 import type { AgentBundleSkillReference, SkillPin } from './agent-bundle';
-import { serviceSettingsLeftOut, serviceSettingsOfUnavailableService, type AgentImportNote } from './agent-import';
+import {
+  serviceSettingsLeftOut,
+  serviceSettingsOfUnavailableService,
+  serviceSettingsRefused,
+  type AgentImportNote,
+} from './agent-import';
 import { canEditAgent } from './agent-visibility';
 import { ModelProvidersService } from '../model-provider/model-provider.service';
 import {
@@ -253,6 +258,7 @@ export class AgentProfileService {
     this.assertProfileWritable(agent, caller);
     const { service, pin, profile } = await this.carriedService(agent, caller, skillId);
     const settings = submittedFieldValueSettings(service.manifest, dto, pin.name, grants);
+    if (settings) await this.serviceCatalog.assertSettingsAllowed(caller.tenantId, service.id, settings, caller.userId);
     await db
       .update(agentProfileSkills)
       .set({ serviceSettings: settings })
@@ -261,19 +267,19 @@ export class AgentProfileService {
   }
 
   async pinsWithinGrants(
-    tenantId: string,
+    copier: AgentCaller,
     references: AgentBundleSkillReference[],
     grants: { canConfigureProjects: boolean }
   ): Promise<{ pins: SkillPin[]; notes: AgentImportNote[] }> {
     const pins: SkillPin[] = [];
     const notes: AgentImportNote[] = [];
     for (const { name, skillId, skillVersionId, externalServiceId, serviceSettings } of references) {
-      if (!serviceSettings || grants.canConfigureProjects) {
+      if (!serviceSettings) {
         pins.push({ skillId, skillVersionId, serviceSettings });
         continue;
       }
       const service = externalServiceId
-        ? await this.serviceCatalog.availableService(tenantId, externalServiceId)
+        ? await this.serviceCatalog.availableService(copier.tenantId, externalServiceId)
         : null;
       if (!service) {
         notes.push(serviceSettingsOfUnavailableService(name));
@@ -284,7 +290,11 @@ export class AgentProfileService {
       if (granted.dropped.length > 0) {
         notes.push(serviceSettingsLeftOut(name));
       }
-      pins.push({ skillId, skillVersionId, serviceSettings: granted.settings });
+      const refusal = granted.settings
+        ? await this.serviceCatalog.settingsRefusal(copier.tenantId, service.id, granted.settings, copier.userId)
+        : null;
+      if (refusal !== null) notes.push(serviceSettingsRefused(name, refusal));
+      pins.push({ skillId, skillVersionId, serviceSettings: refusal === null ? granted.settings : null });
     }
     return { pins, notes };
   }
