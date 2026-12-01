@@ -234,7 +234,7 @@ export class PublishService implements OnApplicationBootstrap {
         );
       } catch (err) {
         if (!existing) {
-          await this.projectEnvironmentService.delete({
+          await this.dropUnadoptedTarget({
             id: projectEnvironmentId,
             projectId,
             tenantId,
@@ -305,6 +305,23 @@ export class PublishService implements OnApplicationBootstrap {
 
   private workspacePath(directory: string): string {
     return path.join(this.storageMountPath, directory);
+  }
+
+  private async dropUnadoptedTarget(target: {
+    id: string;
+    projectId: string;
+    tenantId: string;
+    directory: string;
+  }): Promise<void> {
+    await db.transaction(async (tx) => {
+      await lockProjectGit(tx, target.projectId);
+      const [adopted] = await tx
+        .select({ id: projectPublishJobs.id })
+        .from(projectPublishJobs)
+        .where(eq(projectPublishJobs.projectEnvironmentId, target.id))
+        .limit(1);
+      if (!adopted) await this.projectEnvironmentService.delete(target, tx);
+    });
   }
 
   private async abandonJob(jobId: string, createdEnvironmentId: string | null): Promise<void> {

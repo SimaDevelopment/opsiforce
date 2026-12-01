@@ -122,6 +122,7 @@ describe('every write of a Project configuration asks for the user writing', () 
         canAccessProject: async (projectConfiguration, ctx) => {
           if (behaviour === 'throw') throw new Error('the deploy tool is down');
           if (behaviour === 'hold' && projectConfiguration.access === 'write') {
+            behaviour = 'decide';
             asking();
             await answering;
           }
@@ -277,6 +278,26 @@ describe('every write of a Project configuration asks for the user writing', () 
       await connect(consumer.projectEnvironmentId, 'write');
 
       await expect(publish(writer, await productionId())).resolves.toMatchObject({ status: 'queued' });
+    });
+
+    it('leaves a target another Publish adopted while a refused one waited for its answer', async () => {
+      await connect(consumer.projectEnvironmentId, 'write');
+      const production = await productionId();
+      const asked = new Promise<void>((resolve) => (asking = resolve));
+      let answer: () => void = () => undefined;
+      answering = new Promise<void>((resolve) => (answer = resolve));
+      behaviour = 'hold';
+
+      const refused = publish(reader, production);
+      await asked;
+      const queued = await publish(writer, production);
+      answer();
+
+      await expect(refused).rejects.toMatchObject({ response: { code: 'configuration-not-allowed' } });
+      expect(queued).toMatchObject({ status: 'queued' });
+      expect(
+        await db.select().from(projectPublishJobs).where(eq(projectPublishJobs.projectId, consumer.projectId))
+      ).toHaveLength(1);
     });
 
     async function carryAs(person: MemberFixture) {
