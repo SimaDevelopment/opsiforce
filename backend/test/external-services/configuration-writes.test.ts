@@ -9,6 +9,7 @@ import { db } from '../../db';
 import { agents, environments, projectEnvironments, projectPublishJobs, projects, skills } from '../../db/schema';
 import { AgentProfileService } from '../../src/agent/agent-profile.service';
 import type { AgentCaller, AgentRow } from '../../src/agent/agent.types';
+import { ProjectConfigurationCarry } from '../../src/external-services/configuration/project-configuration-carry';
 import { ProjectConfigurationStore } from '../../src/external-services/configuration/project-configuration.store';
 import { PRODUCTION_ENVIRONMENT_SLUG } from '../../src/environment/environment.types';
 import { ProjectService } from '../../src/project/project.service';
@@ -245,6 +246,49 @@ describe('every write of a Project configuration asks for the user writing', () 
       await connect(consumer.projectEnvironmentId, 'write');
 
       await expect(publish(writer, await productionId())).resolves.toMatchObject({ status: 'queued' });
+    });
+
+    async function carryAs(person: MemberFixture) {
+      const production = await productionId();
+      const [target] = await db
+        .select({ id: projectEnvironments.id })
+        .from(projectEnvironments)
+        .where(
+          and(eq(projectEnvironments.projectId, consumer.projectId), eq(projectEnvironments.environmentId, production))
+        );
+      const lines = await app
+        .get(ProjectConfigurationCarry)
+        .carry(consumer.projectEnvironmentId, target.id, [service.id], {
+          publisher: { tenantId: admin.tenant.tenantId, userId: person.userId },
+          target: {
+            projectId: consumer.projectId,
+            projectEnvironmentId: target.id,
+            environment: PRODUCTION_ENVIRONMENT_SLUG,
+          },
+        });
+      const carried = await app.get(ProjectConfigurationStore).configuredServiceIds(target.id);
+      return { lines, carried };
+    }
+
+    it('does not carry what Development was changed to after the Publish was queued, if the publisher may not write it', async () => {
+      await connect(consumer.projectEnvironmentId, 'read');
+      await expect(publish(reader, await productionId())).resolves.toMatchObject({ status: 'queued' });
+      await connect(consumer.projectEnvironmentId, 'write');
+
+      const { lines, carried } = await carryAs(reader);
+
+      expect(lines).toEqual([expect.objectContaining({ outcome: 'failed', code: 'not-allowed' })]);
+      expect(carried).not.toContain(service.id);
+    });
+
+    it('carries the configuration for a publisher the service lets write', async () => {
+      await connect(consumer.projectEnvironmentId, 'write');
+      await expect(publish(writer, await productionId())).resolves.toMatchObject({ status: 'queued' });
+
+      const { lines, carried } = await carryAs(writer);
+
+      expect(lines).toEqual([expect.objectContaining({ outcome: 'carried' })]);
+      expect(carried).toContain(service.id);
     });
   });
 

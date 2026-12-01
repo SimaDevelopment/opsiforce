@@ -23,6 +23,11 @@ export type ProjectConfigurationCarryLine =
 
 export type CarryTarget = Omit<PlatformCallTarget, 'tenantId' | 'user'>;
 
+export interface CarryCheck {
+  publisher: ProjectViewer;
+  target: CarryTarget;
+}
+
 export interface CarryChoice {
   id: string;
   name: string;
@@ -63,36 +68,43 @@ export class ProjectConfigurationCarry {
       chosenServiceIds
     )) {
       const source = await this.store.read(service, sourceEnvironmentId);
-      const refusal = await this.writeCheck.refusalOf({
-        writer: publisher,
-        service,
-        caller: target,
-        projectConfiguration: this.delivery.forStoredProject(service, {
-          projectEnvironmentId: sourceEnvironmentId,
-          values: source.values,
-        }),
-      });
-      if (refusal) {
-        throw new ConfigurationNotAllowed({
-          ...refusal,
-          message: `${service.manifest.displayName}: ${refusal.message}`,
-        });
-      }
+      await this.assertAllowed({ publisher, target }, service, sourceEnvironmentId, source.values);
     }
   }
 
   async carry(
     sourceEnvironmentId: string,
     targetEnvironmentId: string,
-    chosenServiceIds: readonly string[] | null
+    chosenServiceIds: readonly string[] | null,
+    check: CarryCheck | null = null
   ): Promise<ProjectConfigurationCarryLine[]> {
     if (sourceEnvironmentId === targetEnvironmentId) return [];
     const lines: ProjectConfigurationCarryLine[] = [];
     for (const service of await this.chosenServices(sourceEnvironmentId, targetEnvironmentId, chosenServiceIds)) {
-      const line = await this.carryService(service, sourceEnvironmentId, targetEnvironmentId);
+      const line = await this.carryService(service, sourceEnvironmentId, targetEnvironmentId, check);
       if (line) lines.push(line);
     }
     return lines;
+  }
+
+  private async assertAllowed(
+    { publisher, target }: CarryCheck,
+    service: RegisteredService,
+    sourceEnvironmentId: string,
+    values: Parameters<ConfigurationDelivery['forStoredProject']>[1]['values']
+  ): Promise<void> {
+    const refusal = await this.writeCheck.refusalOf({
+      writer: publisher,
+      service,
+      caller: target,
+      projectConfiguration: this.delivery.forStoredProject(service, {
+        projectEnvironmentId: sourceEnvironmentId,
+        values,
+      }),
+    });
+    if (refusal) {
+      throw new ConfigurationNotAllowed({ ...refusal, message: `${service.manifest.displayName}: ${refusal.message}` });
+    }
   }
 
   private async chosenServices(
@@ -123,7 +135,8 @@ export class ProjectConfigurationCarry {
   private async carryService(
     service: RegisteredService,
     sourceEnvironmentId: string,
-    targetEnvironmentId: string
+    targetEnvironmentId: string,
+    check: CarryCheck | null
   ): Promise<ProjectConfigurationCarryLine | null> {
     const named = {
       kind: 'project-configuration',
@@ -132,7 +145,12 @@ export class ProjectConfigurationCarry {
     } as const;
     try {
       const carried = await this.saves.carried(service, sourceEnvironmentId, targetEnvironmentId, () =>
-        this.store.carry(service, sourceEnvironmentId, targetEnvironmentId)
+        this.store.carry(
+          service,
+          sourceEnvironmentId,
+          targetEnvironmentId,
+          check ? (source) => this.assertAllowed(check, service, sourceEnvironmentId, source) : undefined
+        )
       );
       if (!carried) return null;
       return { ...named, outcome: 'carried' };
@@ -140,7 +158,13 @@ export class ProjectConfigurationCarry {
       this.logger.warn(
         `Carrying the ${service.slug} Project configuration from ${sourceEnvironmentId} to ${targetEnvironmentId} failed: ${errorMessage(err)}`
       );
-      return { ...named, outcome: 'failed', code: err instanceof SecretUnreadableError ? err.code : 'carry-failed' };
+      const code =
+        err instanceof SecretUnreadableError
+          ? err.code
+          : err instanceof ConfigurationNotAllowed
+            ? 'not-allowed'
+            : 'carry-failed';
+      return { ...named, outcome: 'failed', code };
     }
   }
 }

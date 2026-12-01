@@ -30,7 +30,7 @@ adrs: [0111]
 
 ### Writing a configuration
 
-- Saving a Project configuration, a Publish carrying one, an Agent's Service settings, and creating, duplicating or importing a Project from those settings ask the same two questions for the person writing, about the values written, and store nothing on a refusal ([Configuration](configuration.md), [Publish](../projects/publish.md)).
+- Saving a Project configuration, a Publish carrying one, an Agent's Service settings, and creating, duplicating or importing a Project from those settings ask the same two questions for the person writing, about the values written, and store nothing on a refusal ([Configuration](configuration.md), [Publish](../projects/publish.md)). A Publish asks before it is queued and again for the publisher when it copies each configuration, on the Development values it copies, held so no save can change them in between; a refusal then leaves that service out of the target and shows in the Publish report as `not-allowed`. A refusal from a service whose answer holds a secret of its Service configuration counts as a failure, so the secret reaches neither the Call log nor the person.
 - Importing an Agent asks them about each service's Service settings in the bundle for the importing user, naming no ProjectEnvironment, as the Agent page does; a refused or unanswerable service's settings are dropped with an import note and the rest of the import goes on.
 
 ## Edge cases

@@ -23,6 +23,7 @@ export interface AccessCall {
 
 export interface AccessPlatform {
   configurations: ConfigurationSource;
+  containsServiceSecret(texts: readonly string[], serviceConfiguration: unknown): boolean;
 }
 
 class AccessFailure extends Error {}
@@ -111,7 +112,11 @@ export function createAccessCheck(defined: DefinedService, platform: AccessPlatf
         if (error instanceof AccessFailure) throw error;
         throw new AccessFailure(`canAccessProject threw: ${errorText(error)}`);
       });
-      return { kind: 'answered', answer: answerOf(verdict) };
+      const answer = answerOf(verdict);
+      if (!answer.allowed && platform.containsServiceSecret([answer.message], saved.serviceConfiguration)) {
+        throw new AccessFailure('answer contained a secret');
+      }
+      return { kind: 'answered', answer };
     } catch (error) {
       call.body?.cancel().catch(() => undefined);
       if (error instanceof AccessFailure) return { kind: 'failed', reason: error.message };

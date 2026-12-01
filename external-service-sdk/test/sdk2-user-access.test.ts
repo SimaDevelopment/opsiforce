@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   defineService,
   pickerIncludes,
+  type Secret,
   type ServiceDefinition,
   type UserSelection,
 } from '@opsiforce/external-service-sdk';
@@ -250,6 +251,29 @@ test('canAccessProject fails closed on a throw, a wrong answer or an over-long m
     failed: true,
     reason: 'ctx.notAllowed message is over 300 characters',
   });
+});
+
+test('canAccessProject fails closed when its refusal carries a Service-configuration secret', async () => {
+  const service = defineService({
+    manifest: {
+      sdk: 2,
+      displayName: 'Keyed',
+      description: 'A service with a secret in its Service form.',
+      serviceForm: [{ key: 'apiToken', type: 'secret', label: 'API token' }],
+    },
+    routes: [],
+    canAccessProject: (_projectConfiguration, ctx) =>
+      ctx.notAllowed({ message: `Ask the owner of ${(ctx.serviceConfiguration.apiToken as Secret).reveal()}.` }),
+  });
+
+  const answer = await testService(service, {
+    serviceConfiguration: { apiToken: 'tok-0123456789abcdef' },
+  }).canAccessProject({
+    user: 'bob',
+    projectConfiguration: {},
+  });
+
+  assert.deepEqual(answer, { failed: true, reason: 'answer contained a secret' });
 });
 
 test('canAccessProject fails closed when it takes longer than 5 s', async (t) => {

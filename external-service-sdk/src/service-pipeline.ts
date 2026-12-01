@@ -405,7 +405,10 @@ export function createServicePipeline(defined: DefinedService, platform: Service
     containsServiceSecret: (texts, values) => containsSecret(texts, secretValuesOf(manifest.serviceForm, values)),
   });
 
-  const accessCheck = createAccessCheck(defined, { configurations: platform.configurations });
+  const accessCheck = createAccessCheck(defined, {
+    configurations: platform.configurations,
+    containsServiceSecret: (texts, values) => containsSecret(texts, secretValuesOf(manifest.serviceForm, values)),
+  });
 
   const settingLabel = (key: string): string => {
     const field = fieldNamed(manifest.projectForm, key);

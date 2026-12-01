@@ -337,11 +337,13 @@ export class ProjectConfigurationStore {
   async carry(
     service: RegisteredService,
     sourceEnvironmentId: string,
-    targetEnvironmentId: string
+    targetEnvironmentId: string,
+    admit?: (source: ConfigurationValues) => Promise<void>
   ): Promise<CarriedProjectConfiguration | null> {
     return db.transaction(async (tx) => {
       const source = await this.storedForUpdate(tx, service, sourceEnvironmentId);
       if (!source) return null;
+      await admit?.(source);
       const target = await this.storedForUpdate(tx, service, targetEnvironmentId);
       const { [labelsKey]: labels, ...formValues } = source;
       const form = service.manifest.projectForm ?? [];

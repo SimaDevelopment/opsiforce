@@ -282,6 +282,8 @@ export class PublishService implements OnApplicationBootstrap {
           scheduleIds: dto.scheduleIds ?? [],
           serviceIds: dto.serviceIds ?? null,
           withData: dto.withData === true,
+          publisherId,
+          environmentSlug: registryEnv.slug,
         },
         { jobId: publishJobId, attempts: 1, removeOnComplete: true, removeOnFail: 1000 }
       );
