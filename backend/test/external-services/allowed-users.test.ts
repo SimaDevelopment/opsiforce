@@ -121,6 +121,26 @@ describe('Allowed users', () => {
     expect(await storedProjectConfiguration(FIXTURE_SERVICE, tenant.caller.projectEnvironmentId)).toBeNull();
   });
 
+  it("refuses the form calls of a service someone outside the list hasn't connected", async () => {
+    await writeAllowedUsers(tenant.admin, { mode: 'selected', userIds: [tenant.admin.userId] });
+
+    const calls = await Promise.all(
+      ['options/listAccounts', 'info/accountsSummary', 'buttons/sendInvite'].map((call) =>
+        app.inject({
+          method: 'POST',
+          url: `${servicesUrl(tenant.caller)}/${serviceId}/${call}`,
+          headers: tenant.configurer.headers,
+          payload: { values: {} },
+        })
+      )
+    );
+
+    for (const refused of calls) {
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(refused.json()).toMatchObject({ code: 'not-allowed-to-use-service' });
+    }
+  });
+
   it('lets someone on the list connect', async () => {
     await writeAllowedUsers(tenant.admin, {
       mode: 'selected',

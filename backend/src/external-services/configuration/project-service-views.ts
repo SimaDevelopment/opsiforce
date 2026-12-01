@@ -253,12 +253,7 @@ export class ProjectServiceViews {
     environment: string,
     service: RegisteredService
   ): Promise<(prepared: ConfigurationValues) => Promise<void>> {
-    if (!(await isAllowedToUse(viewer.tenantId, userId, service.id))) {
-      throw new ForbiddenException({
-        code: 'not-allowed-to-use-service',
-        message: notAllowedToUseMessage(service.manifest.displayName),
-      });
-    }
+    await this.assertAllowedToUse(viewer.tenantId, userId, service);
     return (prepared) =>
       this.writeCheck.assertAllowed({
         writer: { tenantId: viewer.tenantId, userId },
@@ -319,6 +314,7 @@ export class ProjectServiceViews {
   async formCallTarget(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectFormCallTarget> {
     const reachable = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
+    await this.assertAllowedToUse(viewer.tenantId, reachable.userId, service);
     return {
       service,
       serviceConfiguration,
@@ -330,6 +326,14 @@ export class ProjectServiceViews {
       environment: reachable.environment,
       userId: reachable.userId,
     };
+  }
+
+  private async assertAllowedToUse(tenantId: string, userId: string, service: RegisteredService): Promise<void> {
+    if (await isAllowedToUse(tenantId, userId, service.id)) return;
+    throw new ForbiddenException({
+      code: 'not-allowed-to-use-service',
+      message: notAllowedToUseMessage(service.manifest.displayName),
+    });
   }
 
   async assertCanOpen(viewer: ProjectEnvironmentViewer): Promise<void> {
