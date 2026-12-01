@@ -22,8 +22,6 @@ import { readTolerantly } from './tolerant-read';
 import type { Transaction } from './transaction';
 import { savedKeepingValuesUnique } from './unique-values';
 
-const candidateGeneration = new GeneratedValueSource();
-
 export interface ProjectConfigurationChange {
   previous: ProjectConfiguration | null;
   current: ProjectConfiguration | null;
@@ -112,6 +110,10 @@ function withoutLabelsOf(labels: ValueLabels, ids: ReadonlySet<string>): ValueLa
   );
 }
 
+export interface ProjectSaveOptions extends SaveOptions {
+  admit?: (prepared: ConfigurationValues) => Promise<void>;
+}
+
 @Injectable()
 export class ProjectConfigurationStore {
   constructor(
@@ -192,31 +194,11 @@ export class ProjectConfigurationStore {
     return (await this.saveAndReport(service, projectEnvironmentId, submitted)).current;
   }
 
-  async candidate(
-    service: RegisteredService,
-    projectEnvironmentId: string,
-    submitted: unknown
-  ): Promise<ConfigurationValues> {
-    const [row] = await db
-      .select({ values: externalServiceProjectConfigs.values })
-      .from(externalServiceProjectConfigs)
-      .where(this.rowOf(service, projectEnvironmentId));
-    return savedFormValues({
-      sealer: this.sealer,
-      form: service.manifest.projectForm ?? [],
-      stored: row?.values ?? {},
-      submitted,
-      placeOf: projectPlaceOf(service, projectEnvironmentId),
-      reservedKeys: reservedProjectConfigurationKeys,
-      generation: { source: candidateGeneration, fillEmpty: true },
-    }).values;
-  }
-
   async saveAndReport(
     service: RegisteredService,
     projectEnvironmentId: string,
     submitted: unknown,
-    options: SaveOptions = {}
+    options: ProjectSaveOptions = {}
   ): Promise<ProjectConfigurationSave> {
     if (!isPlainValues(submitted)) {
       throw new InvalidConfigurationError([{ pointer: '/', message: 'must be an object of field values' }]);
@@ -255,8 +237,11 @@ export class ProjectConfigurationStore {
             newItemId: itemIds.next,
           });
         },
-        write: (formValues) =>
-          this.write(tx, service, projectEnvironmentId, { ...formValues.values, ...reserved } as JsonObject),
+        write: async (formValues) => {
+          const prepared = { ...formValues.values, ...reserved } as JsonObject;
+          await options.admit?.(prepared);
+          return this.write(tx, service, projectEnvironmentId, prepared);
+        },
       });
       return {
         previous: stored ? projectConfigurationFromStored(service, stored) : null,

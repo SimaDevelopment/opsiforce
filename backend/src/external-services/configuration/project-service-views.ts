@@ -233,15 +233,15 @@ export class ProjectServiceViews {
         message: notAllowedToUseMessage(service.manifest.displayName),
       });
     }
-    const candidate = await this.projectConfigurationStore.candidate(service, viewer.projectEnvironmentId, values);
-    await this.writeCheck.assertAllowed({
-      writer: { tenantId: viewer.tenantId, userId },
-      service,
-      caller: { projectId: viewer.projectId, projectEnvironmentId: viewer.projectEnvironmentId, environment },
-      projectConfiguration: this.configurationDelivery.openedStored(service, viewer.projectEnvironmentId, candidate),
-    });
+    const admit = (prepared: ConfigurationValues) =>
+      this.writeCheck.assertAllowed({
+        writer: { tenantId: viewer.tenantId, userId },
+        service,
+        caller: { projectId: viewer.projectId, projectEnvironmentId: viewer.projectEnvironmentId, environment },
+        projectConfiguration: this.configurationDelivery.openedStored(service, viewer.projectEnvironmentId, prepared),
+      });
     return this.savedView(service, serviceConfiguration, viewer, userId, () =>
-      this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, values)
+      this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, values, { admit })
     );
   }
 

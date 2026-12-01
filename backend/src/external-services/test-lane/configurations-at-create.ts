@@ -25,7 +25,6 @@ import { settableFieldValues, settingLabels } from '../../store/service-settings
 interface StartingConfiguration {
   service: RegisteredService;
   start: ProjectConfigurationStart;
-  connectedByDefault: boolean;
 }
 
 interface Creator {
@@ -124,13 +123,7 @@ export class ConfigurationsAtCreate {
   async startConfigurations(projectEnvironmentId: string): Promise<void> {
     const creator = await this.creatorOf(projectEnvironmentId);
     for (const starting of await this.startingConfigurationsOf(projectEnvironmentId)) {
-      if (
-        starting.connectedByDefault &&
-        creator &&
-        !(await this.allowsCreator(creator, projectEnvironmentId, starting))
-      ) {
-        continue;
-      }
+      if (creator && !(await this.allowsCreator(creator, projectEnvironmentId, starting))) continue;
       await this.projectConfigurationStore.startWith(starting.service, projectEnvironmentId, starting.start);
     }
   }
@@ -209,7 +202,7 @@ export class ConfigurationsAtCreate {
       if (!settings && !available.manifest.connectedByDefault) continue;
       const service = await servableOrNone(this.registry.byIdForEnvironment(projectEnvironmentId, available.id));
       if (service) {
-        starting.push({ service, start: startOf(service, settings), connectedByDefault: settings === undefined });
+        starting.push({ service, start: startOf(service, settings) });
       }
     }
     return starting;

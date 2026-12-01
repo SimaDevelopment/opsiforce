@@ -11,6 +11,7 @@ import { AgentProfileService } from '../../src/agent/agent-profile.service';
 import type { AgentCaller, AgentRow } from '../../src/agent/agent.types';
 import { ProjectConfigurationCarry } from '../../src/external-services/configuration/project-configuration-carry';
 import { ProjectConfigurationStore } from '../../src/external-services/configuration/project-configuration.store';
+import { ConfigurationsAtCreate } from '../../src/external-services/test-lane/configurations-at-create';
 import { PRODUCTION_ENVIRONMENT_SLUG } from '../../src/environment/environment.types';
 import { ProjectService } from '../../src/project/project.service';
 import { PublishService } from '../../src/publish/publish.service';
@@ -46,7 +47,7 @@ const DEPLOYS_MANIFEST = {
   projectForm: [{ key: 'access', type: 'select', label: 'Access', options: { call: 'access' } }],
 } as const;
 
-type Behaviour = 'decide' | 'throw';
+type Behaviour = 'decide' | 'throw' | 'hold';
 
 function mayWrite(canWrite: unknown, user: string): boolean {
   return pickerIncludes(canWrite as UserSelection | undefined, user);
@@ -71,6 +72,8 @@ describe('every write of a Project configuration asks for the user writing', () 
   let consumer: GateCallerFixture;
   let pod: Sdk2ServicePod | undefined;
   let behaviour: Behaviour;
+  let asking: () => void = () => undefined;
+  let answering: Promise<void> = Promise.resolve();
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
@@ -116,8 +119,12 @@ describe('every write of a Project configuration asks for the user writing', () 
               : []),
           ],
         },
-        canAccessProject: (projectConfiguration, ctx) => {
+        canAccessProject: async (projectConfiguration, ctx) => {
           if (behaviour === 'throw') throw new Error('the deploy tool is down');
+          if (behaviour === 'hold' && projectConfiguration.access === 'write') {
+            asking();
+            await answering;
+          }
           return projectConfiguration.access !== 'write' || mayWrite(ctx.serviceConfiguration.canWrite, ctx.user)
             ? ctx.allow()
             : ctx.notAllowed({ setting: 'access', message: WRITE_REFUSAL });
@@ -165,6 +172,30 @@ describe('every write of a Project configuration asks for the user writing', () 
         payload: { values: { access } },
       });
     }
+
+    it('asks while the stored configuration is held, so no other write lands between the question and the save', async () => {
+      await connect(consumer.projectEnvironmentId, 'read');
+      const asked = new Promise<void>((resolve) => (asking = resolve));
+      let answer: () => void = () => undefined;
+      answering = new Promise<void>((resolve) => (answer = resolve));
+      behaviour = 'hold';
+      let answeredAt = Number.POSITIVE_INFINITY;
+      let otherWroteAt = 0;
+
+      const saving = save(writer, 'write');
+      await asked;
+      const other = app
+        .get(ProjectConfigurationStore)
+        .save(await deploys(), consumer.projectEnvironmentId, { access: 'read' })
+        .then(() => (otherWroteAt = Date.now()));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      answeredAt = Date.now();
+      answer();
+      const [saved] = await Promise.all([saving, other]);
+
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect(otherWroteAt).toBeGreaterThanOrEqual(answeredAt);
+    });
 
     it('refuses a value the options never offered, naming the setting, storing nothing and running no hook', async () => {
       const offered = await app.inject({
@@ -353,6 +384,17 @@ describe('every write of a Project configuration asks for the user writing', () 
       expect(await projectsCreatedBy(reader)).toEqual([]);
       const created = await createFromAgent(writer);
       expect((await configurationOf(created.id)).values).toEqual({ access: 'write' });
+    });
+
+    it('leaves out settings changed to ones the creator may not use before the new Project is configured', async () => {
+      await setSettings(writer, 'read');
+      const created = await createFromAgent(reader);
+      await app.get(ProjectConfigurationStore).forget(await deploys(), created.id);
+      await setSettings(writer, 'write');
+
+      await app.get(ConfigurationsAtCreate).startConfigurations(created.id);
+
+      expect((await configurationOf(created.id)).saved).toBe(false);
     });
 
     it('refuses a Duplicate for someone the Agent settings refuse', async () => {
