@@ -9,6 +9,7 @@ import { ConfigurationNotAllowed, ConfigurationWriteCheck } from '../access/conf
 import type { PlatformCallTarget } from '../gate/service-dispatcher';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
 import { ConfigurationDelivery } from './configuration-delivery';
+import type { ConfigurationValues } from './configuration-values';
 import { ConfigurationSaves } from './configuration-saves';
 import { ProjectConfigurationStore } from './project-configuration.store';
 
@@ -68,7 +69,11 @@ export class ProjectConfigurationCarry {
       chosenServiceIds
     )) {
       const source = await this.store.read(service, sourceEnvironmentId);
-      await this.assertAllowed({ publisher, target }, service, sourceEnvironmentId, source.values);
+      await this.assertAllowed(
+        { publisher, target },
+        service,
+        this.delivery.forStoredProject(service, { projectEnvironmentId: sourceEnvironmentId, values: source.values })
+      );
     }
   }
 
@@ -90,17 +95,13 @@ export class ProjectConfigurationCarry {
   private async assertAllowed(
     { publisher, target }: CarryCheck,
     service: RegisteredService,
-    sourceEnvironmentId: string,
-    values: Parameters<ConfigurationDelivery['forStoredProject']>[1]['values']
+    projectConfiguration: ConfigurationValues
   ): Promise<void> {
     const refusal = await this.writeCheck.refusalOf({
       writer: publisher,
       service,
       caller: target,
-      projectConfiguration: this.delivery.forStoredProject(service, {
-        projectEnvironmentId: sourceEnvironmentId,
-        values,
-      }),
+      projectConfiguration,
     });
     if (refusal) {
       throw new ConfigurationNotAllowed({ ...refusal, message: `${service.manifest.displayName}: ${refusal.message}` });
@@ -149,7 +150,10 @@ export class ProjectConfigurationCarry {
           service,
           sourceEnvironmentId,
           targetEnvironmentId,
-          check ? (source) => this.assertAllowed(check, service, sourceEnvironmentId, source) : undefined
+          check
+            ? (source) =>
+                this.assertAllowed(check, service, this.delivery.openedStored(service, sourceEnvironmentId, source))
+            : undefined
         )
       );
       if (!carried) return null;

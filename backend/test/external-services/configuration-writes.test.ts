@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { pickerIncludes, type UserSelection } from '@opsiforce/external-service-sdk';
+import { pickerIncludes, type Secret, type UserSelection } from '@opsiforce/external-service-sdk';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../../db';
@@ -44,7 +44,10 @@ const DEPLOYS_MANIFEST = {
     { key: 'apiToken', type: 'secret', label: 'API token', required: true },
     { key: 'canWrite', type: 'users', label: 'Can write' },
   ],
-  projectForm: [{ key: 'access', type: 'select', label: 'Access', options: { call: 'access' } }],
+  projectForm: [
+    { key: 'access', type: 'select', label: 'Access', options: { call: 'access' } },
+    { key: 'deployKey', type: 'secret', label: 'Deploy key' },
+  ],
 } as const;
 
 type Behaviour = 'decide' | 'throw' | 'hold';
@@ -121,6 +124,7 @@ describe('every write of a Project configuration asks for the user writing', () 
         },
         canAccessProject: async (projectConfiguration, ctx) => {
           if (behaviour === 'throw') throw new Error('the deploy tool is down');
+          if (projectConfiguration.deployKey !== undefined) (projectConfiguration.deployKey as Secret).reveal();
           if (behaviour === 'hold' && projectConfiguration.access === 'write') {
             behaviour = 'decide';
             asking();
@@ -331,6 +335,18 @@ describe('every write of a Project configuration asks for the user writing', () 
 
       expect(lines).toEqual([expect.objectContaining({ outcome: 'failed', code: 'not-allowed' })]);
       expect(carried).not.toContain(service.id);
+    });
+
+    it('carries a configuration whose access check reads a Project-form secret', async () => {
+      await app
+        .get(ProjectConfigurationStore)
+        .save(await deploys(), consumer.projectEnvironmentId, { access: 'write', deployKey: 'dk-0123456789abcdef' });
+      await expect(publish(writer, await productionId())).resolves.toMatchObject({ status: 'queued' });
+
+      const { lines, carried } = await carryAs(writer);
+
+      expect(lines).toEqual([expect.objectContaining({ outcome: 'carried' })]);
+      expect(carried).toContain(service.id);
     });
 
     it('carries the configuration for a publisher the service lets write', async () => {
