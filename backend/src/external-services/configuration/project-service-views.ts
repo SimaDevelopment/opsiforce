@@ -227,34 +227,45 @@ export class ProjectServiceViews {
   async save(viewer: ProjectEnvironmentViewer, serviceId: string, values: unknown): Promise<SavedProjectServiceView> {
     const { userId, environment } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
-    if (!(await isAllowedToUse(viewer.tenantId, userId, service.id))) {
-      throw new ForbiddenException({
-        code: 'not-allowed-to-use-service',
-        message: notAllowedToUseMessage(service.manifest.displayName),
-      });
-    }
-    const admit = (prepared: ConfigurationValues) =>
-      this.writeCheck.assertAllowed({
-        writer: { tenantId: viewer.tenantId, userId },
-        service,
-        caller: { projectId: viewer.projectId, projectEnvironmentId: viewer.projectEnvironmentId, environment },
-        projectConfiguration: this.configurationDelivery.openedStored(service, viewer.projectEnvironmentId, prepared),
-      });
+    const admit = await this.admissionFor(viewer, userId, environment, service);
     return this.savedView(service, serviceConfiguration, viewer, userId, () =>
       this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, values, { admit })
     );
   }
 
   async rotate(viewer: ProjectEnvironmentViewer, serviceId: string, target: unknown): Promise<SavedProjectServiceView> {
-    const { userId } = await this.reachableProjectEnvironment(viewer);
+    const { userId, environment } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
+    const admit = await this.admissionFor(viewer, userId, environment, service);
     const current = await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId);
     const rotate = rotationTarget(service.manifest.projectForm ?? [], current.values, target);
     return this.savedView(service, serviceConfiguration, viewer, userId, () =>
       this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, storedShapeOf(current), {
         rotate,
+        admit,
       })
     );
+  }
+
+  private async admissionFor(
+    viewer: ProjectEnvironmentViewer,
+    userId: string,
+    environment: string,
+    service: RegisteredService
+  ): Promise<(prepared: ConfigurationValues) => Promise<void>> {
+    if (!(await isAllowedToUse(viewer.tenantId, userId, service.id))) {
+      throw new ForbiddenException({
+        code: 'not-allowed-to-use-service',
+        message: notAllowedToUseMessage(service.manifest.displayName),
+      });
+    }
+    return (prepared) =>
+      this.writeCheck.assertAllowed({
+        writer: { tenantId: viewer.tenantId, userId },
+        service,
+        caller: { projectId: viewer.projectId, projectEnvironmentId: viewer.projectEnvironmentId, environment },
+        projectConfiguration: this.configurationDelivery.openedStored(service, viewer.projectEnvironmentId, prepared),
+      });
   }
 
   async disconnect(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectServiceView> {
