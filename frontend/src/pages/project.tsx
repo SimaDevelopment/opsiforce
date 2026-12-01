@@ -161,7 +161,8 @@ export function ProjectView(props: ProjectViewProps) {
     onInitialPromptAdmitted: () => props.onInitialPromptAdmitted(),
   });
   const app = () => (props.servesApp === false ? undefined : statusQuery.data?.app);
-  const desktop = createDesktopSessions(activeEnvironmentId, () => connectionStatus() === 'active');
+  const desktopEnabled = createMemo(() => connectionStatus() === 'active');
+  const desktop = createDesktopSessions(activeEnvironmentId, () => desktopEnabled());
   const previewVisible = () =>
     app()?.exists === true || previewRequest() !== null || desktop.session()?.visible === true;
   const fullWidthTab = () => activeTab() === 'users';
