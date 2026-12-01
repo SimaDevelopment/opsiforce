@@ -289,7 +289,7 @@ describe('duplicating a Built-in Agent', () => {
     expect(profile.template).toEqual({ hash: packageHash, damaged: false });
   });
 
-  it('keeps the Resources and Ready Projects the Built-in Agent runs with, which the dialog showed', async () => {
+  it('keeps the Resources the Built-in Agent runs with but starts with no Ready Projects', async () => {
     const builtIn = await ensureBuiltInAgent('app-builder');
     await writeAgentPodSettings(db, builtIn, {
       presetId: 'medium',
@@ -310,7 +310,7 @@ describe('duplicating a Built-in Agent', () => {
         { canConfigureProjects: true }
       );
 
-      expect(copy).toMatchObject({ podSettings: { presetId: 'medium' }, settings: { warmPoolSize: 2 } });
+      expect(copy).toMatchObject({ podSettings: { presetId: 'medium' }, settings: { warmPoolSize: 0 } });
     } finally {
       await writeAgentPodSettings(db, builtIn, null);
       await db.update(agentSettings).set({ warmPoolSize: 0 }).where(eq(agentSettings.agentId, builtIn));

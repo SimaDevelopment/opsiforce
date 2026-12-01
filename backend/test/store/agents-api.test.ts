@@ -645,19 +645,19 @@ describe('what new projects of an agent start with', () => {
     return service.updateSettings(caller, agent.id, { warmPoolSize: 2 });
   }
 
-  it('keeps the source’s pod settings and Ready Projects on a Duplicate unless another choice is sent', async () => {
+  it('keeps the source’s pod settings but no Ready Projects on a Duplicate unless another choice is sent', async () => {
     const source = await sizedAgent();
 
     const kept = await service.duplicate(author, source.id, { displayName: agentName() }, copyGrants);
     const changed = await service.duplicate(
       author,
       source.id,
-      { displayName: agentName(), resources: { presetId: 'small' }, warmPoolSize: 0 },
+      { displayName: agentName(), resources: { presetId: 'small' }, warmPoolSize: 1 },
       copyGrants
     );
 
-    expect(kept.agent).toMatchObject({ podSettings: { presetId: 'medium' }, settings: { warmPoolSize: 2 } });
-    expect(changed.agent).toMatchObject({ podSettings: { presetId: 'small' }, settings: { warmPoolSize: 0 } });
+    expect(kept.agent).toMatchObject({ podSettings: { presetId: 'medium' }, settings: { warmPoolSize: 0 } });
+    expect(changed.agent).toMatchObject({ podSettings: { presetId: 'small' }, settings: { warmPoolSize: 1 } });
     expect(
       await db.select().from(agentPodSettings).where(eq(agentPodSettings.agentId, changed.agent.id))
     ).toMatchObject([{ presetId: 'small' }]);
@@ -671,9 +671,10 @@ describe('what new projects of an agent start with', () => {
 
     expect(await code(service.updateSettings(caller, second.id, { warmPoolSize: 2 }))).toBe('limit_reached');
     await service.updateSettings(caller, second.id, { warmPoolSize: 1 });
-    expect(await code(service.duplicate(caller, first.id, { displayName: agentName() }, copyGrants))).toBe(
-      'limit_reached'
-    );
+    await service.duplicate(caller, first.id, { displayName: agentName() }, copyGrants);
+    expect(
+      await code(service.duplicate(caller, first.id, { displayName: agentName(), warmPoolSize: 1 }, copyGrants))
+    ).toBe('limit_reached');
     await service.updateSettings(caller, first.id, { warmPoolSize: 1 });
     await service.updateSettings(caller, first.id, { warmPoolSize: 2 });
     expect((await service.findOne(caller, first.id)).settings.warmPoolSize).toBe(2);
