@@ -223,6 +223,7 @@ describe('the brakes on an SDK 2 service', () => {
 
     it('lets an Organization admin Disconnect from the Project dialog too', async () => {
       await saveConsumerConfiguration(app, consumer, 'boards', { boardIds: ['b1'] });
+      await startPod();
 
       const res = await app.inject({ method: 'DELETE', url: projectDialogUrl(consumer), headers: admin.headers });
 
@@ -254,6 +255,7 @@ describe('the brakes on an SDK 2 service', () => {
 
     it('revokes the old key at once, the new key resolves, the Gate forgets the old one and the pod restarts', async () => {
       await saveConsumerConfiguration(app, consumer, 'boards', { boardIds: ['b1'] });
+      await startPod();
       const editor = await addMember(app, admin.tenant, ['can_use_public_api']);
       const deletedBefore = fakePods().callsTo('deletePod').length;
 
@@ -331,6 +333,7 @@ describe('the brakes on an SDK 2 service', () => {
   describe("a disabled Project's key", () => {
     it('is refused with 401 and forgotten by the Gate', async () => {
       await saveConsumerConfiguration(app, consumer, 'boards', { boardIds: ['b1'] });
+      await startPod();
       const operator = await addMember(app, admin.tenant, ['can_disable_project']);
 
       const res = await app.inject({

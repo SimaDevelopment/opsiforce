@@ -1,12 +1,12 @@
-import { Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import { createMutation, useQueryClient } from '@tanstack/solid-query';
 import { toast } from '~/lib/toast';
 import { api, type Project } from '~/api/client';
 import { useRestartProjectEnvironment } from '~/api/environments';
 import { limitRefusalMessage } from '~/api/limits';
 import { usePermissions } from '~/api/permissions';
-import { projectKeys } from '~/api/projects';
-import { AlertTriangle, Ban, MessageSquare, Unplug } from '~/components/icons';
+import { projectKeys, refusalLine, type AccessRefusal } from '~/api/projects';
+import { AlertTriangle, Ban, Lock, MessageSquare, Unplug } from '~/components/icons';
 import { Button } from '~/components/ui/button';
 import { ProjectStatePanel } from './project-state-panel';
 import type { ConnectionProblem } from './use-opencode-connection';
@@ -69,6 +69,34 @@ export function ProjectDisabled(props: { projectId: string }) {
       <Show when={canEnable()}>
         <Button size="sm" loading={enableProject.isPending} onClick={() => enableProject.mutate(undefined as never)}>
           Enable project
+        </Button>
+      </Show>
+    </ProjectStatePanel>
+  );
+}
+
+export function ProjectBlocked(props: { reasons: AccessRefusal[]; retrying: boolean; onRetry: () => void }) {
+  const canRetry = () => props.reasons.some((reason) => reason.kind === 'unavailable');
+  const couldNotCheckOnly = () => props.reasons.every((reason) => reason.kind === 'unavailable');
+
+  return (
+    <ProjectStatePanel
+      icon={Lock}
+      title={couldNotCheckOnly() ? "We couldn't open this Project" : "You don't have access to this Project"}
+      description={
+        couldNotCheckOnly()
+          ? 'Try again in a moment.'
+          : "It uses something you don't have access to. Ask an Organization admin to give you access."
+      }
+      detail={
+        <ul class="flex flex-col gap-1">
+          <For each={props.reasons}>{(reason) => <li>{refusalLine(reason)}</li>}</For>
+        </ul>
+      }
+    >
+      <Show when={canRetry()}>
+        <Button size="sm" loading={props.retrying} onClick={() => props.onRetry()}>
+          Try again
         </Button>
       </Show>
     </ProjectStatePanel>

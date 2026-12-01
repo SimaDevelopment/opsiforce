@@ -436,7 +436,7 @@ export class WorkspaceService {
 
     const project = canManageWorkspaces
       ? await this.projectService.findOneUnlessHidden(projectId, tenantId, userId)
-      : await this.projectService.findOneForUser({ projectId, tenantId, userId });
+      : await this.projectService.findOneVisibleToUser({ projectId, tenantId, userId });
 
     const keepsWorkspace = workspaceId === project.workspaceId;
 

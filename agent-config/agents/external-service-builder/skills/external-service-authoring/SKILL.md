@@ -1,6 +1,6 @@
 ---
 name: external-service-authoring
-description: Building a Custom External Service on SDK 2 as a transparent proxy in front of an outside system — the order of work, Stop 1, service.json forms and Event types, Service routes and pass-through groups, upstream credentials, form handlers and hooks, webhooks and deliver(), unit and live tests, the Service skill, PUBLISH.md and the hand-over. Load it before designing, writing, testing, publishing or upgrading the service.
+description: Building a Custom External Service on SDK 2 as a transparent proxy in front of an outside system — the order of work, Stop 1, service.json forms and Event types, Service routes and pass-through groups, upstream credentials, form handlers and hooks, User pickers and canAccessProject, webhooks and deliver(), unit and live tests, the Service skill, PUBLISH.md and the hand-over. Load it before designing, writing, testing, publishing or upgrading the service.
 ---
 
 # Building a Custom External Service
@@ -46,11 +46,11 @@ The service is `/workspace/app`:
 | --- | --- |
 | `service.json` | The Service manifest: header, Service form, Project form, Event types (`references/manifest.md`) |
 | `service.types.ts` | Generated from `service.json` by `yarn types`; never edit it, always commit it |
-| `service.ts` | `export default defineService<Manifest>({ manifest, routes, … })`: the groups' routes in order, counters, form handlers, hooks, webhook |
+| `service.ts` | `export default defineService<Manifest>({ manifest, routes, … })`: the groups' routes in order, counters, form handlers, hooks, `canAccessProject`, webhook |
 | `src/upstreams.ts` | The only file that knows the upstream's address and credentials |
 | `src/groups/<group>.ts` | One pass-through group per file, exporting `routes` |
-| `src/access.ts` | The helper every group's check calls to read the settings |
-| `src/forms.ts`, `src/hooks.ts`, `src/inbound.ts` | Form handlers, save hooks and the webhook handler, only when the service has them |
+| `src/access.ts` | The helpers every group's check calls to read the settings, and the one a User picker's `options` and `canAccessProject` share |
+| `src/forms.ts`, `src/hooks.ts`, `src/inbound.ts` | Form handlers and `canAccessProject`, save hooks and the webhook handler, only when the service has them |
 | `test/groups/<group>.test.ts` | Each group through `testService(service, …).fetch` |
 | `test/service.test.ts` | A request outside every group is *not supported* |
 | `SKILL.md` | The Service skill every consuming Agent reads (`references/service-skill.md`) |
@@ -98,7 +98,8 @@ four points, marked **wait**, and work on your own everywhere else.
    tests can run when the code is ready.
 4. **Code and unit tests, one group at a time.** `service.json` (`references/manifest.md`), then
    `src/upstreams.ts` and each `src/groups/<group>.ts` with its `test/groups/<group>.test.ts`
-   (`references/routes.md`, `references/testing.md`), form handlers and hooks (`references/handlers.md`),
+   (`references/routes.md`, `references/testing.md`), form handlers, hooks and, with a User picker,
+   `canAccessProject` (`references/handlers.md`),
    the webhook (`references/inbound.md`). `references/patterns.md` has snippets for the common pieces.
    *Done when* `yarn check`, `yarn typecheck` and `yarn test` pass, every group has the tests
    `references/testing.md` requires, the code lets through exactly what Stop 1 approved, and it is
@@ -162,10 +163,16 @@ committed (`yarn install --immutable`, then `external-service-cli serve`).
 - **Every refusal message says what was refused and what would allow it, or whom to ask**, in the
   caller's words, with names people know ("Closing a ticket needs Allow closing on queue Billing; this
   Project has Read"). The SDK adds the setting's label and its link (`references/routes.md` §Refusals).
+  `canAccessProject`'s message only names the access the person lacks; the platform adds whom to ask
+  (`references/handlers.md`).
 - **A Service-form problem is the Organization admin's to fix**: a missing or refused credential, an
   address that does not answer. Refuse it with no Project setting, naming the field and "an
   Organization admin, on this service's page in Store → External Services". The same code runs in
   Development and in the copy callers use, so the message names neither.
+- **Who may use what is `canAccessProject`'s.** A User picker (`references/manifest.md`) always comes
+  with a `canAccessProject` that shares one helper with the `options` depending on the picker, and a
+  unit test of a refusal (`references/handlers.md`). Routes never read a person: a request comes from a
+  Project, and the person was judged when they opened or configured it.
 - **Counters are display only.** Name them `snake_case`; a cap the service enforces is `ctx.state`.
 
 ## Where the truth is

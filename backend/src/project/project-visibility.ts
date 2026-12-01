@@ -1,4 +1,4 @@
-import { and, eq, exists, isNotNull, isNull, not, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNotNull, isNull, not, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   agents,
@@ -79,6 +79,15 @@ function governedByExternalService(): SQL {
       .from(externalServices)
       .where(eq(externalServices.builderChatId, governingChatId()))
   );
+}
+
+export async function governedByExternalServiceAmong(projectIds: readonly string[]): Promise<Set<string>> {
+  if (projectIds.length === 0) return new Set();
+  const rows = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(inArray(projects.id, [...projectIds]), isNotNull(projects.kind), governedByExternalService()));
+  return new Set(rows.map((row) => row.id));
 }
 
 export interface HiddenProjectReach {

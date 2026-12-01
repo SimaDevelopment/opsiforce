@@ -1,8 +1,8 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../../db';
-import { externalServiceUsage } from '../../db/schema';
+import { externalServiceAllowedUsers, externalServiceProjectConfigs, externalServiceUsage } from '../../db/schema';
 import { createExternalServicesTestApp, type ExternalServicesTestApp } from '../support/external-services-app';
 import { addMember } from '../support/project-fixtures';
 import {
@@ -257,6 +257,31 @@ describe('after-save hooks, Rotate, Retry and Discard', () => {
       expect((await rotateProjectService(app, member, serviceId, { field: 'localPart' })).statusCode).toBe(403);
       expect((await retryProjectServiceHook(app, member, serviceId)).statusCode).toBe(403);
       expect((await discardProjectServiceHook(app, member, serviceId)).statusCode).toBe(403);
+    });
+
+    it('refuses a Rotate that would connect a service its configurer may not use, storing nothing', async () => {
+      const project = await configuringProject(app);
+      await db.insert(externalServiceAllowedUsers).values({
+        tenantId: project.tenant.tenantId,
+        externalServiceId: serviceId,
+        selection: { mode: 'selected', userIds: [] },
+      });
+
+      const rotated = await rotateProjectService(app, project, serviceId, { field: 'localPart' });
+
+      expect(rotated.statusCode, rotated.body).toBe(403);
+      expect(rotated.json()).toMatchObject({ code: 'not-allowed-to-use-service' });
+      expect(
+        await db
+          .select()
+          .from(externalServiceProjectConfigs)
+          .where(
+            and(
+              eq(externalServiceProjectConfigs.externalServiceId, serviceId),
+              eq(externalServiceProjectConfigs.projectEnvironmentId, project.projectEnvironmentId)
+            )
+          )
+      ).toEqual([]);
     });
 
     it('rotates a generated Project form value and fires the hook with the old and new values', async () => {

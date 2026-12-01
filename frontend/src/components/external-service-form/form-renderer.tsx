@@ -34,6 +34,7 @@ import {
 import { HelpText } from './help-text';
 import { KeyValueField } from './key-value-field';
 import { SecretField } from './secret-field';
+import { UserPicker } from './user-picker';
 
 type KeyedField = Exclude<Field, { type: 'section' }>;
 type SectionFieldDefinition = Extract<Field, { type: 'section' }>;
@@ -312,6 +313,18 @@ function FieldView(props: {
             />
           </FieldShell>
         )}
+      </Match>
+      <Match when={field.type === 'users'}>
+        <FieldShell id={id} field={field} error={error()}>
+          <UserPicker
+            id={id}
+            label={field.label ?? field.key}
+            value={value()}
+            onChange={set}
+            readOnly={disabled()}
+            invalid={!!error()}
+          />
+        </FieldShell>
       </Match>
       <Match when={field.type === 'keyValue'}>
         <FieldShell id={id} field={field} error={error()}>

@@ -274,3 +274,22 @@ test('onServiceConfigurationSaved drops the kept Service configuration and the l
   assert.equal(hooked.status, 204);
   assert.equal(gateway.asked.length, 4);
 });
+
+test('an access question reads the configuration afresh and keeps it for the next request', async (t) => {
+  let revision = 1;
+  const gateway = await fakeGateway(t, (asked) => ({
+    ...(connected(asked) as object),
+    serviceConfiguration: { ...serviceConfiguration, revision },
+  }));
+  const configurations = gatewayConfigurations({ url: gateway.url, gatewayKey });
+  const identity = mintCallerIdentity(caller, gatewayKey);
+
+  await configurations.forCaller(caller, identity);
+  revision = 2;
+  const fresh = await configurations.freshForCaller(caller, identity);
+  const kept = await configurations.forCaller(caller, identity);
+
+  assert.equal(fresh.serviceConfiguration.revision, 2);
+  assert.equal(kept.serviceConfiguration.revision, 2);
+  assert.equal(gateway.asked.length, 2);
+});

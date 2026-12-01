@@ -8,7 +8,6 @@ import {
   Inject,
   forwardRef,
   OnApplicationBootstrap,
-  Optional,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -44,6 +43,7 @@ import { PodService, PodStartupFailedError } from '../pod/pod.service';
 import { PodCacheService } from '../pod/pod.cache.service';
 import { ProxyService } from '../proxy/proxy.service';
 import { podWebhookUrl } from '../external-services/configuration/webhook-url';
+import { ProjectAccess } from './project-access';
 import { ProjectPoolService } from '../pool/project-pool.service';
 import { TimeoutService } from '../timeout/timeout.service';
 import { BifrostService } from '../bifrost/bifrost.service';
@@ -338,9 +338,10 @@ export class ProjectService implements OnApplicationBootstrap {
     private readonly deliveryService: DeliveryService,
     private readonly customDomainCluster: CustomDomainCluster,
     private readonly budgetChecks: BudgetChecks,
+    private readonly projectAccess: ProjectAccess,
     @InjectQueue(PROJECT_DUPLICATE_QUEUE)
     private readonly duplicateQueue: Queue<ProjectDuplicateJobData>,
-    @Optional() @Inject(PROJECT_LIFECYCLE) private readonly lifecycle?: ProjectLifecycle
+    @Inject(PROJECT_LIFECYCLE) private readonly lifecycle: ProjectLifecycle
   ) {}
 
   async onApplicationBootstrap() {
@@ -538,6 +539,7 @@ export class ProjectService implements OnApplicationBootstrap {
     } = context;
     const agentId = dto?.agentId ?? (await this.agentService.getDefaultAgentId(tenantId));
     if (dto?.agentId) await this.agentService.assertLiveForProjectCreate(agentId, tenantId, createdBy, kind);
+    if (createdBy && kind === null) await this.lifecycle.creating({ tenantId, userId: createdBy }, agentId);
     const timeouts = await this.creationTimeouts(tenantId, kind);
     const inactivityCleanup = await inactivityCleanupForNewProject(
       agentId,
@@ -654,7 +656,7 @@ export class ProjectService implements OnApplicationBootstrap {
     });
 
     await this.discardOnFailure(id, async () => {
-      await this.lifecycle?.created(id);
+      await this.lifecycle.created(id);
       await configureBeforeDelivery?.(id);
       await this.createBifrostResources(id, tenantId);
       await this.createGatewayKey(id, id, tenantId);
@@ -665,7 +667,7 @@ export class ProjectService implements OnApplicationBootstrap {
       await this.discardHalfCreatedProject(id);
       throw new InternalServerErrorException(`Could not deliver the agent's files: ${(err as Error).message}`);
     }
-    await this.lifecycle?.delivered(id);
+    await this.lifecycle.delivered(id);
     this.spawnStartupWorker(id);
 
     return this.findOne(id, tenantId);
@@ -699,6 +701,7 @@ export class ProjectService implements OnApplicationBootstrap {
     createdBy: string | null
   ): Promise<ProjectResponse> {
     const source = await this.findOne(sourceId, tenantId);
+    if (createdBy) await this.lifecycle.creating({ tenantId, userId: createdBy }, source.agentId);
     const sourceAuth = await this.projectEnvironmentService.findById(source.id);
     const parentProjectId = source.createdByProjectId;
     await this.assertNoActiveGitOperation(source.id);
@@ -849,6 +852,7 @@ export class ProjectService implements OnApplicationBootstrap {
       schedules,
       createdBy,
     } = params;
+    if (createdBy) await this.lifecycle.creating({ tenantId, userId: createdBy }, agentId);
     const id = crypto.randomUUID();
     const directory = `projects/${id}`;
     const platformVersion = this.configService.get<string>('platformVersion', '0.1.0');
@@ -1005,9 +1009,14 @@ export class ProjectService implements OnApplicationBootstrap {
       .where(visible.where)
       .orderBy(...projectOrderBy())) as ProjectResponse[];
 
+    const access = await this.projectAccess.sidebarAccessOf(
+      { tenantId, userId },
+      rows.map((row) => row.id)
+    );
     for (const row of rows) {
       row.agentStatus = this.agentStatusService.statusOf(row.id);
       row.waitingForInput = this.agentStatusService.waitingForInput(row.id);
+      row.access = access.get(row.id) ?? 'unknown';
     }
     return rows;
   }
@@ -1063,6 +1072,16 @@ export class ProjectService implements OnApplicationBootstrap {
   }
 
   async findOneForUser(params: { projectId: string; tenantId: string; userId: string }): Promise<ProjectResponse> {
+    const project = await this.findOneVisibleToUser(params);
+    await this.projectAccess.assertCanOpen({ tenantId: params.tenantId, userId: params.userId }, project.id);
+    return project;
+  }
+
+  async findOneVisibleToUser(params: {
+    projectId: string;
+    tenantId: string;
+    userId: string;
+  }): Promise<ProjectResponse> {
     const { projectId, tenantId, userId } = params;
     const project = await this.findOneUnlessHidden(projectId, tenantId, userId);
     await this.assertProjectVisibleToUser(project.id, project.workspaceId, userId);
@@ -1128,6 +1147,7 @@ export class ProjectService implements OnApplicationBootstrap {
     }
 
     await this.assertProjectVisibleToUser(row.id, row.workspaceId, userId);
+    await this.projectAccess.assertCanOpen({ tenantId, userId }, row.id);
 
     const status = row.disabled ? ProjectStatus.Disabled : (row.status as ProjectStatus);
     const app = status === ProjectStatus.Active ? await this.appService.get(row.id) : null;
@@ -1432,7 +1452,7 @@ export class ProjectService implements OnApplicationBootstrap {
     }
     const envs = await this.projectEnvironmentService.listByProjectId(id);
     for (const env of envs) await this.customDomainCluster.removeEnvironment(env.id);
-    for (const env of envs) await this.lifecycle?.environmentRemoving(env.id);
+    for (const env of envs) await this.lifecycle.environmentRemoving(env.id);
 
     await db
       .update(projectEnvironments)
@@ -1470,7 +1490,7 @@ export class ProjectService implements OnApplicationBootstrap {
     }
 
     await db.transaction(async (tx) => {
-      await this.lifecycle?.removing(tx, id);
+      await this.lifecycle.removing(tx, id);
       await tx.delete(projects).where(eq(projects.id, id));
     });
   }
@@ -1535,7 +1555,7 @@ export class ProjectService implements OnApplicationBootstrap {
       this.agentStatusService.clear(id, env.id);
     });
 
-    await this.lifecycle?.disabled(id);
+    await this.lifecycle.disabled(id);
     await this.projectEventsService.publish(id);
     return true;
   }
@@ -1565,7 +1585,7 @@ export class ProjectService implements OnApplicationBootstrap {
     );
 
     envs.forEach((env) => this.spawnStartupWorker(env.id));
-    await this.lifecycle?.enabled(id);
+    await this.lifecycle.enabled(id);
     await this.projectEventsService.publish(id);
     return this.findOne(id, tenantId);
   }
@@ -1593,7 +1613,7 @@ export class ProjectService implements OnApplicationBootstrap {
     }
 
     const { revoked } = await this.gatewayKeyService.rotate(id, env.id, tenantId);
-    await this.lifecycle?.gatewayKeysRevoked(id, revoked);
+    await this.lifecycle.gatewayKeysRevoked(id, revoked);
     if (!project.disabled && env.status !== ProjectStatus.Suspended) {
       await this.requestEnvironmentStartup(env, { deleteExistingPod: true });
     }
@@ -1603,7 +1623,7 @@ export class ProjectService implements OnApplicationBootstrap {
   async updateTestProject(id: string): Promise<void> {
     const env = await this.projectEnvironmentService.findById(id);
     const written = await this.deliveryService.overlayTemplate(env.id);
-    await this.lifecycle?.updated(env.id);
+    await this.lifecycle.updated(env.id);
     const workspace = this.workspacePath(env.directory);
     if (written.length === 0 || !(await isGitWorkspace(workspace))) return;
     await db.transaction(async (tx) => {
@@ -1615,7 +1635,7 @@ export class ProjectService implements OnApplicationBootstrap {
   /** Reset (Test Project): the same Project laid again from scratch, with a new session and a fresh budget. */
   async resetTestProject(id: string): Promise<void> {
     const env = await this.projectEnvironmentService.findById(id);
-    await this.lifecycle?.resetting(env.id);
+    await this.lifecycle.resetting(env.id);
     this.agentStatusService.clear(env.projectId, env.id);
     this.appReadiness.markDown(env.id);
     await this.projectEnvironmentService.patch(env.id, { status: ProjectStatus.Suspended });
@@ -1648,7 +1668,7 @@ export class ProjectService implements OnApplicationBootstrap {
       throw new BadRequestException('The Development environment cannot be deleted');
     }
     await this.customDomainCluster.removeEnvironment(env.id);
-    await this.lifecycle?.environmentRemoving(env.id);
+    await this.lifecycle.environmentRemoving(env.id);
 
     await this.projectEnvironmentService.patch(env.id, { status: ProjectStatus.Suspended });
 
@@ -1742,7 +1762,7 @@ export class ProjectService implements OnApplicationBootstrap {
   }
 
   async configureCopiedProject(id: string): Promise<void> {
-    await this.lifecycle?.copied(id);
+    await this.lifecycle.copied(id);
   }
 
   async requestStartupForId(id: string): Promise<void> {
@@ -2067,7 +2087,7 @@ export class ProjectService implements OnApplicationBootstrap {
     if (
       recovery &&
       (await this.timeoutService.isFullyExpired(envId).catch(() => false)) &&
-      !(await this.lifecycle?.neverSleeps(envId))
+      !(await this.lifecycle.neverSleeps(envId))
     ) {
       const suspended = await this.projectEnvironmentService.patch(
         envId,

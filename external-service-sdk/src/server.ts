@@ -1,3 +1,4 @@
+export { accessPath, accessTimeoutSeconds, maxAccessMessageLength, type AccessAnswer } from './access-check.ts';
 export { computeManifestHash } from './manifest-hash.ts';
 export { sdkPackageVersion } from './package-version.ts';
 export {

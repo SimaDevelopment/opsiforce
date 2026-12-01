@@ -16,6 +16,7 @@ import {
 import { isGeneratedField, type GeneratedValue, type GeneratedValueSource } from './generated-values';
 import { InvalidConfigurationError, type ConfigurationIssue } from './invalid-configuration.error';
 import { readTolerantly } from './tolerant-read';
+import { checkedUserPickers } from './user-pickers';
 
 export interface Generation {
   source: GeneratedValueSource;
@@ -34,6 +35,7 @@ export interface FormSave {
   keepRenamedKeys?: boolean;
   generation?: Generation;
   newItemId?: () => string;
+  pickableUsers?: ReadonlySet<string>;
 }
 
 export interface SavedFormValues {
@@ -254,10 +256,12 @@ export function savedFormValues(save: FormSave): SavedFormValues {
   const generated = save.generation ? filledGenerated(save.form, merged, save.generation, '') : [];
   const result = formValuesSchema(save.form).safeParse(withStandIns(save.form, merged));
   if (!result.success) throw new InvalidConfigurationError(issuesOf(result.error));
+  const checked = checkedUserPickers(save.form, result.data, save.pickableUsers ?? new Set());
+  if (checked.issues.length > 0) throw new InvalidConfigurationError(checked.issues);
   return {
     values: {
       ...retainedRemovedKeys(save.form, save.stored, save.reservedKeys ?? [], save.keepRenamedKeys ?? false),
-      ...sealedLevel(save, save.form, result.data, merged, ''),
+      ...sealedLevel(save, save.form, checked.values, merged, ''),
     },
     generated,
   };

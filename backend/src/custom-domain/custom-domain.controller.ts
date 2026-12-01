@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ProjectAccess } from '../project/project-access';
 import { RequirePermission } from '../permission/permission.guard';
 import { ProjectEnvironmentService } from '../project-environment/project-environment.service';
 import type { ProjectEnvironmentContext } from '../project-environment/project-environment.types';
@@ -22,7 +23,8 @@ export class CustomDomainController {
     private readonly customDomains: CustomDomainService,
     private readonly environments: ProjectEnvironmentService,
     private readonly users: UserService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly projectAccess: ProjectAccess
   ) {}
 
   @Get()
@@ -132,6 +134,7 @@ export class CustomDomainController {
     ) {
       throw new NotFoundException(`Project ${projectId} not found`);
     }
+    await this.projectAccess.assertCanOpen({ tenantId: tenant.tenantId, userId }, projectId);
     return env;
   }
 }

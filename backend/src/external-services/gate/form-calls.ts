@@ -33,6 +33,7 @@ import {
 } from './service-answers';
 import { cappedFormAnswer } from './form-answer-caps';
 import {
+  askedBy,
   platformCallTargetOf,
   ServiceDispatcher,
   type PlatformCallFor,
@@ -57,6 +58,7 @@ export interface FormCallRequest {
 
 export interface ServiceFormCallRequest extends FormCallRequest {
   serviceId: string;
+  askedBy: string | null;
   tenantId?: string;
   lane?: ServiceLane;
 }
@@ -75,6 +77,7 @@ export interface ProjectlessOptionsCallRequest {
 
 export interface DevelopmentServiceFormCallRequest extends FormCallRequest {
   development: RegisteredService;
+  askedBy: string | null;
 }
 
 interface FormCallBody {
@@ -219,13 +222,13 @@ export class FormCalls {
 
   async callServiceForm(request: ServiceFormCallRequest): Promise<GateAnswer> {
     const service = await this.serviceFormOwnedBy(request.tenantId ?? null, request.serviceId, request.lane);
-    return this.serviceFormCall(service, request, (body) => body);
+    return this.serviceFormCall(service, request, request.askedBy, (body) => body);
   }
 
   async callDevelopmentServiceForm(request: DevelopmentServiceFormCallRequest): Promise<GateAnswer> {
     const { development } = request;
     const saved = await this.serviceConfigurations.read(development, callersOwner(development));
-    return this.serviceFormCall(development, request, (body) => ({
+    return this.serviceFormCall(development, request, request.askedBy, (body) => ({
       ...body,
       values: { ...masked(development.manifest.serviceForm ?? [], saved.values), ...body.values },
     }));
@@ -234,6 +237,7 @@ export class FormCalls {
   private serviceFormCall(
     service: RegisteredService,
     request: FormCallRequest,
+    user: string | null,
     draftOf: (body: FormCallBody) => FormCallBody
   ): Promise<GateAnswer> {
     const callId = randomUUID();
@@ -247,6 +251,7 @@ export class FormCalls {
         stored: serviceConfiguration.values,
         placeOf: servicePlaceOf(service, callersOwner(service)),
         body,
+        for: askedBy(user),
       });
     });
   }
@@ -263,7 +268,7 @@ export class FormCalls {
         stored: target.projectConfiguration.values,
         placeOf: projectPlaceOf(target.service, target.projectEnvironmentId),
         body,
-        for: platformCallTargetOf(target),
+        for: { ...platformCallTargetOf(target), ...askedBy(target.userId) },
       });
     });
   }
@@ -272,20 +277,18 @@ export class FormCalls {
     const { service } = request;
     const call: FormCallRequest = { route: 'options', name: request.name, body: request.body };
     const callId = randomUUID();
-    const answer = await withFormCallRequester(request.askedBy, () =>
-      answeredOrProblem(this.logger, callId, async () => {
-        const body = parsedBody(request.body);
-        checkCalledField(service, 'projectForm', call, body);
-        return this.dispatched(callId, call, {
-          service,
-          form: 'projectForm',
-          stored: {},
-          placeOf: holdsNoSecrets,
-          body,
-          for: { tenantId: request.tenantId },
-        });
-      })
-    );
+    const answer = await answeredOrProblem(this.logger, callId, async () => {
+      const body = parsedBody(request.body);
+      checkCalledField(service, 'projectForm', call, body);
+      return this.dispatched(callId, call, {
+        service,
+        form: 'projectForm',
+        stored: {},
+        placeOf: holdsNoSecrets,
+        body,
+        for: { tenantId: request.tenantId, ...askedBy(request.askedBy) },
+      });
+    });
     if (!isNotSupported(answer) || !builtOnSdkOlderThan(service.home?.sdkVersion ?? null, projectlessOptionsSdk)) {
       return answer;
     }
@@ -324,7 +327,7 @@ export class FormCalls {
         placeOf: call.placeOf,
       })
     );
-    const response = await dispatchedOrRefused(service, () =>
+    const dispatch = () =>
       this.dispatcher.dispatch(service, {
         route: request.route,
         name: request.name,
@@ -335,7 +338,10 @@ export class FormCalls {
           ...(body.item === null ? {} : { item: body.item }),
         },
         ...(call.for ? { for: call.for } : {}),
-      })
+      });
+    const user = call.for?.user;
+    const response = await dispatchedOrRefused(service, () =>
+      user ? withFormCallRequester(user, dispatch) : dispatch()
     );
     checkServiceAnswer({ callId, service, response }, this.logger);
     return formCallAnswer(callId, service, request.route, response);

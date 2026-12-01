@@ -16,6 +16,8 @@ import { FakeQueue } from '../support/infra-fakes';
 import { createProject, createTenant, type TenantFixture } from '../support/project-fixtures';
 import { createPublicApiTestApp, type PublicApiTestApp } from '../public-api/support/app';
 
+const PUBLISHER = 'a-publisher-of-no-services';
+
 describe('Publish with data refusals', () => {
   let harness: PublicApiTestApp;
   let app: NestFastifyApplication;
@@ -32,7 +34,7 @@ describe('Publish with data refusals', () => {
       app.get(ProjectEnvironmentService),
       app.get(PublicUrlService),
       app.get(ProjectService),
-      { choices: async () => [] } as never,
+      { choices: async () => [], assertCarriable: async () => undefined } as never,
       app.get(ProjectEventsService),
       new PublishCancellations(),
       new FakeQueue() as never
@@ -78,7 +80,7 @@ describe('Publish with data refusals', () => {
     const projectId = await createProject(app, tenant);
 
     await expect(
-      publisher.publish(projectId, tenant.tenantId, { environmentId: production, withData: true })
+      publisher.publish(projectId, tenant.tenantId, { environmentId: production, withData: true }, PUBLISHER)
     ).rejects.toMatchObject({ response: { code: 'no-development-data' } });
   });
 
@@ -89,7 +91,7 @@ describe('Publish with data refusals', () => {
     await app.get(ProjectEnvironmentService).patch(development.id, { status: ProjectStatus.Starting });
 
     await expect(
-      publisher.publish(projectId, tenant.tenantId, { environmentId: production, withData: true })
+      publisher.publish(projectId, tenant.tenantId, { environmentId: production, withData: true }, PUBLISHER)
     ).rejects.toMatchObject({ response: { code: 'development-busy' } });
   });
 });

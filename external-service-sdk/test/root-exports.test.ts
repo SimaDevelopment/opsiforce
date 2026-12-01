@@ -8,6 +8,7 @@ import ts from 'typescript';
 const packageRoot = dirname(fileURLToPath(import.meta.resolve('@opsiforce/external-service-sdk/package.json')));
 
 const authorFacingRootExports = [
+  'AccessContext',
   'AnyServiceTypes',
   'AtomicServiceState',
   'Awaitable',
@@ -15,6 +16,7 @@ const authorFacingRootExports = [
   'CallOutcome',
   'CallerIdentity',
   'CallerKind',
+  'CanAccessProject',
   'ConfigurationChange',
   'ConfigurationHooks',
   'Configurations',
@@ -62,6 +64,7 @@ const authorFacingRootExports = [
   'Upstream',
   'UpstreamCredentials',
   'UpstreamOptions',
+  'UserSelection',
   'Verdict',
   'VisibleWhen',
   'WebhookContext',
@@ -70,6 +73,7 @@ const authorFacingRootExports = [
   'checkServiceManifest',
   'defineService',
   'outcomeHeader',
+  'pickerIncludes',
   'refusalStatuses',
   'route',
   'sdkVersion',

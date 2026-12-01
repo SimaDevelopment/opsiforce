@@ -21,15 +21,18 @@ import {
   platformOperator,
   type PersonFixture,
 } from '../support/external-service-fixtures';
-import { resolveCaller } from './support/gate-proxy';
+import { gatewayUrlOf, resolveCaller } from './support/gate-proxy';
 import { configurePlatformService, READY_FIXTURE_CRM, type GateCallerFixture } from './support/gate';
 import {
+  BOARDS_MANIFEST,
   consumerIn,
+  freePort,
   publishCustomService,
   READY_BOARDS,
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
+import { startSdk2ServicePod } from './support/sdk2-service-pod';
 
 const PUBLIC_URL = 'https://opsiforce.example.com';
 
@@ -46,6 +49,8 @@ describe("an Organization's Custom External Services next to the built-ins", () 
   let harness: ExternalServicesTestApp;
   let app: NestFastifyApplication;
   let storageRoot: string;
+  let backendUrl: string;
+  let podPort: number;
   let admin: PersonFixture;
   let service: PublishedService;
   let consumer: GateCallerFixture;
@@ -53,10 +58,13 @@ describe("an Organization's Custom External Services next to the built-ins", () 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
     storageRoot = await mkdtemp(join(tmpdir(), 'custom-resolution-'));
+    podPort = await freePort();
     harness = await createExternalServicesTestApp({
       env: { OPSIFORCE_PUBLIC_URL: PUBLIC_URL, STORAGE_MOUNT_PATH: storageRoot },
+      servicePodPort: podPort,
     });
     app = harness.app;
+    backendUrl = await harness.listen();
   });
 
   afterAll(async () => {
@@ -202,12 +210,20 @@ describe("an Organization's Custom External Services next to the built-ins", () 
 
       await saveCustomServiceConfiguration(app, admin, service.id, READY_BOARDS);
       const after = await app.inject({ method: 'GET', url: servicesUrl(), headers: configurer.headers });
-      const saved = await app.inject({
-        method: 'PUT',
-        url: `${servicesUrl()}/${service.id}/configuration`,
-        headers: configurer.headers,
-        payload: { values: { boardIds: ['b2'] } },
+      const pod = await startSdk2ServicePod({
+        gatewayKey: service.key,
+        gatewayUrl: gatewayUrlOf(backendUrl),
+        port: podPort,
+        manifest: BOARDS_MANIFEST,
       });
+      const saved = await app
+        .inject({
+          method: 'PUT',
+          url: `${servicesUrl()}/${service.id}/configuration`,
+          headers: configurer.headers,
+          payload: { values: { boardIds: ['b2'] } },
+        })
+        .finally(() => pod.close());
 
       expect(after.json().services).toContainEqual(
         expect.objectContaining({ id: service.id, slug: 'boards', origin: 'custom', state: 'available' })

@@ -50,7 +50,7 @@ export class PublishController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ) {
-    const project = await this.gate(projectId, tenant.tenantId, user);
+    const { userId, project } = await this.gated(projectId, tenant.tenantId, user);
     if (project.kind === EXTERNAL_SERVICE_CHAT_KIND) {
       throw new ConflictException({
         code: 'publish-from-service-page',
@@ -58,7 +58,7 @@ export class PublishController {
           'Publish an External Service from its page in Store → External Services, where you review what goes live',
       });
     }
-    return this.publishService.publish(projectId, tenant.tenantId, dto);
+    return this.publishService.publish(projectId, tenant.tenantId, dto, userId);
   }
 
   @Post('environments/:environmentId/cancel')
@@ -136,7 +136,11 @@ export class PublishController {
   }
 
   private async gate(projectId: string, tenantId: string, user: UserContext) {
+    return (await this.gated(projectId, tenantId, user)).project;
+  }
+
+  private async gated(projectId: string, tenantId: string, user: UserContext) {
     const userId = await this.userService.resolveUserId(user, tenantId);
-    return this.projectService.findOneForUser({ projectId, tenantId, userId });
+    return { userId, project: await this.projectService.findOneForUser({ projectId, tenantId, userId }) };
   }
 }

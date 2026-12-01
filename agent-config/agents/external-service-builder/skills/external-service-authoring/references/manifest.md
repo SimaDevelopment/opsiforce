@@ -9,6 +9,7 @@ which live in `service.ts`. `yarn check` runs every rule below and prints each p
 - Header
 - The two forms
 - Designing the settings
+- Who may use what: User pickers
 - Field catalog
 - Options
 - Events
@@ -63,6 +64,29 @@ which live in `service.ts`. `yarn check` runs every rule below and prints each p
 - A Project-form `secret` is a per-Project upstream account (each Project's own token), read by the
   upstream's `credentials`.
 
+## Who may use what: User pickers
+
+When the Organization gives a setting to some people only (who may pick a target, who may choose an
+access level that changes something), the Service form holds that choice in a **User picker**:
+
+```jsonc
+{ "key": "accounts", "type": "list", "label": "Accounts", "item": [
+    { "key": "name", "type": "text", "label": "Name", "required": true },
+    { "key": "token", "type": "secret", "label": "Token", "required": true },
+    { "key": "canUse", "type": "users", "label": "Who can use it", "default": { "mode": "all" } },
+    { "key": "canChange", "type": "users", "label": "Who can make changes with it" } ] }
+```
+
+- `users` lives in the **Service form only**, at the top or inside `list` items; `yarn check` refuses it
+  in the Project form, naming the field.
+- Its value is `{ "mode": "all" }` or `{ "mode": "selected", "userIds": [...] }` (platform user ids,
+  typed `UserSelection`). The admin picks people by name on the service's page; the service only ever
+  sees ids. A picker left empty includes no one, so a picker that widens reach has no default.
+- What a choice means is the service's business: the Project form's `options` handlers offer only what
+  the editing person is included in, and `canAccessProject` refuses a Project configuration the person
+  is not included in (`references/handlers.md`). A User picker without `canAccessProject` limits only
+  the dropdowns, never who opens a Project.
+
 ## Field catalog
 
 Common properties:
@@ -89,6 +113,7 @@ Common properties:
 | `secret` | a sealed string | `multiline`, `generate`; never a `default` |
 | `list` | items of one level | `item` (1–50 fields, sections allowed, no list inside), `maxItems` (default 100, at most 1000) |
 | `keyValue` | plain string pairs | `default`; at most 100 entries |
+| `users` | a User picker, Service form only | `default` (`{ "mode": "all" }`); no `placeholder` |
 | `section` | a group of fields | `title`, `description`, `collapsed`, `visibleWhen`, `fields`; values stay flat, sections do not nest |
 | `info` | a read-only line | exactly one of `text`, `template` or `call` |
 | `button` | an action in the form | `label`, `call`, `confirm` (`true` or a question) |

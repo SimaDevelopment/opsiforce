@@ -180,6 +180,7 @@ export interface CounterDeclaration {
 
 export interface FormHandlerContext<Types extends ServiceTypes = AnyServiceTypes> extends LookupSource {
   readonly caller: CallerIdentity;
+  readonly user: string | null;
   readonly form: FormName;
   readonly serviceConfiguration: Types['serviceConfiguration'];
   readonly projectConfiguration: Types['projectConfiguration'] | null;
@@ -187,6 +188,20 @@ export interface FormHandlerContext<Types extends ServiceTypes = AnyServiceTypes
   readonly service: ServiceHandle<Types>;
   note(fields: Record<string, unknown>): void;
 }
+
+export interface AccessContext<Types extends ServiceTypes = AnyServiceTypes> {
+  readonly user: string;
+  readonly caller: CallerIdentity;
+  readonly serviceConfiguration: Types['serviceConfiguration'];
+  readonly missingServiceFields: readonly string[];
+  allow(): Verdict;
+  notAllowed(refusal: { setting?: Types['settings']; message: string }): Verdict;
+}
+
+export type CanAccessProject<Types extends ServiceTypes = AnyServiceTypes> = (
+  projectConfiguration: Types['projectConfiguration'],
+  ctx: AccessContext<Types>
+) => Awaitable<Verdict>;
 
 export interface WebhookContext<Types extends ServiceTypes = AnyServiceTypes> extends LookupSource {
   readonly caller: CallerIdentity;
@@ -230,6 +245,7 @@ export interface ServiceDefinition<Types extends ServiceTypes = AnyServiceTypes>
   info?: Record<string, (draft: FormDraft, ctx: FormHandlerContext<Types>) => Awaitable<InfoResult>>;
   buttons?: Record<string, (draft: FormDraft, ctx: FormHandlerContext<Types>) => Awaitable<ButtonResult>>;
   hooks?: ConfigurationHooks<Types>;
+  canAccessProject?: CanAccessProject<Types>;
   webhook?: WebhookHandler<Types>;
   background?: (service: ServiceHandle<Types>, signal: AbortSignal) => unknown;
   refusal?: RefusalOverride;
@@ -372,6 +388,9 @@ export function defineService<Types extends ServiceTypes = AnyServiceTypes>(
     }
   }
   checkCounters(definition.counters ?? {});
+  if (definition.canAccessProject !== undefined && typeof definition.canAccessProject !== 'function') {
+    throw new ServiceDefinitionError('canAccessProject is a function of the Project configuration and ctx');
+  }
   const defined: DefinedService<Types> = Object.freeze({
     definition,
     manifest: check.manifest,

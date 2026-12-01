@@ -12,7 +12,7 @@ import {
   type SealingPlaceOf,
 } from './configuration-values';
 import { unsavedWithStoredSecrets } from './form-save';
-import { projectPlaceOf } from './project-configuration.store';
+import { projectConfigurationFromStored, projectPlaceOf } from './project-configuration.store';
 
 export interface DraftDelivery {
   form: readonly Field[];
@@ -88,6 +88,21 @@ export class ConfigurationDelivery {
         values: this.opened(entry.values, projectPlaceOf(service, entry.projectEnvironmentId)) as ConfigurationValues,
       })),
     };
+  }
+
+  forStoredProject(service: RegisteredService, stored: StoredProjectValues): ConfigurationValues {
+    return this.opened(stored.values, projectPlaceOf(service, stored.projectEnvironmentId)) as ConfigurationValues;
+  }
+
+  openedStored(
+    service: RegisteredService,
+    projectEnvironmentId: string,
+    stored: ConfigurationValues
+  ): ConfigurationValues {
+    return this.forStoredProject(service, {
+      projectEnvironmentId,
+      values: projectConfigurationFromStored(service, stored).values,
+    });
   }
 
   private hookChange(

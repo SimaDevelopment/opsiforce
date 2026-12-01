@@ -1,5 +1,6 @@
 import { Show, createSignal } from 'solid-js';
-import { crossedBudgetsOf, isAgentWaiting, isAgentWorking } from '~/api/agent-status';
+import { crossedBudgetsOf, isAgentWaiting, isAgentWorking, isProjectBlocked } from '~/api/agent-status';
+import { Lock } from '~/components/icons';
 import type { Project } from '~/api/client';
 import { budgetTone, rowBudgetSign } from '~/lib/budget-sign';
 import { cn } from '~/lib/cn';
@@ -25,7 +26,8 @@ export function ProjectCard(props: {
   onSettings?: () => void;
   onDeleted?: () => void;
 }) {
-  const isDisabled = () => props.project.status === 'disabled';
+  const isBlocked = () => isProjectBlocked(props.project.id);
+  const isDisabled = () => props.project.status === 'disabled' || isBlocked();
   const isFailed = () => props.project.status === 'failed';
   const isWaiting = () => isAgentWaiting(props.project.id);
   const budgetSign = () => rowBudgetSign(crossedBudgetsOf(props.project.id));
@@ -65,6 +67,7 @@ export function ProjectCard(props: {
   return (
     <div
       onClick={handleCardClick}
+      title={isBlocked() ? "You don't have access to this Project" : undefined}
       class={cn(
         'of-sb-card w-full text-left rounded-lg transition-all duration-150 group relative cursor-pointer',
         props.isActive ? 'of-sb-open-card' : 'hover:bg-sidebar-accent/60'
@@ -119,7 +122,13 @@ export function ProjectCard(props: {
           </Show>
           <Show when={!editing()}>
             <div class="flex items-center gap-1.5 mt-0.5 min-w-0 overflow-hidden">
-              <Show when={isDisabled()}>
+              <Show when={isBlocked()}>
+                <Lock
+                  class="h-3 w-3 text-sidebar-muted-foreground"
+                  aria-label="You don't have access to this Project"
+                />
+              </Show>
+              <Show when={props.project.status === 'disabled'}>
                 <span class="text-xs text-sidebar-muted-foreground">Disabled</span>
               </Show>
               <Show when={isFailed()}>

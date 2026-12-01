@@ -235,12 +235,20 @@ export class ServiceViews implements OnApplicationBootstrap {
     return this.read(this.platformService(id));
   }
 
-  async saveServiceConfiguration(id: string, values: unknown): Promise<SavedOperatorServiceView> {
-    return this.save(this.platformService(id), values);
+  async saveServiceConfiguration(
+    id: string,
+    values: unknown,
+    savedBy: string | null
+  ): Promise<SavedOperatorServiceView> {
+    return this.save(this.platformService(id), values, savedBy);
   }
 
-  async rotateServiceConfiguration(id: string, target: unknown): Promise<SavedOperatorServiceView> {
-    return this.rotate(this.platformService(id), target);
+  async rotateServiceConfiguration(
+    id: string,
+    target: unknown,
+    savedBy: string | null
+  ): Promise<SavedOperatorServiceView> {
+    return this.rotate(this.platformService(id), target, savedBy);
   }
 
   async retryServiceConfigurationHook(id: string): Promise<OperatorServiceView> {
@@ -268,12 +276,28 @@ export class ServiceViews implements OnApplicationBootstrap {
     return this.read(this.configuredCustom(custom));
   }
 
-  saveCustomServiceConfiguration(tenantId: string, id: string, values: unknown): Promise<SavedCustomServiceView> {
-    return this.save(this.customService(tenantId, id), values);
+  async requireTenantService(tenantId: string, id: string, managesCustomServices: boolean): Promise<void> {
+    if ((await this.availableBuiltIns(tenantId)).some((candidate) => candidate.id === id)) return;
+    if (managesCustomServices && (await this.customServices.findInTenant(tenantId, id))) return;
+    throw new NotFoundException(`No External Service ${id}`);
   }
 
-  rotateCustomServiceConfiguration(tenantId: string, id: string, target: unknown): Promise<SavedCustomServiceView> {
-    return this.rotate(this.customService(tenantId, id), target);
+  saveCustomServiceConfiguration(
+    tenantId: string,
+    id: string,
+    values: unknown,
+    savedBy: string | null
+  ): Promise<SavedCustomServiceView> {
+    return this.save(this.customService(tenantId, id), values, savedBy);
+  }
+
+  rotateCustomServiceConfiguration(
+    tenantId: string,
+    id: string,
+    target: unknown,
+    savedBy: string | null
+  ): Promise<SavedCustomServiceView> {
+    return this.rotate(this.customService(tenantId, id), target, savedBy);
   }
 
   retryCustomServiceConfigurationHook(tenantId: string, id: string): Promise<CustomServiceView> {
@@ -288,12 +312,22 @@ export class ServiceViews implements OnApplicationBootstrap {
     return this.read(this.developmentService(tenantId, id));
   }
 
-  saveDevelopmentConfiguration(tenantId: string, id: string, values: unknown): Promise<DevelopmentServiceView> {
-    return this.save(this.developmentService(tenantId, id), values);
+  saveDevelopmentConfiguration(
+    tenantId: string,
+    id: string,
+    values: unknown,
+    savedBy: string | null
+  ): Promise<DevelopmentServiceView> {
+    return this.save(this.developmentService(tenantId, id), values, savedBy);
   }
 
-  rotateDevelopmentConfiguration(tenantId: string, id: string, target: unknown): Promise<DevelopmentServiceView> {
-    return this.rotate(this.developmentService(tenantId, id), target);
+  rotateDevelopmentConfiguration(
+    tenantId: string,
+    id: string,
+    target: unknown,
+    savedBy: string | null
+  ): Promise<DevelopmentServiceView> {
+    return this.rotate(this.developmentService(tenantId, id), target, savedBy);
   }
 
   retryDevelopmentConfigurationHook(tenantId: string, id: string): Promise<DevelopmentServiceView> {
@@ -304,18 +338,27 @@ export class ServiceViews implements OnApplicationBootstrap {
     return this.discardHook(this.developmentService(tenantId, id));
   }
 
-  async copyProductionToDevelopment(tenantId: string, id: string): Promise<DevelopmentServiceView> {
+  async copyProductionToDevelopment(
+    tenantId: string,
+    id: string,
+    savedBy: string | null
+  ): Promise<DevelopmentServiceView> {
     const { service, owner, viewOf } = await this.developmentService(tenantId, id);
-    const saved = await this.saves.service(service, owner, async () => {
-      const copied = await this.store.copy(service, callersOwner({ tenantId }), owner);
-      if (!copied) {
-        throw new ConflictException({
-          code: 'nothing-to-copy',
-          message: 'The configuration callers use has not been saved yet, so there is nothing to copy.',
-        });
-      }
-      return copied;
-    });
+    const saved = await this.saves.service(
+      service,
+      owner,
+      async () => {
+        const copied = await this.store.copy(service, callersOwner({ tenantId }), owner);
+        if (!copied) {
+          throw new ConflictException({
+            code: 'nothing-to-copy',
+            message: 'The configuration callers use has not been saved yet, so there is nothing to copy.',
+          });
+        }
+        return copied;
+      },
+      savedBy
+    );
     return viewOf(saved.current, saved.hookFailure);
   }
 
@@ -324,18 +367,28 @@ export class ServiceViews implements OnApplicationBootstrap {
     return viewOf(await this.store.read(service, owner), await this.saveHooks.failureOf(service, owner));
   }
 
-  private async save<View>(lookup: ConfiguredServiceLookup<View>, values: unknown): Promise<WithRevealed<View>> {
+  private async save<View>(
+    lookup: ConfiguredServiceLookup<View>,
+    values: unknown,
+    savedBy: string | null
+  ): Promise<WithRevealed<View>> {
     const configured = await lookup;
     const { service, owner } = configured;
-    return this.savedView(configured, () => this.store.saveAndReport(service, owner, values));
+    return this.savedView(configured, savedBy, () => this.store.saveAndReport(service, owner, values));
   }
 
-  private async rotate<View>(lookup: ConfiguredServiceLookup<View>, target: unknown): Promise<WithRevealed<View>> {
+  private async rotate<View>(
+    lookup: ConfiguredServiceLookup<View>,
+    target: unknown,
+    savedBy: string | null
+  ): Promise<WithRevealed<View>> {
     const configured = await lookup;
     const { service, owner } = configured;
     const current = await this.store.read(service, owner);
     const rotate = rotationTarget(service.manifest.serviceForm ?? [], current.values, target);
-    return this.savedView(configured, () => this.store.saveAndReport(service, owner, current.values, { rotate }));
+    return this.savedView(configured, savedBy, () =>
+      this.store.saveAndReport(service, owner, current.values, { rotate })
+    );
   }
 
   private async retry<View>(lookup: ConfiguredServiceLookup<View>): Promise<View> {
@@ -352,9 +405,10 @@ export class ServiceViews implements OnApplicationBootstrap {
 
   private async savedView<View>(
     { service, owner, viewOf }: ConfiguredService<View>,
+    savedBy: string | null,
     save: () => Promise<ServiceConfigurationSave>
   ): Promise<WithRevealed<View>> {
-    const saved = await this.saves.service(service, owner, save);
+    const saved = await this.saves.service(service, owner, save, savedBy);
     return { ...(await viewOf(saved.current, saved.hookFailure)), revealed: saved.revealed };
   }
 

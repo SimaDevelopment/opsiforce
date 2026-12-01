@@ -36,6 +36,13 @@ import { Doorbell } from './doorbell/doorbell';
 import { FormCalls } from './gate/form-calls';
 import { GateCallers } from './gate/gate-caller';
 import { HookCalls } from './gate/hook-calls';
+import { TenantUsersController } from './http/tenant-users.controller';
+import { AllowedUsersController } from './http/allowed-users.controller';
+import { AccessQuestions } from './access/access-questions';
+import { ConfigurationWriteCheck } from './access/configuration-write-check';
+import { ProjectAccessCheck } from './access/project-access-check';
+import { RememberedAccessAnswers } from './access/remembered-access-answers';
+import { ProjectAccess } from '../project/project-access';
 import { EventDeliveries } from './inbound/event-deliveries';
 import { EventDeliveryCap } from './inbound/event-delivery-cap';
 import { EventDeliveryStatus } from './inbound/event-delivery-status';
@@ -80,8 +87,15 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
     GateController,
     ConfigurationFetchController,
     EventDeliveriesController,
+    TenantUsersController,
+    AllowedUsersController,
   ],
   providers: [
+    ProjectAccessCheck,
+    { provide: ProjectAccess, useExisting: ProjectAccessCheck },
+    RememberedAccessAnswers,
+    AccessQuestions,
+    ConfigurationWriteCheck,
     BuiltInRecords,
     BuiltInsAdapter,
     PublicApiService,
@@ -150,6 +164,7 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
     { provide: PROJECT_LIFECYCLE, useExisting: ExternalServicesProjectLifecycle },
   ],
   exports: [
+    ProjectAccess,
     BuiltInsAdapter,
     EventDeliveries,
     ServiceDefaultEnvironments,

@@ -72,13 +72,18 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
       window.location.reload();
       throw new Error('Unauthorized');
     }
-    if (res.status === 403 && window.location.pathname !== '/permission-denied') {
+    const text = await res.text().catch(() => '');
+    const refusal = parseApiError(text, res.status, `Error: ${res.status}`);
+    if (
+      res.status === 403 &&
+      !REFUSALS_SHOWN_IN_PLACE.has(refusal.code ?? '') &&
+      window.location.pathname !== '/permission-denied'
+    ) {
       localStorage.removeItem('tenant');
       window.location.href = '/permission-denied';
       throw new Error('Forbidden');
     }
-    const text = await res.text().catch(() => '');
-    throw parseApiError(text, res.status, `Error: ${res.status}`);
+    throw refusal;
   }
   const text = await res.text();
   return text ? JSON.parse(text) : (undefined as T);
@@ -106,6 +111,21 @@ export interface Tenant {
 export type ProjectStatus = 'starting' | 'active' | 'suspended' | 'disabled' | 'failed';
 
 export type AgentStatus = 'working' | 'idle';
+
+export type ProjectAccess = 'blocked' | 'unknown';
+
+export const PROJECT_ACCESS_BLOCKED = 'project-access-blocked';
+
+export const CONFIGURATION_NOT_ALLOWED = 'configuration-not-allowed';
+
+export const AGENT_SERVICE_SETTINGS_NOT_ALLOWED = 'agent-service-settings-not-allowed';
+
+const REFUSALS_SHOWN_IN_PLACE = new Set([
+  PROJECT_ACCESS_BLOCKED,
+  CONFIGURATION_NOT_ALLOWED,
+  AGENT_SERVICE_SETTINGS_NOT_ALLOWED,
+  'not-allowed-to-use-service',
+]);
 
 export type RequestLogMode = 'off' | 'metadata' | 'full';
 
@@ -173,6 +193,7 @@ export interface Project {
   agentStatus?: AgentStatus;
   /** A chat in this Project is waiting for an answer or a permission. */
   waitingForInput?: boolean;
+  access?: ProjectAccess;
   lastPromptAt: string | null;
   lastActivityAt: string;
   createdAt: string;

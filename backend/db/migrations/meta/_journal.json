@@ -680,6 +680,13 @@
       "when": 1792200003005,
       "tag": "0096_out-of-budget",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1792200004005,
+      "tag": "0097_external-service-allowed-users",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { Show, createSignal, type Accessor, type JSX } from 'solid-js';
 import type { Field } from '@opsiforce/external-service-sdk/forms';
-import { ApiError } from '~/api/client';
+import { ApiError, CONFIGURATION_NOT_ALLOWED } from '~/api/client';
 import {
   withRevealed,
   type ConfigurationIssue,
@@ -92,6 +92,17 @@ export interface ConfigurationForm {
   submit: () => Promise<void>;
 }
 
+function refusedSettingOf(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.code !== CONFIGURATION_NOT_ALLOWED) return null;
+  return typeof error.details.setting === 'string' ? error.details.setting : null;
+}
+
+function scrollToField(key: string): void {
+  requestAnimationFrame(() =>
+    document.querySelector(`[data-field-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'center' })
+  );
+}
+
 export function useConfigurationForm<View>(options: ConfigurationFormOptions<View>): ConfigurationForm {
   const draft = createFormDraft(options.form, options.initial, options.missing);
   const labels = createLabelBook(options.form, options.labels ?? {});
@@ -120,6 +131,11 @@ export function useConfigurationForm<View>(options: ConfigurationFormOptions<Vie
         draft.showServerIssues(issues as ConfigurationIssue[]);
         setFailure(INVALID_VALUES_MESSAGE);
         return;
+      }
+      const refusedSetting = refusedSettingOf(error);
+      if (refusedSetting) {
+        draft.showServerIssues([{ pointer: `/${refusedSetting}`, message: (error as ApiError).message }]);
+        scrollToField(refusedSetting);
       }
       setFailure((error instanceof Error && error.message) || options.saveFailedMessage);
       return;

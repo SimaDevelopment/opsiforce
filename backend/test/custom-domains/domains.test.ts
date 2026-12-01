@@ -25,6 +25,8 @@ import {
 } from '../support/project-fixtures';
 import { FakePublicDns } from './support/fake-public-dns';
 
+const PUBLISHER = 'a-publisher-of-no-services';
+
 vi.mock('../../src/common/k8s-client', async () => {
   const { fakeKube } = await import('./support/fake-kube.js');
   return { loadKubeConfig: () => ({ makeApiClient: () => fakeKube }) };
@@ -452,7 +454,7 @@ describe('copies of an App', () => {
 
     const job = await app
       .get(PublishService)
-      .publish(source.projectId, source.tenant.tenantId, { environmentId: await productionOf(source) });
+      .publish(source.projectId, source.tenant.tenantId, { environmentId: await productionOf(source) }, PUBLISHER);
 
     const published = await list(environmentOf(source, source.projectId, job.projectEnvironmentId));
     expect(published.statusCode, published.body).toBe(200);

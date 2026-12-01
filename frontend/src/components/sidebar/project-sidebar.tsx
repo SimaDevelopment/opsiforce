@@ -5,7 +5,7 @@ import { isSortable } from '@dnd-kit/solid/sortable';
 import { useQueryClient } from '@tanstack/solid-query';
 import { toast } from '~/lib/toast';
 import { type Folder, type Project } from '~/api/client';
-import { limitRefusalMessage } from '~/api/limits';
+import { createRefusalMessage } from '~/api/limits';
 import { usePermissions } from '~/api/permissions';
 import { useAgents } from '~/api/agents';
 import { useAgentStatusStream } from '~/api/agent-status';
@@ -213,7 +213,7 @@ export function ProjectSidebar() {
       toast.success('Project created');
       navigateToProject(project.id);
     } catch (err) {
-      toast.error(limitRefusalMessage(err, 'Failed to create project'));
+      toast.error(createRefusalMessage(err, 'Failed to create project'));
     }
   };
 
@@ -223,7 +223,7 @@ export function ProjectSidebar() {
         toast.success('Project created');
         navigateToProject(project.id);
       },
-      onError: (err) => toast.error(limitRefusalMessage(err, 'Failed to create project')),
+      onError: (err) => toast.error(createRefusalMessage(err, 'Failed to create project')),
     });
 
   const handleWorkspaceReorder = (initialIndex: number, index: number) => {

@@ -55,6 +55,8 @@ function fieldValueType(field: ValueField): string {
       return 'Secret';
     case 'keyValue':
       return 'Record<string, string>';
+    case 'users':
+      return 'UserSelection';
     case 'list':
       return `Array<${formType(field.item, true)}>`;
   }

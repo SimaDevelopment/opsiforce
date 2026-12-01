@@ -96,6 +96,7 @@ describe('Agent Status from run observations', () => {
       projectId: project.projectId,
       agentStatus: 'idle',
       waitingForInput: false,
+      access: 'unknown',
     });
     stream.close();
   });

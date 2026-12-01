@@ -110,6 +110,10 @@ function withoutLabelsOf(labels: ValueLabels, ids: ReadonlySet<string>): ValueLa
   );
 }
 
+export interface ProjectSaveOptions extends SaveOptions {
+  admit?: (prepared: ConfigurationValues) => Promise<void>;
+}
+
 @Injectable()
 export class ProjectConfigurationStore {
   constructor(
@@ -194,7 +198,7 @@ export class ProjectConfigurationStore {
     service: RegisteredService,
     projectEnvironmentId: string,
     submitted: unknown,
-    options: SaveOptions = {}
+    options: ProjectSaveOptions = {}
   ): Promise<ProjectConfigurationSave> {
     if (!isPlainValues(submitted)) {
       throw new InvalidConfigurationError([{ pointer: '/', message: 'must be an object of field values' }]);
@@ -233,8 +237,11 @@ export class ProjectConfigurationStore {
             newItemId: itemIds.next,
           });
         },
-        write: (formValues) =>
-          this.write(tx, service, projectEnvironmentId, { ...formValues.values, ...reserved } as JsonObject),
+        write: async (formValues) => {
+          const prepared = { ...formValues.values, ...reserved } as JsonObject;
+          await options.admit?.(prepared);
+          return this.write(tx, service, projectEnvironmentId, prepared);
+        },
       });
       return {
         previous: stored ? projectConfigurationFromStored(service, stored) : null,
@@ -315,11 +322,13 @@ export class ProjectConfigurationStore {
   async carry(
     service: RegisteredService,
     sourceEnvironmentId: string,
-    targetEnvironmentId: string
+    targetEnvironmentId: string,
+    admit?: (source: ConfigurationValues) => Promise<void>
   ): Promise<CarriedProjectConfiguration | null> {
     return db.transaction(async (tx) => {
       const source = await this.storedForUpdate(tx, service, sourceEnvironmentId);
       if (!source) return null;
+      await admit?.(source);
       const target = await this.storedForUpdate(tx, service, targetEnvironmentId);
       const { [labelsKey]: labels, ...formValues } = source;
       const form = service.manifest.projectForm ?? [];

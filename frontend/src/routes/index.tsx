@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/solid-router';
 import { createSignal, For, Show } from 'solid-js';
 import { toast } from '~/lib/toast';
 import { type Project } from '~/api/client';
-import { limitRefusalMessage } from '~/api/limits';
+import { createRefusalMessage } from '~/api/limits';
 import { useCreateDefaultProject } from '~/api/default-project-target';
 import { usePermissions } from '~/api/permissions';
 import { EXAMPLES, type Example } from '~/data/examples';
@@ -58,7 +58,7 @@ function HomePage() {
       toast.success('Project created');
       goToProject(project);
     } catch (err) {
-      toast.error(limitRefusalMessage(err, 'Failed to create project'));
+      toast.error(createRefusalMessage(err, 'Failed to create project'));
     }
   };
 
@@ -130,10 +130,7 @@ function HomePage() {
 
             <Show when={canImport()}>
               <div class="-mt-6 flex justify-center">
-                <button
-                  onClick={() => setImportOpen(true)}
-                  class="of-chip of-chip-btn fr"
-                >
+                <button onClick={() => setImportOpen(true)} class="of-chip of-chip-btn fr">
                   <Upload size={13} />
                   <span>Import a project export file</span>
                 </button>

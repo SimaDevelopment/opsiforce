@@ -176,7 +176,21 @@ export class PublishProcessor extends WorkerHost {
 
       const report: PublishReportLine[] = [
         ...(appDataReplaced ? [{ kind: 'app-data', outcome: 'replaced' } as const] : []),
-        ...(await this.projectConfigurationCarry.carry(devEnv.id, data.projectEnvironmentId, data.serviceIds)),
+        ...(await this.projectConfigurationCarry.carry(
+          devEnv.id,
+          data.projectEnvironmentId,
+          data.serviceIds,
+          data.publisherId && data.environmentSlug
+            ? {
+                publisher: { tenantId: data.tenantId, userId: data.publisherId },
+                target: {
+                  projectId: data.projectId,
+                  projectEnvironmentId: data.projectEnvironmentId,
+                  environment: data.environmentSlug,
+                },
+              }
+            : null
+        )),
         ...(await this.environmentSkills.carry(devEnv.id, data.projectEnvironmentId)),
       ];
       await this.setStatus(data.publishJobId, PublishStatus.Migrating, { report });

@@ -1,10 +1,11 @@
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, untrack, type JSX } from 'solid-js';
+import { useQueryClient } from '@tanstack/solid-query';
 import { useNavigate } from '@tanstack/solid-router';
 import { usePermissions } from '~/api/permissions';
-import { onAppServing, onEnvironmentIdle } from '~/api/agent-status';
+import { markProjectBlocked, onAppServing, onEnvironmentIdle } from '~/api/agent-status';
 import { createDesktopSessions } from '~/api/desktops';
 import { ApiError } from '~/api/client';
-import { useProjectStatus } from '~/api/projects';
+import { accessRefusalsOf, projectKeys, useProject, useProjectStatus } from '~/api/projects';
 import { useProjectEnvironments } from '~/api/environments';
 import { deletionCoversPath } from '~/api/files';
 import {
@@ -22,6 +23,7 @@ import { ProjectTabsContext } from '~/components/project/project-tabs-context';
 import { ProjectUsersTab } from '~/components/project/users/project-users-tab';
 import { ProjectPreviewPanel, type FilePreviewRequest } from '~/components/project/preview';
 import {
+  ProjectBlocked,
   ProjectConnecting,
   ProjectConnectionProblem,
   ProjectDisabled,
@@ -51,6 +53,39 @@ export interface ProjectViewProps extends ProjectSurfaceSlots {
 }
 
 export function ProjectView(props: ProjectViewProps) {
+  const qc = useQueryClient();
+  const project = useProject(() => props.projectId);
+  const refusals = () => accessRefusalsOf(project.error);
+
+  createEffect(
+    on(refusals, (blocked) => {
+      if (!blocked) return;
+      if (blocked.some((reason) => reason.kind !== 'unavailable')) markProjectBlocked(props.projectId);
+      const detail = projectKeys.detail(props.projectId);
+      qc.removeQueries({
+        queryKey: detail,
+        predicate: (query) => query.queryKey.length > detail.length,
+      });
+    })
+  );
+
+  return (
+    <Show
+      when={refusals()}
+      fallback={
+        <Show when={project.data || project.error} fallback={<ProjectConnecting starting={false} />}>
+          <OpenProjectView {...props} />
+        </Show>
+      }
+    >
+      {(reasons) => (
+        <ProjectBlocked reasons={reasons()} retrying={project.isFetching} onRetry={() => void project.refetch()} />
+      )}
+    </Show>
+  );
+}
+
+function OpenProjectView(props: ProjectViewProps) {
   const navigate = useNavigate();
   const jobDock = useJobDock();
   const { hasPermission } = usePermissions();

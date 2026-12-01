@@ -39,7 +39,8 @@ export class ConfigurationSaves {
   async service(
     service: RegisteredService,
     owner: ConfigurationOwner,
-    save: () => Promise<ServiceConfigurationSave>
+    save: () => Promise<ServiceConfigurationSave>,
+    savedBy: string | null
   ): Promise<SavedServiceConfiguration> {
     const reachesCallers = owner.environment === null;
     const wasAvailable = reachesCallers && (await this.availability.isAvailable(service));
@@ -47,10 +48,12 @@ export class ConfigurationSaves {
     if (reachesCallers && isAvailable(saved.current) !== wasAvailable) {
       await this.serviceSkillReach.reachEnvironmentsOf(service);
     }
-    const hookFailure = await this.serviceHooks.saved(service, owner, {
-      previous: saved.previous?.values ?? null,
-      current: saved.current.values,
-    });
+    const hookFailure = await this.serviceHooks.saved(
+      service,
+      owner,
+      { previous: saved.previous?.values ?? null, current: saved.current.values },
+      savedBy
+    );
     for (const cascaded of saved.cascaded) {
       this.logger.log(
         `Removed deleted ${service.slug} list items from the Project configuration of ${cascaded.projectEnvironmentId}`
@@ -63,11 +66,12 @@ export class ConfigurationSaves {
   async project(
     service: RegisteredService,
     projectEnvironmentId: string,
-    save: () => Promise<ProjectConfigurationSave>
+    save: () => Promise<ProjectConfigurationSave>,
+    savedBy: string | null
   ): Promise<SavedProjectConfiguration> {
     const saved = await save();
     await this.deliverOnFirstSave(projectEnvironmentId, saved.previous);
-    const hookFailure = await this.projectHooks.saved(service, projectEnvironmentId, saved);
+    const hookFailure = await this.projectHooks.saved(service, projectEnvironmentId, saved, savedBy);
     return { ...saved, hookFailure };
   }
 

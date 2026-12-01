@@ -83,6 +83,8 @@ What every service's unit tests cover:
 4. One request outside every group: *not supported* (`test/service.test.ts` has it), and each refuse row.
 5. Each form handler, hook and Event type the service has (`references/handlers.md`,
    `references/inbound.md`).
+6. With a User picker, `canAccessProject` for one person allowed and one refused per picker, and the
+   `options` it shares a helper with, asked as each of them (`references/handlers.md`).
 
 Assert what a caller sees: status, the two headers, what the fake received. Leave the upstream's answer
 shapes to the upstream.

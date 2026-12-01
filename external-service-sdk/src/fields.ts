@@ -212,6 +212,25 @@ const buttonField = z
   )
   .meta({ id: 'ButtonField' });
 
+export const userSelectionSchema = z
+  .discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('all') }),
+    z.strictObject({ mode: z.literal('selected'), userIds: z.array(z.string().min(1).max(200)).max(1000) }),
+  ])
+  .meta({ id: 'UserSelection' });
+
+const usersField = z
+  .strictObject(
+    {
+      ...shared,
+      type: z.literal('users'),
+      required: z.boolean().optional(),
+      default: userSelectionSchema.optional(),
+    },
+    { error: fieldTypeError }
+  )
+  .meta({ id: 'UsersField' });
+
 const leafFields = [
   textField,
   textareaField,
@@ -222,6 +241,7 @@ const leafFields = [
   multiselectField,
   secretField,
   keyValueField,
+  usersField,
   infoField,
   buttonField,
 ] as const;
@@ -286,6 +306,7 @@ export const fieldTypes = [
   'secret',
   'list',
   'keyValue',
+  'users',
   'section',
   'info',
   'button',
@@ -298,5 +319,6 @@ export const formSchema = z.array(fieldSchema).max(100);
 export type Field = z.infer<typeof fieldSchema>;
 export type FieldType = Field['type'];
 export type Form = Field[];
+export type UserSelection = z.infer<typeof userSelectionSchema>;
 export type OptionsSource = z.infer<typeof optionsSourceSchema>;
 export type VisibleWhen = z.infer<typeof visibleWhenSchema>;

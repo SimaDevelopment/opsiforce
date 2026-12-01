@@ -28,6 +28,8 @@ import {
 } from '../support/project-fixtures';
 import { waitFor } from '../support/wait-for';
 
+const PUBLISHER = 'a-publisher-of-no-services';
+
 const CONTROL_TOKEN = 'proxy-control-token-for-readable-app-url-tests';
 const APPS = 'apps.readable.test';
 
@@ -227,7 +229,7 @@ describe('copying the App Slug', () => {
 
     const job = await app
       .get(PublishService)
-      .publish(dev.projectId, dev.tenant.tenantId, { environmentId: production });
+      .publish(dev.projectId, dev.tenant.tenantId, { environmentId: production }, PUBLISHER);
     const prod = { ...dev, environmentId: job.projectEnvironmentId };
     expect(job.publicUrl).toBeNull();
     expect(await publicUrlOf(prod)).toBeNull();
@@ -258,7 +260,7 @@ describe('copying the App Slug', () => {
     const production = await registryEnvironment(dev.tenant, PRODUCTION_ENVIRONMENT_SLUG);
     const job = await app
       .get(PublishService)
-      .publish(dev.projectId, dev.tenant.tenantId, { environmentId: production });
+      .publish(dev.projectId, dev.tenant.tenantId, { environmentId: production }, PUBLISHER);
     const prod = { ...dev, environmentId: job.projectEnvironmentId };
 
     await reportLive(prod, 'Warehouse');
@@ -300,7 +302,7 @@ describe('a copied App Slug that would overflow the 63-character label', () => {
   async function publishedLive(dev: ProjectEnvironmentFixture, registryEnvironmentId: string) {
     const job = await app
       .get(PublishService)
-      .publish(dev.projectId, dev.tenant.tenantId, { environmentId: registryEnvironmentId });
+      .publish(dev.projectId, dev.tenant.tenantId, { environmentId: registryEnvironmentId }, PUBLISHER);
     const published = { ...dev, environmentId: job.projectEnvironmentId };
     await reportLive(published, 'Anything');
     return published;

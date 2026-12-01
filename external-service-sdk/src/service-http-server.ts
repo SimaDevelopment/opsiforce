@@ -52,6 +52,7 @@ export class ServiceStartError extends Error {
 
 export const configurationsNotAvailable: ConfigurationSource = {
   forCaller: () => Promise.reject(new Error('the configuration fetch is not available in this runtime yet')),
+  freshForCaller: () => Promise.reject(new Error('the configuration fetch is not available in this runtime yet')),
   service: () => Promise.reject(new Error('the configuration fetch is not available in this runtime yet')),
   projectConfigurations: () =>
     Promise.reject(new Error('the configuration fetch is not available in this runtime yet')),

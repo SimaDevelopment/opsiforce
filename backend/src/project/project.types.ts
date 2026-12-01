@@ -1,6 +1,7 @@
 import type { ProjectKindValue } from '../../db/schema';
 import type { PodClassSelection } from '../pod/pod-classes';
 import type { CreatedProjectsCap } from './project-limit';
+import type { SidebarAccess } from '../external-services/access/access-refusal';
 
 export const ProjectStatus = {
   Starting: 'starting',
@@ -137,6 +138,7 @@ export interface ProjectResponse {
   environmentIds: string[];
   agentStatus?: AgentStatus;
   waitingForInput?: boolean;
+  access?: SidebarAccess;
   lastPromptAt: Date | null;
   lastActivityAt: Date;
   createdAt: Date;

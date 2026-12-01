@@ -172,7 +172,12 @@ export class PublishService implements OnApplicationBootstrap {
     };
   }
 
-  async publish(projectId: string, tenantId: string, dto: PublishDto): Promise<PublishJobResponse> {
+  async publish(
+    projectId: string,
+    tenantId: string,
+    dto: PublishDto,
+    publisherId: string | null
+  ): Promise<PublishJobResponse> {
     if (!dto || typeof dto.environmentId !== 'string') {
       throw new BadRequestException("'environmentId' is required");
     }
@@ -196,9 +201,9 @@ export class PublishService implements OnApplicationBootstrap {
     const existing = instances.find((i) => i.environmentId === dto.environmentId);
     const isFirstPublish = !existing || existing.deployedCommitSha === null;
     const projectEnvironmentId = existing?.id ?? crypto.randomUUID();
+    const devEnv = await this.projectEnvironmentService.findDefaultByProjectId(projectId);
 
     if (!existing) {
-      const devEnv = await this.projectEnvironmentService.findDefaultByProjectId(projectId);
       try {
         await this.projectEnvironmentService.create({
           id: projectEnvironmentId,
@@ -214,6 +219,27 @@ export class PublishService implements OnApplicationBootstrap {
       } catch (err) {
         if (isProjectEnvironmentConflict(err)) {
           throw new ConflictException(PUBLISH_IN_PROGRESS);
+        }
+        throw err;
+      }
+    }
+
+    if (publisherId !== null) {
+      try {
+        await this.projectConfigurationCarry.assertCarriable(
+          { tenantId, userId: publisherId },
+          devEnv.id,
+          { projectId, projectEnvironmentId, environment: registryEnv.slug },
+          dto.serviceIds ?? null
+        );
+      } catch (err) {
+        if (!existing) {
+          await this.dropUnadoptedTarget({
+            id: projectEnvironmentId,
+            projectId,
+            tenantId,
+            directory: `projects/${projectEnvironmentId}`,
+          });
         }
         throw err;
       }
@@ -256,6 +282,8 @@ export class PublishService implements OnApplicationBootstrap {
           scheduleIds: dto.scheduleIds ?? [],
           serviceIds: dto.serviceIds ?? null,
           withData: dto.withData === true,
+          publisherId,
+          environmentSlug: registryEnv.slug,
         },
         { jobId: publishJobId, attempts: 1, removeOnComplete: true, removeOnFail: 1000 }
       );
@@ -277,6 +305,23 @@ export class PublishService implements OnApplicationBootstrap {
 
   private workspacePath(directory: string): string {
     return path.join(this.storageMountPath, directory);
+  }
+
+  private async dropUnadoptedTarget(target: {
+    id: string;
+    projectId: string;
+    tenantId: string;
+    directory: string;
+  }): Promise<void> {
+    await db.transaction(async (tx) => {
+      await lockProjectGit(tx, target.projectId);
+      const [adopted] = await tx
+        .select({ id: projectPublishJobs.id })
+        .from(projectPublishJobs)
+        .where(eq(projectPublishJobs.projectEnvironmentId, target.id))
+        .limit(1);
+      if (!adopted) await this.projectEnvironmentService.delete(target, tx);
+    });
   }
 
   private async abandonJob(jobId: string, createdEnvironmentId: string | null): Promise<void> {

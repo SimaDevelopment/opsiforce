@@ -35,6 +35,8 @@ export interface PublishJobData {
   scheduleIds: string[];
   serviceIds: string[] | null;
   withData: boolean;
+  publisherId?: string | null;
+  environmentSlug?: string;
 }
 
 export interface PublishDto {

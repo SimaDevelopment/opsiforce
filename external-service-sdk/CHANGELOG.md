@@ -2,6 +2,13 @@
 
 Minor versions only add optional things; a service written for `2.0.0` runs on every `2.x`. A change that breaks the wire or the manifest is a new `sdk` major.
 
+## 2.3.0
+
+- A User picker: `"type": "users"` in the Service form, at the top or inside `list` items, never in the Project form (`check` refuses it there, naming the field). Its value is `{ "mode": "all" }` or `{ "mode": "selected", "userIds": [<platform user id>…] }`, typed `UserSelection` in `service.types.ts`. `pickerIncludes(value, user)` says whether a value includes a person: `all` includes anyone, `selected` the listed ids, a missing or malformed value or no person no one.
+- A `platform` Caller identity may name the person behind it, `user` (an id only); `options`, `info`, `buttons` and `hooks` read it as `ctx.user`, `null` when no person is named. A `call` identity naming a person is refused *unidentified*.
+- `canAccessProject(projectConfiguration, ctx)`, optional: may this user open a Project with this Project configuration? `ctx` has `user`, `serviceConfiguration`, `missingServiceFields`, `caller`, `allow()` and `notAllowed({ setting?, message })` (at most 300 characters). It answers the platform at `POST /.well-known/opsiforce/access`, before the not-connected and incomplete guards; with no handler the answer is allowed, and a throw, a timeout (5 s) or any other answer fails closed. The answer gets a Call log row (route `access`).
+- `testService(…).canAccessProject({ user, projectConfiguration, serviceConfiguration? })` asks it in a test, and `testService(…, { user })` names that person on every form call and hook.
+
 ## 2.2.0
 
 - A Project-form `options` handler also answers with no ProjectEnvironment: the platform asks it for choices on an Agent's Service settings, outside any Project. Its `ctx.caller` names no Project and `ctx.projectConfiguration` is `null`; list what the Service configuration reaches. Project-form `info` and `buttons` calls still need a ProjectEnvironment.

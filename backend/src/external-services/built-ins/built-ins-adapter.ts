@@ -87,14 +87,16 @@ export class BuiltInsAdapter {
   }
 
   private configurationSourceOf(service: AdaptedBuiltIn): ConfigurationSource {
+    const forCaller: ConfigurationSource['forCaller'] = (caller) =>
+      this.configurations.forCopy(
+        service,
+        caller.projectEnvironmentId === undefined
+          ? null
+          : { tenantId: caller.tenantId, projectEnvironmentId: caller.projectEnvironmentId }
+      );
     return {
-      forCaller: (caller) =>
-        this.configurations.forCopy(
-          service,
-          caller.projectEnvironmentId === undefined
-            ? null
-            : { tenantId: caller.tenantId, projectEnvironmentId: caller.projectEnvironmentId }
-        ),
+      forCaller,
+      freshForCaller: forCaller,
       service: async () => (await this.configurations.forCopy(service, null)).serviceConfiguration,
       projectConfigurations: () => this.configurations.projectConfigurationsOf(service),
     };

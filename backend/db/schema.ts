@@ -902,7 +902,25 @@ export const externalServiceProjectConfigs = pgTable(
   ],
 )
 
-export type ExternalServiceCallOutcomeValue = "handled" | "not supported" | "not allowed" | "failed"
+export type ExternalServiceAllowedUsersSelection = { mode: "all" } | { mode: "selected"; userIds: string[] }
+
+export const externalServiceAllowedUsers = pgTable(
+  "external_service_allowed_users",
+  {
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    externalServiceId: text("external_service_id")
+      .references(() => externalServices.id, { onDelete: "cascade" })
+      .notNull(),
+    selection: jsonb("selection").$type<ExternalServiceAllowedUsersSelection>().notNull(),
+    updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.tenantId, table.externalServiceId] })],
+)
+
+export type ExternalServiceCallOutcomeValue ="handled" | "not supported" | "not allowed" | "failed"
 
 export type ExternalServiceCallerKindValue = "call" | "platform"
 

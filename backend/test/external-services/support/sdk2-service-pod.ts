@@ -59,7 +59,7 @@ export interface Sdk2PodHook {
   projectConfiguration: Record<string, unknown> | null;
 }
 
-export type Sdk2PodHandlers = Pick<ServiceDefinition, 'options' | 'info' | 'buttons' | 'hooks'>;
+export type Sdk2PodHandlers = Pick<ServiceDefinition, 'options' | 'info' | 'buttons' | 'hooks' | 'canAccessProject'>;
 
 export interface Sdk2ServicePod {
   url: string;

@@ -4,6 +4,7 @@ import { db } from '../../db';
 import { projectEnvironments } from '../../db/schema';
 import type { DbExecutor } from '../common/locks';
 import { GatewayKeyService } from '../gateway/gateway-key.service';
+import type { ProjectViewer } from '../project/project-access';
 import type { ProjectLifecycle } from '../project/project-lifecycle';
 import { ServiceConsumers } from './configuration/service-consumers';
 import { CustomServiceRepository } from './custom/custom-service.repository';
@@ -25,6 +26,10 @@ export class ExternalServicesProjectLifecycle implements ProjectLifecycle {
     private readonly gatewayKeys: GatewayKeyService,
     private readonly gate: GateEviction
   ) {}
+
+  creating(creator: ProjectViewer, agentId: string): Promise<void> {
+    return this.configurationsAtCreate.assertAgentSettingsAllowed(creator, agentId);
+  }
 
   async created(projectEnvironmentId: string): Promise<void> {
     await this.configurationsAtCreate.startConfigurations(projectEnvironmentId);

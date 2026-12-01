@@ -44,6 +44,7 @@ const valueFieldTypes = new Set<FieldType>([
   'secret',
   'list',
   'keyValue',
+  'users',
 ]);
 const templateFieldTypes = new Set<FieldType>(['text', 'textarea', 'number', 'toggle', 'radio', 'select']);
 const reservedListItemKeys = new Set(['id']);
@@ -225,6 +226,14 @@ function checkFieldRules(
       checkLevel(itemPlaced, { ...context, inItem: true }, problems);
       break;
     }
+    case 'users':
+      if (context.form === 'projectForm') {
+        problems.error(
+          [...path, 'type'],
+          `"${field.key}" is a User picker; User pickers belong in the Service form, never in the Project form`
+        );
+      }
+      break;
     case 'toggle':
     case 'secret':
     case 'keyValue':
