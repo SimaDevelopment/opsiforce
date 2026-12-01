@@ -43,7 +43,7 @@
   border-top: none !important;
 }
 
-.oc-chat-only aside[aria-label$='performance diagnostics'] {
+[data-embedded-chat] > div > aside {
   display: block;
   overflow-x: auto;
 }
