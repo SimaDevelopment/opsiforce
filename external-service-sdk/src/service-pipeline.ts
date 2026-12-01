@@ -59,6 +59,7 @@ export interface RequestConfiguration {
 
 export interface ConfigurationSource {
   forCaller(caller: CallerIdentity, callerIdentity: string): Promise<RequestConfiguration>;
+  freshForCaller(caller: CallerIdentity, callerIdentity: string): Promise<RequestConfiguration>;
   service(): Promise<FormValues>;
   projectConfigurations(): Promise<ProjectConfigurationEntry[]>;
   forget?(caller: CallerIdentity): void;

@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { Module } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { pickerIncludes, type UserSelection } from '@opsiforce/external-service-sdk';
+import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { db } from '../../db';
+import { externalServiceConfigs } from '../../db/schema';
 import { ProjectExportController } from '../../src/export/project-export.controller';
 import { ProjectExportService } from '../../src/export/project-export.service';
 import { ProjectConfigurationStore } from '../../src/external-services/configuration/project-configuration.store';
@@ -238,6 +241,25 @@ describe('the Project access check', () => {
       'dev',
       'prod',
     ]);
+  });
+
+  it('judges by the Service configuration just saved, before its save hook clears what the service holds', async () => {
+    await connect(consumer.projectEnvironmentId, 'write');
+    expect((await open(writer)).statusCode).toBe(200);
+    const callers = and(
+      eq(externalServiceConfigs.externalServiceId, service.id),
+      isNull(externalServiceConfigs.environment)
+    );
+    const [stored] = await db.select().from(externalServiceConfigs).where(callers);
+    await db
+      .update(externalServiceConfigs)
+      .set({ values: { ...stored.values, canWrite: { mode: 'selected', userIds: [] } }, updatedAt: new Date() })
+      .where(callers);
+
+    const res = await open(writer);
+
+    expect(res.statusCode, res.body).toBe(403);
+    expect(res.json()).toMatchObject(blockedBody([notAllowed()]));
   });
 
   it('blocks an Organization admin too', async () => {

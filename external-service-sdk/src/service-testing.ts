@@ -74,25 +74,27 @@ export interface StaticConfigurationOptions {
 export function staticConfigurations(options: StaticConfigurationOptions): ConfigurationSource {
   const serviceConfiguration = options.serviceConfiguration ?? {};
   const slug = options.slug ?? 'service';
+  const forCaller: ConfigurationSource['forCaller'] = async (caller) => {
+    const projectConfiguration =
+      caller.projectEnvironmentId === undefined ? null : (options.projectConfiguration ?? null);
+    return {
+      serviceConfiguration,
+      projectConfiguration,
+      missing: {
+        serviceForm: missingRequiredFieldKeys(options.manifest.serviceForm ?? [], serviceConfiguration),
+        projectForm:
+          projectConfiguration === null
+            ? []
+            : missingRequiredFieldKeys(options.manifest.projectForm ?? [], projectConfiguration),
+      },
+      ...(caller.projectId === undefined
+        ? {}
+        : { settingsLink: `${testSettingsBase}/${caller.projectId}?configure=${slug}` }),
+    };
+  };
   return {
-    async forCaller(caller) {
-      const projectConfiguration =
-        caller.projectEnvironmentId === undefined ? null : (options.projectConfiguration ?? null);
-      return {
-        serviceConfiguration,
-        projectConfiguration,
-        missing: {
-          serviceForm: missingRequiredFieldKeys(options.manifest.serviceForm ?? [], serviceConfiguration),
-          projectForm:
-            projectConfiguration === null
-              ? []
-              : missingRequiredFieldKeys(options.manifest.projectForm ?? [], projectConfiguration),
-        },
-        ...(caller.projectId === undefined
-          ? {}
-          : { settingsLink: `${testSettingsBase}/${caller.projectId}?configure=${slug}` }),
-      };
-    },
+    forCaller,
+    freshForCaller: forCaller,
     service: async () => serviceConfiguration,
     projectConfigurations: async () => options.projectConfigurations ?? [],
   };

@@ -20,7 +20,7 @@ const SEARCH_DELAY_MS = 250;
 
 const MODES: readonly { mode: PickerMode; label: string }[] = [
   { mode: 'all', label: 'Everyone' },
-  { mode: 'selected', label: 'Specific people' },
+  { mode: 'selected', label: 'Specific users' },
 ];
 
 function isUserSelection(value: unknown): value is UserSelection {
@@ -223,7 +223,7 @@ export function UserPicker(props: {
                       class="flex flex-col items-start gap-1 px-2 py-2 text-[0.6875rem] text-destructive"
                       role="alert"
                     >
-                      Couldn't load people.
+                      Couldn't load users.
                       <button
                         type="button"
                         class="text-[0.6875rem] text-foreground underline underline-offset-2"

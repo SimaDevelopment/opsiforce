@@ -61,6 +61,18 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
     return entry.value;
   };
 
+  const fetchedFor = (key: string, callerIdentity?: string) => {
+    const entry: Cached<RequestConfiguration> = {
+      fetchedAt: now(),
+      value: ask<RequestConfiguration>(configurationPath, callerIdentity),
+    };
+    configurations.set(key, entry);
+    entry.value.catch(() => {
+      if (configurations.get(key) === entry) configurations.delete(key);
+    });
+    return entry.value;
+  };
+
   const configurationFor = (key: string, callerIdentity?: string) =>
     remembered(
       () => configurations.get(key),
@@ -72,6 +84,10 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
     forCaller(caller: CallerIdentity, callerIdentity: string) {
       if (caller.projectEnvironmentId === undefined) return configurationFor(serviceEntry);
       return configurationFor(caller.projectEnvironmentId, callerIdentity);
+    },
+    freshForCaller(caller: CallerIdentity, callerIdentity: string) {
+      if (caller.projectEnvironmentId === undefined) return fetchedFor(serviceEntry);
+      return fetchedFor(caller.projectEnvironmentId, callerIdentity);
     },
     async service(): Promise<FormValues> {
       return (await configurationFor(serviceEntry)).serviceConfiguration;

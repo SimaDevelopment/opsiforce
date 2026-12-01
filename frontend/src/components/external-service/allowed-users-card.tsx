@@ -38,7 +38,7 @@ export function AllowedUsersCard(props: { serviceId: string; serviceName: string
         <SectionTitle>{TITLE}</SectionTitle>
         <div class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
           <p class="text-xs text-muted-foreground">
-            People not on this list can't connect {props.serviceName} or open Projects that use it.
+            Users not on this list can't connect {props.serviceName} or open Projects that use it.
           </p>
           <UserPicker
             id={`allowed-users-${props.serviceId}`}

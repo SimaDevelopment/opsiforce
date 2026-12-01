@@ -174,6 +174,11 @@ describe('the skill against SDK 2 as built', () => {
           projectConfiguration: {},
           missing: { serviceForm: [], projectForm: [] },
         }),
+        freshForCaller: async () => ({
+          serviceConfiguration: {},
+          projectConfiguration: {},
+          missing: { serviceForm: [], projectForm: [] },
+        }),
         service: async () => ({}),
         projectConfigurations: async () => [],
       },

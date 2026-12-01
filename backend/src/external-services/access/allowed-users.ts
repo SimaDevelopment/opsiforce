@@ -61,7 +61,7 @@ function submittedSelection(submitted: unknown): UserSelection {
   const parsed = userSelectionSchema.safeParse(submitted);
   if (!parsed.success) {
     throw new InvalidConfigurationError([
-      { pointer: '/selection', message: `${SELECTION_LABEL}: choose Everyone or specific people` },
+      { pointer: '/selection', message: `${SELECTION_LABEL}: choose Everyone or specific users` },
     ]);
   }
   return parsed.data.mode === 'all' ? ALL_USERS : { mode: 'selected', userIds: [...new Set(parsed.data.userIds)] };

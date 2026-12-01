@@ -92,7 +92,7 @@ export function createAccessCheck(defined: DefinedService, platform: AccessPlatf
       if (handler === undefined) return { kind: 'answered', answer: { allowed: true } };
       let saved;
       try {
-        saved = await platform.configurations.forCaller(call.caller, call.callerIdentity);
+        saved = await platform.configurations.freshForCaller(call.caller, call.callerIdentity);
       } catch (error) {
         throw new AccessFailure(`configuration fetch failed: ${errorText(error)}`);
       }
