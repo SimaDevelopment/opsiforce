@@ -167,8 +167,37 @@ const CLAUDE_EFFORT_OPT_OUTS = ['claude-opus-5', 'claude-opus-5-5', 'claude-sonn
 
 interface OpencodeProvider {
   settings?: Record<string, unknown>;
-  models: Record<string, { settings?: Record<string, unknown>; compatibility?: Record<string, unknown> }>;
+  models: Record<
+    string,
+    {
+      name?: string;
+      modelID?: string;
+      body?: Record<string, unknown>;
+      settings?: Record<string, unknown>;
+      compatibility?: Record<string, unknown>;
+    }
+  >;
 }
+
+interface CatalogMode {
+  provider?: { body?: Record<string, unknown> };
+}
+
+const modelCatalog = JSON.parse(readFileSync(join(agentConfig, 'models.json'), 'utf8')) as Record<
+  string,
+  { models?: Record<string, { name?: string; experimental?: { modes?: Record<string, CatalogMode> } }> }
+>;
+const catalogModes = Object.entries(modelCatalog).flatMap(([provider, { models }]) =>
+  Object.entries(models ?? {}).flatMap(([model, { name, experimental }]) =>
+    Object.entries(experimental?.modes ?? {}).map(([mode, { provider: request }]) => ({
+      provider,
+      id: `${model}-${mode}`,
+      name: `${name} ${mode.charAt(0).toUpperCase()}${mode.slice(1)}`,
+      modelID: model,
+      body: request?.body,
+    }))
+  )
+);
 
 describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s', (file) => {
   const config = JSON.parse(readFileSync(join(agentConfig, file), 'utf8')) as {
@@ -190,6 +219,17 @@ describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s'
     }
     for (const model of CLAUDE_EFFORT_OPT_OUTS) {
       expect(anthropic.models[model]?.compatibility?.supportsEffortUpdates, model).toBe(false);
+    }
+  });
+
+  it('names the base model and request body of every catalog mode, for a pod whose baked catalog predates the mode', () => {
+    expect(catalogModes.length).toBeGreaterThan(0);
+    for (const mode of catalogModes) {
+      expect(config.providers[mode.provider]?.models[mode.id], mode.id).toMatchObject({
+        name: mode.name,
+        modelID: mode.modelID,
+        body: mode.body,
+      });
     }
   });
 

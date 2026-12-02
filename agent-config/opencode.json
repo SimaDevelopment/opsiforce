@@ -106,6 +106,11 @@
           ]
         },
         "gpt-5.6-sol-fast": {
+          "name": "GPT-5.6 Sol Fast",
+          "modelID": "gpt-5.6-sol",
+          "body": {
+            "service_tier": "priority"
+          },
           "limit": {
             "context": 290400,
             "output": 32000
@@ -219,6 +224,11 @@
           ]
         },
         "gpt-6.1-sol-fast": {
+          "name": "GPT-6.1 Sol Fast",
+          "modelID": "gpt-6.1-sol",
+          "body": {
+            "service_tier": "priority"
+          },
           "limit": {
             "context": 290400,
             "output": 32000
@@ -297,6 +307,11 @@
           ]
         },
         "gpt-6.2-astra-ultrafast": {
+          "name": "GPT-6.2 Astra Ultrafast",
+          "modelID": "gpt-6.2-astra",
+          "body": {
+            "service_tier": "ultrafast"
+          },
           "limit": {
             "context": 290400,
             "output": 32000
@@ -375,6 +390,11 @@
           ]
         },
         "gpt-6.2-sol-fast": {
+          "name": "GPT-6.2 Sol Fast",
+          "modelID": "gpt-6.2-sol",
+          "body": {
+            "service_tier": "priority"
+          },
           "limit": {
             "context": 290400,
             "output": 32000
@@ -414,6 +434,11 @@
           ]
         },
         "gpt-6.2-sol-ultrafast": {
+          "name": "GPT-6.2 Sol Ultrafast",
+          "modelID": "gpt-6.2-sol",
+          "body": {
+            "service_tier": "ultrafast"
+          },
           "limit": {
             "context": 290400,
             "output": 32000
