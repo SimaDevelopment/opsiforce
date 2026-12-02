@@ -212,6 +212,23 @@
           "output": 40,
           "cache_read": 0.4,
           "cache_write": 10
+        },
+        "experimental": {
+          "modes": {
+            "ultrafast": {
+              "cost": {
+                "input": 24,
+                "output": 120,
+                "cache_read": 1.2,
+                "cache_write": 30
+              },
+              "provider": {
+                "body": {
+                  "service_tier": "ultrafast"
+                }
+              }
+            }
+          }
         }
       },
       "gpt-6.2-sol": {
@@ -268,6 +285,19 @@
               "provider": {
                 "body": {
                   "service_tier": "priority"
+                }
+              }
+            },
+            "ultrafast": {
+              "cost": {
+                "input": 6,
+                "output": 30,
+                "cache_read": 0.3,
+                "cache_write": 7.5
+              },
+              "provider": {
+                "body": {
+                  "service_tier": "ultrafast"
                 }
               }
             }
