@@ -68,6 +68,25 @@ export function effortValues(model: CatalogModel): string[] {
   return effort?.values ?? [];
 }
 
+interface SelectableModel {
+  id: string;
+  name: string;
+  reasoning_options?: ReasoningOption[];
+}
+
+function selectableModelsOf(provider: CatalogProvider | undefined): SelectableModel[] {
+  return Object.entries(provider?.models ?? {}).flatMap(([id, model]) => {
+    const base: SelectableModel = { id, name: model.name ?? id, reasoning_options: model.reasoning_options };
+    return [base].concat(
+      Object.keys(model.experimental?.modes ?? {}).map((mode) => ({
+        id: `${id}-${mode}`,
+        name: `${base.name} ${mode.charAt(0).toUpperCase()}${mode.slice(1)}`,
+        reasoning_options: base.reasoning_options,
+      }))
+    );
+  });
+}
+
 export function assertModelSelection(model: string, variant: string | null, catalog = readModelCatalog()): void {
   const separator = model.indexOf('/');
   const providerId = separator === -1 ? model : model.slice(0, separator);
@@ -76,18 +95,14 @@ export function assertModelSelection(model: string, variant: string | null, cata
   const provider = catalog[providerId];
   if (!provider) throw modelUnknown('provider', providerId);
 
-  const entry = provider.models?.[modelId];
+  const entry = selectableModelsOf(provider).find((selectable) => selectable.id === modelId);
   if (!entry) throw modelUnknown('model', modelId);
 
   if (variant !== null && !effortValues(entry).includes(variant)) throw modelUnknown('variant', variant);
 }
 
 export function catalogModelIdsOf(providerId: string, catalog = readModelCatalog()): string[] {
-  const ids: string[] = [];
-  for (const [modelId, model] of Object.entries(catalog[providerId]?.models ?? {})) {
-    ids.push(modelId, ...Object.keys(model.experimental?.modes ?? {}).map((mode) => `${modelId}-${mode}`));
-  }
-  return ids;
+  return selectableModelsOf(catalog[providerId]).map((selectable) => selectable.id);
 }
 
 export interface ModelCatalogModel {
@@ -107,12 +122,8 @@ export function modelCatalogResponse(catalog = readModelCatalog()): ModelCatalog
     .map(([providerId, provider]) => ({
       id: providerId,
       name: provider.name ?? providerId,
-      models: Object.entries(provider.models ?? {})
-        .map(([modelId, model]) => ({
-          id: `${providerId}/${modelId}`,
-          name: model.name ?? modelId,
-          efforts: effortValues(model),
-        }))
+      models: selectableModelsOf(provider)
+        .map((model) => ({ id: `${providerId}/${model.id}`, name: model.name, efforts: effortValues(model) }))
         .toSorted((left, right) => left.name.localeCompare(right.name)),
     }))
     .filter((provider) => provider.models.length > 0)
@@ -123,9 +134,9 @@ export function catalogOfModels(modelRefs: string[], catalog = readModelCatalog(
   const wanted = new Set(modelRefs);
   return Object.fromEntries(
     Object.entries(catalog).flatMap(([providerId, provider]) => {
-      const models = Object.entries(provider.models ?? {}).filter(([modelId]) =>
-        wanted.has(`${providerId}/${modelId}`)
-      );
+      const models = selectableModelsOf(provider)
+        .filter((model) => wanted.has(`${providerId}/${model.id}`))
+        .map(({ id, ...model }) => [id, model]);
       return models.length > 0 ? [[providerId, { ...provider, models: Object.fromEntries(models) }]] : [];
     })
   );
