@@ -215,6 +215,19 @@
         },
         "experimental": {
           "modes": {
+            "fast": {
+              "cost": {
+                "input": 16,
+                "output": 80,
+                "cache_read": 0.8,
+                "cache_write": 20
+              },
+              "provider": {
+                "body": {
+                  "service_tier": "priority"
+                }
+              }
+            },
             "ultrafast": {
               "cost": {
                 "input": 24,
