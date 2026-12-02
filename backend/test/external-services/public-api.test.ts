@@ -180,7 +180,7 @@ describe('the Public API on its Service host', () => {
     expect(res.headers.get('content-type')).toContain('application/problem+json');
     const problem = await res.json();
     expect(problem).toMatchObject({ type: 'urn:opsiforce:error:permission-denied', status: 403 });
-    expect(problem.detail).toContain(`/projects/${caller.projectId}?configure=public-api`);
+    expect(problem.detail).toContain(`/projects/${caller.projectId}?configure=public-api&tenant=${tenant.name}`);
     expect(problem.detail).toContain(WHO_CHANGES_IT);
   });
 
@@ -249,7 +249,7 @@ describe('the Public API on its Service host', () => {
         const problem = await res.json();
         expect(problem.type).toBe('urn:opsiforce:error:permission-denied');
         expect(problem.detail).toContain(`Setting "${probe.label}"`);
-        expect(problem.detail).toContain(`configure=public-api&field=${setting}`);
+        expect(problem.detail).toContain(`configure=public-api&tenant=${tenant.name}&field=${setting}`);
         expect(problem.detail).toContain(WHO_CHANGES_IT);
       });
 

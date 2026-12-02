@@ -335,7 +335,7 @@ describe('the out-of-budget email', () => {
     await budgets.sendEmailsDueWithin(0);
 
     const [mail] = mailgun.received;
-    const settingsUrl = `${PLATFORM_URL}/projects/${project.projectId}?settings=budgets`;
+    const settingsUrl = `${PLATFORM_URL}/projects/${project.projectId}?settings=budgets&tenant=${project.tenant.name}`;
     const footer = `You’re getting this because you created Observed in ${project.tenant.name}. Someone who manages this Project’s budget can change or turn off these emails in the Project’s settings. Replies aren’t read.`;
     expect(mail.to).toBe(await budgets.emailOf(project.member.userId));
     expect(mail.subject).toBe('"Observed" is out of budget');
@@ -458,7 +458,7 @@ describe('a Budget that reaches the Warning threshold', () => {
     await budgets.sendEmailsDueWithin(0);
 
     const [mail] = mailgun.received;
-    const settingsUrl = `${PLATFORM_URL}/projects/${project.projectId}?settings=budgets`;
+    const settingsUrl = `${PLATFORM_URL}/projects/${project.projectId}?settings=budgets&tenant=${project.tenant.name}`;
     expect(mail.subject).toBe('"Observed" is nearly out of budget');
     expect(mail.text).toBe(
       [

@@ -247,7 +247,7 @@ describe('an SDK 2 service reached through the Gate', () => {
       expect(res.headers.get('opsiforce-outcome')).toBe('not connected');
       expect(await res.json()).toMatchObject({
         outcome: 'not connected',
-        link: `${PUBLIC_URL}/projects/${consumer.projectId}?configure=boards`,
+        link: `${PUBLIC_URL}/projects/${consumer.projectId}?configure=boards&tenant=${admin.tenant.name}`,
       });
     });
 
@@ -262,7 +262,7 @@ describe('an SDK 2 service reached through the Gate', () => {
 
       expect(res.headers.get('opsiforce-outcome')).toBe('not connected');
       expect((await res.json()).link).toBe(
-        `${PUBLIC_URL}/projects/${consumer.projectId}?configure=boards&environment=${production.projectEnvironmentId}`
+        `${PUBLIC_URL}/projects/${consumer.projectId}?configure=boards&tenant=${admin.tenant.name}&environment=${production.projectEnvironmentId}`
       );
     });
 
@@ -279,7 +279,9 @@ describe('an SDK 2 service reached through the Gate', () => {
       expect(res.headers.get('opsiforce-outcome')).toBe('incomplete');
       expect(res.headers.get('opsiforce-setting')).toBe('boardIds');
       const body = await res.json();
-      expect(body.link).toBe(`${PUBLIC_URL}/projects/${consumer.projectId}?configure=boards&field=boardIds`);
+      expect(body.link).toBe(
+        `${PUBLIC_URL}/projects/${consumer.projectId}?configure=boards&tenant=${admin.tenant.name}&field=boardIds`
+      );
       expect(body.message).toContain('"Boards"');
     });
 
@@ -299,7 +301,7 @@ describe('an SDK 2 service reached through the Gate', () => {
       const described = await res.json();
       expect(described).toMatchObject({
         sdk: sdkPackageVersion,
-        settingsLink: `${PUBLIC_URL}/projects/${consumer.projectId}?configure=boards`,
+        settingsLink: `${PUBLIC_URL}/projects/${consumer.projectId}?configure=boards&tenant=${admin.tenant.name}`,
         configuration: {
           boardIds: { label: 'Boards', value: ['b2'], valueLabels: { b2: 'Operations' } },
           signingSecret: { label: 'Signing secret', value: '[secret]' },

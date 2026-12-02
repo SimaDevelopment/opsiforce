@@ -59,6 +59,7 @@ export class BudgetEmailProcessor extends WorkerHost {
     const [facts] = await db
       .select({
         title: projects.title,
+        tenant: tenants.name,
         tenantName: tenants.displayName,
         to: users.email,
         spent: budgetStates.spent,
@@ -84,7 +85,7 @@ export class BudgetEmailProcessor extends WorkerHost {
       spent: facts.spent,
       cap: facts.cap,
       resetsAt: facts.resetsAt,
-      settingsUrl: `${this.platformUrl}/projects/${projectId}?settings=budgets`,
+      settingsUrl: `${this.platformUrl}/projects/${projectId}?settings=budgets&tenant=${encodeURIComponent(facts.tenant)}`,
     });
     return {
       to: facts.to,

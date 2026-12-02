@@ -7,6 +7,17 @@ import { createPersistedStringSignal } from './persisted-signal';
 // See persisted-signal.ts for the naming convention.
 const TENANT_KEY = 'tenant';
 
+const TENANT_LINK_PARAM = 'tenant';
+
+export function adoptLinkedTenant(): void {
+  const url = new URL(window.location.href);
+  const linked = url.searchParams.get(TENANT_LINK_PARAM);
+  if (linked === null) return;
+  if (linked) localStorage.setItem(TENANT_KEY, linked);
+  url.searchParams.delete(TENANT_LINK_PARAM);
+  window.history.replaceState(window.history.state, '', url);
+}
+
 export function createTenantState(): [Accessor<string>, (name: string) => void] {
   const [tenant, setTenantSignal] = createPersistedStringSignal(TENANT_KEY, '');
 

@@ -50,6 +50,7 @@ oauth2-proxy  ──  x-forwarded-groups  ──▶  Backend  ──▶  GET /ap
 ### Platform scope
 
 - Almost every route is [Organization](../../GLOSSARY.md)-scoped: the tenant guard requires membership in the requested Organization and stamps a tenant context that services filter by.
+- The browser names the Organization chosen in the selector with the `x-tenant-name` header, from its `tenant` `localStorage` key. A link the platform sends out (a budget email's button, an External Service's settings link) also carries `tenant=<name>`; the app stores it as the selection before its first request and drops it from the address, so a member of several Organizations opens the Project in its own. A name the member doesn't belong to falls back like any stale selection.
 - A route marked `@PlatformScope()` still demands the groups header but resolves no Organization and stamps no context, so its `@RequirePermission` is the only gate; the permissions and Organization-list discovery endpoints are platform-scope for the same reason ([ADR-0027](../adr/0027-platform-scope-routes-opt-out-of-tenant-resolution.md)).
 - A [Platform-scope permission](../../GLOSSARY.md) carries `platform_` in its name, is in the `opsiforce_platform_admin` bundle, keeps its own Keycloak group and stays out of `opsiforce_admin`; it is granted alongside an ordinary Organization membership, since the app shell assumes every account belongs to one.
 - Two Organization-scoped routes still act platform-wide, so their permissions are treated as Platform-scope too: `can_manage_platform_defaults` edits the global defaults every new Organization copies and every Organization without its own row follows, and the budget notification defaults every Project follows ([Defaults](defaults.md)), and `can_view_queue_dashboard` opens the BullMQ dashboard at `/api/admin/queues`, which lists, retries and removes every Organization's jobs. A Fastify hook in `main.ts` guards that dashboard, because it is mounted outside Nest's controllers.
@@ -59,6 +60,7 @@ oauth2-proxy  ──  x-forwarded-groups  ──▶  Backend  ──▶  GET /ap
 - `backend/src/permission/` — `PERMISSIONS`, the `Permission` type, the guard and the decorators.
 - `frontend/src/api/permissions.ts` — the permissions query and `hasPermission`.
 - `frontend/src/constants/permissions.ts` — the `Permission` type from the backend's list and the `HasPermission` type the gates take.
+- `frontend/src/lib/tenant-state.ts` — the selected Organization and `adoptLinkedTenant`, run by `entry.tsx` before the router mounts.
 
 ## Related
 
