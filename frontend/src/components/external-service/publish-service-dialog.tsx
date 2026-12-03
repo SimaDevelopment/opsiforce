@@ -39,6 +39,9 @@ import {
 
 const SHORT_COMMIT = 7;
 
+const FOCUSABLE_CONTROL =
+  'input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)';
+
 const JOB_STATUS_LABEL: Record<PublishJob['status'], string> = {
   queued: 'Waiting to start…',
   committing: "Saving Development's latest changes…",
@@ -240,9 +243,9 @@ function PublishReviewBody(props: {
   const goToInvalidField = () => {
     fields?.draft.showAllErrors();
     requestAnimationFrame(() => {
-      const field = fieldsSection?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      const field = fieldsSection?.querySelector<HTMLElement>('[data-invalid]');
       (field ?? fieldsSection)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      field?.focus({ preventScroll: true });
+      field?.querySelector<HTMLElement>(FOCUSABLE_CONTROL)?.focus({ preventScroll: true });
     });
   };
 

@@ -128,7 +128,7 @@ function FieldShell(props: {
   hideLabel?: boolean;
 }) {
   return (
-    <div class="flex flex-col gap-1">
+    <div class="flex flex-col gap-1" data-invalid={props.error ? '' : undefined}>
       <Show when={!props.hideLabel}>
         <label for={props.id} class={cn('text-xs text-muted-foreground', props.error && 'text-destructive')}>
           {props.field.label ?? props.field.key}
