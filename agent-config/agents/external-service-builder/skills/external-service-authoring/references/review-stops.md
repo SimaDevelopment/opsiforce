@@ -118,8 +118,8 @@ App code; the tracker issues one API token per account, with no scopes.
 
 Before you say the service is ready:
 
-- `yarn check` reports no error and every warning is one the person agreed to; `yarn typecheck` and
-  `yarn test` pass; everything is committed, `yarn.lock` and `service.types.ts` included.
+- `yarn check` reports no error and every warning is one the person agreed to; `service.json` names
+  `icon.svg`; `yarn typecheck` and `yarn test` pass; everything is committed, `yarn.lock` and `service.types.ts` included.
 - Development refuses a request with no Caller identity: `curl -si "localhost:$APP_PORT/"` answers `401`
   with `Opsiforce-Outcome: unidentified`. Publish probes this and a request from an unconnected Project
   (`403`, `not connected`) and blocks on anything else; serving the folder with `external-service-cli`
@@ -135,7 +135,7 @@ Before you say the service is ready:
 
 Then tell the person, in plain words and in this order: what the service lets through and under which
 setting (each group and the file in `src/groups/` that holds it), who may use what (each User picker and
-what `canAccessProject` refuses), what you agreed with them after
+what `canAccessProject` refuses), the icon you chose, what you agreed with them after
 Stop 1 and the bug fixes inside checks, what was tested and by which source, what was not and why, the upstream
 protections still to set up on their side, and that someone with the permission publishes it from the
 service's page in Store → External Services. The Publish review shows your test warnings first, then `PUBLISH.md`, the form and Event

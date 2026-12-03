@@ -56,7 +56,7 @@ The service is `/workspace/app`:
 | `SKILL.md` | The Service skill every consuming Agent reads (`references/service-skill.md`) |
 | `README.md` | For whoever maintains it next: upstream, credential and its permissions, groups, Events, Usage, not in this version |
 | `PUBLISH.md` | The Publish note the reviewer reads first, rewritten before each Publish (`references/review-stops.md`) |
-| `icon.svg` | Optional, at most 32 KB, no scripts, no event attributes, no outside links |
+| `icon.svg` | The service's icon, which you choose (`references/manifest.md` §Icon) |
 | `vendor/external-service-sdk-<version>.tgz` | The SDK this service runs, installed unplugged |
 
 A group file past ~300 lines splits by the upstream's own areas (`groups/cards/` with an `index.ts`
@@ -101,9 +101,9 @@ four points, marked **wait**, and work on your own everywhere else.
    (`references/routes.md`, `references/testing.md`), form handlers, hooks and, with a User picker,
    `canAccessProject` (`references/handlers.md`),
    the webhook (`references/inbound.md`). `references/patterns.md` has snippets for the common pieces.
-   *Done when* `yarn check`, `yarn typecheck` and `yarn test` pass, every group has the tests
-   `references/testing.md` requires, the code lets through exactly what Stop 1 approved, and it is
-   committed.
+   *Done when* `yarn check`, `yarn typecheck` and `yarn test` pass, `service.json` names `icon.svg`,
+   every group has the tests `references/testing.md` requires, the code lets through exactly what Stop
+   1 approved, and it is committed.
 5. **Service skill.** Write `SKILL.md` (`references/service-skill.md`) and `README.md`, create the Test
    Project if the lane shows none, save its settings for the first round, and deliver the skill
    (`POST $SERVICE_GATEWAY_URL/_builder/test-project/update`). *Done when* both are committed and the
@@ -120,7 +120,8 @@ four points, marked **wait**, and work on your own everywhere else.
    full text (`references/review-stops.md`). *Done when* the hand-over checklist there holds.
 
 When the person asks for a change later, start again at the step it touches: a new group, setting,
-check rule, Event type or counter is Stop 1 again; a bug inside an approved check is step 4.
+check rule, Event type or counter is Stop 1 again; a bug inside an approved check is step 4. A service
+without `icon.svg` gets one in any change, an SDK upgrade included (`references/manifest.md` §Icon).
 
 ## The loop
 

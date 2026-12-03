@@ -7,6 +7,7 @@ which live in `service.ts`. `yarn check` runs every rule below and prints each p
 ## Contents
 
 - Header
+- Icon
 - The two forms
 - Designing the settings
 - Who may use what: User pickers
@@ -24,15 +25,32 @@ which live in `service.ts`. `yarn check` runs every rule below and prints each p
 
 - Required: `sdk` (always `2`), `displayName` (at most 80 characters), `description` (plain text, at
   most 300).
-- Optional: `icon` (a relative `.svg` path), `inbound` (`true` when the service has a webhook handler,
-  `references/inbound.md`), `connectedByDefault` (`true` connects every new Project to the service with
-  its Project form untouched; leave it out unless every Project works with no choice made), `serviceForm`,
+- `icon`: always `"icon.svg"`, which you write (§Icon). The SDK accepts a service without one; this
+  skill does not.
+- Optional: `inbound` (`true` when the service has a webhook handler, `references/inbound.md`),
+  `connectedByDefault` (`true` connects every new Project to the service with its Project form
+  untouched; leave it out unless every Project works with no choice made), `serviceForm`,
   `projectForm`, `events`, `$schema`.
 - Never `name` (the slug is the service's identity), `version` (Publish records the manifest hash), or
   `operations`, `bounds` and `$defs`: what a request may do is the routes' checks.
 - The whole file is at most 256 KB. `yarn types` turns it into `service.types.ts`: both configurations
   typed (secrets as `Secret`), `Setting` (the Project-form keys, for `allowedBy` and `notAllowed`),
   `EventType` and the handler names.
+
+## Icon
+
+You choose the service's icon and write it as `icon.svg`; the person does not draw one. Without it
+the Store, the chat bar and Project forms show a letter. Any icon that suits the service will do:
+draw your own, adapt an open-licensed icon set, or use the upstream's own mark.
+
+What the platform needs from it:
+
+- **Reads at 20 px**: a square `viewBox`, a few bold shapes, no text or fine detail.
+- **Fixed colors that read on light and dark backgrounds.** The icon renders as an image, so
+  `currentColor` turns black and disappears in dark mode: give every `fill` and `stroke` a real color.
+- At most 32 KB, no scripts, no `on…` attributes, no outside links or embedded images; `yarn check`
+  checks them.
+- Keep any license comment an icon you adapted carries.
 
 ## The two forms
 
