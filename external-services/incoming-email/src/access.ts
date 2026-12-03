@@ -7,7 +7,7 @@ import { localPartProblem, reservedLocalPartsOf } from './local-part.ts';
 export const canAccessProject: CanAccessProject<Manifest> = (projectConfiguration, ctx) => {
   const { localPart, domain } = projectConfiguration;
   if (localPart) {
-    const problem = localPartProblem(localPart, reservedLocalPartsOf(ctx.serviceConfiguration.reservedLocalParts));
+    const problem = localPartProblem(localPart, reservedLocalPartsOf(ctx.serviceConfiguration));
     if (problem) return ctx.notAllowed({ setting: 'localPart', message: problem });
   }
   if (domain && !isOfferedDomain(ctx.serviceConfiguration, domain)) {

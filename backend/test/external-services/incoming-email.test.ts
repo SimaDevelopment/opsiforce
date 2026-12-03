@@ -20,6 +20,7 @@ import {
   configuringProject,
   readProjectService,
   saveProjectService,
+  saveServiceConfiguration,
   type ConfiguringProject,
 } from './support/generating';
 import { environmentDatabase, fileOnDisk } from './support/inbound';
@@ -208,6 +209,30 @@ describe('receiving email at a Project environment address, through the built-in
     const malformed = await saveProjectService(app, chooser, serviceId, { localPart: 'Orders' });
     expect(malformed.statusCode).toBe(403);
     expect(malformed.json()).toMatchObject({ code: 'configuration-not-allowed', setting: 'localPart' });
+  });
+
+  it('lets the operator turn off the common role names through a real save, keeping only the names they list', async () => {
+    const operator = await platformOperator(app);
+    const chooser = await configuringProject(app);
+    const ownName = `desk-${crypto.randomUUID().slice(0, 8)}`;
+    const configure = (values: Record<string, unknown>) =>
+      saveServiceConfiguration(app, operator, serviceId, { receivingDomain: RECEIVING_DOMAIN, ...values });
+
+    try {
+      const turnedOff = await configure({ reserveRoleNames: false, reservedLocalParts: ownName });
+      expect(turnedOff.statusCode, turnedOff.body).toBe(200);
+      expect(await storedPlatformServiceConfiguration(EMAIL_SERVICE)).toMatchObject({ reserveRoleNames: false });
+
+      const roleName = await saveProjectService(app, chooser, serviceId, { localPart: 'support' });
+      expect(roleName.statusCode, roleName.body).toBe(200);
+
+      const listed = await saveProjectService(app, chooser, serviceId, { localPart: ownName });
+      expect(listed.statusCode).toBe(403);
+      expect(listed.json()).toMatchObject({ code: 'configuration-not-allowed', setting: 'localPart' });
+    } finally {
+      await saveProjectService(app, chooser, serviceId, { localPart: `freed-${crypto.randomUUID().slice(0, 8)}` });
+      await configure({ reserveRoleNames: true, reservedLocalParts: '' });
+    }
   });
 
   it('stores mail sent to the address as an email.received Event with its attachments as files', async () => {

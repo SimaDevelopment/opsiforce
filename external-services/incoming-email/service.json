@@ -47,11 +47,17 @@
       "integer": true
     },
     {
+      "key": "reserveRoleNames",
+      "type": "toggle",
+      "label": "Reserve common role names",
+      "help": "No Project may choose abuse, admin, administrator, billing, careers, compliance, contact, finance, help, hello, hostmaster, hr, info, jobs, legal, mailer-daemon, marketing, noreply, office, postmaster, press, privacy, root, sales, security, support, team or webmaster. Turn it off to reserve only the addresses below.",
+      "default": true
+    },
+    {
       "key": "reservedLocalParts",
       "type": "textarea",
-      "label": "Reserved addresses",
-      "help": "Local parts no Project may choose, separated by commas or new lines. Dots, hyphens and underscores are ignored when comparing, so reserving noreply also reserves no-reply. Addresses already in use keep working.",
-      "default": "abuse, admin, administrator, billing, careers, compliance, contact, finance, help, hello, hostmaster, hr, info, jobs, legal, mailer-daemon, marketing, noreply, office, postmaster, press, privacy, root, sales, security, support, team, webmaster",
+      "label": "More reserved addresses",
+      "help": "Further local parts no Project may choose, separated by commas or new lines. Dots, hyphens and underscores are ignored when comparing, so reserving noreply also reserves no-reply. Addresses already in use keep working.",
       "validate": { "maxLength": 10000 }
     }
   ],

@@ -27,6 +27,13 @@ function ask(projectConfiguration: Record<string, string>) {
   return testService(service, { serviceConfiguration }).canAccessProject({ user: 'u-1', projectConfiguration });
 }
 
+function askFor(configuration: object, localPart: string) {
+  return testService(service, { serviceConfiguration: configuration }).canAccessProject({
+    user: 'u-1',
+    projectConfiguration: { localPart },
+  });
+}
+
 describe('incoming-email domains', () => {
   it('offers the default domain first, then every additional one, lowercased', async () => {
     const kit = testService(service, { serviceConfiguration, projectConfiguration: {} });
@@ -78,16 +85,13 @@ describe('incoming-email address rules', () => {
     }
   });
 
-  it('reserves the default role names while the operator never saved a list, and nothing once they saved it empty', async () => {
-    const { reservedLocalParts: _unset, ...neverSaved } = serviceConfiguration;
-    const askWith = (configuration: object) =>
-      testService(service, { serviceConfiguration: configuration }).canAccessProject({
-        user: 'u-1',
-        projectConfiguration: { localPart: 'legal' },
-      });
+  it('reserves the common role names until the operator turns them off, and always the names they list', async () => {
+    const { reservedLocalParts: _unset, ...roleNamesOnly } = serviceConfiguration;
+    const ownListOnly = { ...roleNamesOnly, reserveRoleNames: false, reservedLocalParts: 'orders-desk' };
 
-    assert.equal((await askWith(neverSaved)).allowed, false);
-    assert.deepEqual(await askWith({ ...neverSaved, reservedLocalParts: '' }), { allowed: true });
+    assert.equal((await askFor(roleNamesOnly, 'legal')).allowed, false);
+    assert.deepEqual(await askFor(ownListOnly, 'legal'), { allowed: true });
+    assert.equal((await askFor(ownListOnly, 'ordersdesk')).allowed, false);
   });
 
   it('refuses an address with capitals, other characters or a separator at either end', async () => {
