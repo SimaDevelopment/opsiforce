@@ -129,11 +129,14 @@ a sign-in flow.
   add `unique: true` when two configurations must never share the value. The platform fills it when
   the configuration or list item is saved with the field empty, shows a generated secret once, and
   makes a new one on Rotate (which runs the save hook). Use it for values the service invents (a
-  signing secret it gives the upstream, an inbound address), never for values the upstream issues.
+  signing secret it gives the upstream, an inbound address), never for values the upstream issues. A
+  generated `text` field stays a box the person may type their own value into; check its shape in
+  `canAccessProject` when it matters.
 - **`list` items** get a hidden `id` from the platform (`id` is reserved inside items).
 - **`info`**: `text` is fixed; `template` fills `{{field}}` (a `text`, `textarea`, `number`, `toggle`,
   `radio` or `select` at the same level), `{{serviceConfiguration.<key>}}` (Project form only) and
-  `{{webhookUrl}}`, never a secret or a list; `call` asks an `info` handler for a live line.
+  `{{webhookUrl}}`, never a secret or a list; `{{a|b}}` shows the first alternative that is not blank
+  (SDK 2.4); `call` asks an `info` handler for a live line.
 
 ## Options
 

@@ -41,7 +41,7 @@ export class ConfigurationWriteCheck {
     if (!(await isAllowedToUse(writer.tenantId, writer.userId, service.id))) {
       return { kind: 'not-allowed-to-use', message: notAllowedToUseMessage(name) };
     }
-    if (service.origin !== 'custom') return null;
+    if (service.origin !== 'custom' && !service.defined?.definition.canAccessProject) return null;
     try {
       const answer = await this.questions.ask(service, write.projectConfiguration, {
         ...write.caller,

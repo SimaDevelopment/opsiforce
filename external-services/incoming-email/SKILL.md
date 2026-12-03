@@ -5,7 +5,7 @@ description: Give the App an email address it RECEIVES mail at, attachments incl
 
 # Incoming email
 
-Each environment of a Project can have its own random receiving address, such as `k3p9x2mq7fd41abv@mail.example.com`. Mail sent to it is stored in this environment's `/workspace/data/external-services.db` as an `email.received` Event, attachments as files, and the App is rung so it can react. Storage does not depend on the App: mail lands while the pod is asleep or the handler is missing, and the App catches up by reading what it has not processed.
+Each environment of a Project has its own receiving address, random such as `k3p9x2mq7fd41abv@mail.example.com` or one the user chose such as `orders@mail.example.com`, on one of the deployment's receiving domains. Mail sent to it is stored in this environment's `/workspace/data/external-services.db` as an `email.received` Event, attachments as files, and the App is rung so it can react. Storage does not depend on the App: mail lands while the pod is asleep or the handler is missing, and the App catches up by reading what it has not processed.
 
 **Inbound only.** This service does not send mail.
 
@@ -21,7 +21,7 @@ curl -s "https://incoming-email.$EXTERNAL_SERVICES_HOST/address" -H "Authorizati
 - `403` with `Opsiforce-Outcome: not connected`: this environment has no address yet. Tell the user to open **Incoming email** under External services, below the chat, and save; the address appears then. The answer's message carries the link to that dialog.
 - `404`: incoming email is not set up on this deployment. Say so plainly; never invent an address.
 - Tell the user the address in chat. If the App should show its own address, have the App's backend ask for it at request time (`EXTERNAL_SERVICES_HOST` and `SERVICE_GATEWAY_API_KEY` are in its environment) and serve it to the frontend; never expose the key to the frontend.
-- Only the user changes the address, with **Rotate** in the same dialog. The old address stops receiving at once and stored mail is untouched. Suggest it when the address leaked or draws spam, and give the user the new one afterwards.
+- Only the user changes the address, in the same dialog: typing another address (lowercase letters, digits, dots, hyphens and underscores; common role names such as `info` or `support` are reserved, and an address another Project holds is taken), picking another domain, or **Rotate** for a new random one. The old address stops receiving at once and stored mail is untouched. Suggest Rotate when the address leaked or draws spam, and give the user the new address afterwards.
 
 ## What an email looks like
 

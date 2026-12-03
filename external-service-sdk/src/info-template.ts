@@ -3,8 +3,14 @@ import { eachKeyedField } from './form-levels.ts';
 
 const templateVariablePattern = /\{\{\s*([^{}\s]+)\s*\}\}/g;
 
+const alternativeSeparator = '|';
+
+function alternativesOf(placeholder: string): string[] {
+  return placeholder.split(alternativeSeparator);
+}
+
 export function templateVariablesOf(template: string): string[] {
-  return [...template.matchAll(templateVariablePattern)].map((match) => match[1] ?? '');
+  return [...template.matchAll(templateVariablePattern)].flatMap((match) => alternativesOf(match[1] ?? ''));
 }
 
 export function infoTemplateVariablesOf(form: readonly Field[] | undefined): string[] {
@@ -19,10 +25,12 @@ export function infoTemplateVariablesOf(form: readonly Field[] | undefined): str
 
 export function renderInfoTemplate(template: string, valueOf: (variable: string) => string): string {
   let blank = false;
-  const rendered = template.replace(templateVariablePattern, (_, variable: string) => {
-    const value = valueOf(variable);
-    if (value === '') blank = true;
-    return value;
+  const rendered = template.replace(templateVariablePattern, (_, placeholder: string) => {
+    const value = alternativesOf(placeholder)
+      .map(valueOf)
+      .find((candidate) => candidate !== '');
+    if (value === undefined) blank = true;
+    return value ?? '';
   });
   return blank ? '' : rendered;
 }

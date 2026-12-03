@@ -2,6 +2,10 @@
 
 Minor versions only add optional things; a service written for `2.0.0` runs on every `2.x`. A change that breaks the wire or the manifest is a new `sdk` major.
 
+## 2.4.0
+
+- An `info` template placeholder may name alternatives, `{{a|b}}`: it shows the first one that is not blank, so a Project-form pick can fall back to a Service configuration value (`{{domain|serviceConfiguration.receivingDomain}}`). `check` checks each alternative like a variable of its own; the line is blank only when every alternative of a placeholder is.
+
 ## 2.3.0
 
 - A User picker: `"type": "users"` in the Service form, at the top or inside `list` items, never in the Project form (`check` refuses it there, naming the field). Its value is `{ "mode": "all" }` or `{ "mode": "selected", "userIds": [<platform user id>…] }`, typed `UserSelection` in `service.types.ts`. `pickerIncludes(value, user)` says whether a value includes a person: `all` includes anyone, `selected` the listed ids, a missing or malformed value or no person no one.

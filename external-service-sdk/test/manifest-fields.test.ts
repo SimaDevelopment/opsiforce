@@ -280,6 +280,22 @@ test('templates read same-level values, the Service configuration and the webhoo
   );
 });
 
+test('a template placeholder may name alternatives, each checked like a variable of its own', () => {
+  const manifest = withProjectFields({
+    key: 'hint',
+    type: 'info',
+    template: '{{boardsMode|serviceConfiguration.domain}}',
+  });
+  manifest.serviceForm.push({ key: 'domain', type: 'text' });
+  assertAccepted(manifest);
+
+  assertRefused(
+    withProjectFields({ key: 'hint', type: 'info', template: '{{boardsMode|serviceConfiguration.missing}}' }),
+    'projectForm[3].template',
+    /\{\{serviceConfiguration\.missing\}\} is not a Service form field/
+  );
+});
+
 test('a template never shows a secret or a list', () => {
   assertRefused(
     withServiceFields({ key: 'token', type: 'secret' }, { key: 'hint', type: 'info', template: 'Token: {{token}}' }),

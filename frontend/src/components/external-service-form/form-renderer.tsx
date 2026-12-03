@@ -202,10 +202,13 @@ function FieldView(props: {
         {(generated) => (
           <FieldShell id={id} field={field} error={error()}>
             <GeneratedField
+              id={id}
               field={generated() as Extract<Field, { type: 'text' | 'secret' }>}
               value={value()}
               path={errorKeyOf(props.ctx.draft.values, path())}
               itemId={itemId()}
+              invalid={!!error()}
+              onChange={set}
               ctx={props.ctx}
             />
           </FieldShell>
