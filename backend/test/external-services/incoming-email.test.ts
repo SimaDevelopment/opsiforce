@@ -188,6 +188,28 @@ describe('receiving email at a Project environment address, through the built-in
     expect(view.body).not.toContain(MAILGUN_SIGNING_KEY);
   });
 
+  it('lets the configurer choose the address, refusing one another environment holds, a reserved or a malformed one', async () => {
+    const holder = await configuringProject(app);
+    const chooser = await configuringProject(app);
+    const chosen = `orders-${crypto.randomUUID().slice(0, 8)}`;
+
+    const saved = await saveProjectService(app, holder, serviceId, { localPart: chosen });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(await (await addressOf(holder)).json()).toEqual({ address: `${chosen}@${RECEIVING_DOMAIN}` });
+
+    const taken = await saveProjectService(app, chooser, serviceId, { localPart: chosen });
+    expect(taken.statusCode).toBe(400);
+    expect(taken.body).toContain('is taken');
+
+    const reserved = await saveProjectService(app, chooser, serviceId, { localPart: 'support' });
+    expect(reserved.statusCode).toBe(403);
+    expect(reserved.json()).toMatchObject({ code: 'configuration-not-allowed', setting: 'localPart' });
+
+    const malformed = await saveProjectService(app, chooser, serviceId, { localPart: 'Orders' });
+    expect(malformed.statusCode).toBe(403);
+    expect(malformed.json()).toMatchObject({ code: 'configuration-not-allowed', setting: 'localPart' });
+  });
+
   it('stores mail sent to the address as an email.received Event with its attachments as files', async () => {
     const { project, localPart } = await receivingProject();
 

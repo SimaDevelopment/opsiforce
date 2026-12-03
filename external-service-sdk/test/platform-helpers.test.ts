@@ -8,6 +8,22 @@ import {
   serviceConfigurationSourceOf,
   serviceSettingsFormOf,
 } from '@opsiforce/external-service-sdk/platform';
+import { renderInfoTemplate } from '@opsiforce/external-service-sdk/forms';
+
+test('renderInfoTemplate fills each placeholder with its first non-blank alternative, and blanks the line when none is', () => {
+  const template = '{{localPart}}@{{domain|serviceConfiguration.receivingDomain}}';
+  const values: Record<string, string> = {
+    localPart: 'sales',
+    domain: '',
+    'serviceConfiguration.receivingDomain': 'mail.example.org',
+  };
+  const valueOf = (variable: string) => values[variable] ?? '';
+
+  assert.equal(renderInfoTemplate(template, valueOf), 'sales@mail.example.org');
+  values.domain = 'inbox.example.org';
+  assert.equal(renderInfoTemplate(template, valueOf), 'sales@inbox.example.org');
+  assert.equal(renderInfoTemplate('{{localPart}}@{{missing|alsoMissing}}', valueOf), '');
+});
 
 test('serviceConfigurationSourceOf names the list and label key a choice field reads, and nothing for other options', () => {
   assert.deepEqual(

@@ -516,7 +516,7 @@ A field of a Service form that holds people of the Organization — all of them,
 _Avoid_: User field, People field, Me (a shortcut for choosing yourself, never a stored value)
 
 **canAccessProject**:
-The question an External Service answers for one person and one Project connected to it — may this person open this Project with these settings — reading only its Service configuration and that Project's configurations. It also answers for whoever writes a Project configuration — saving one, Publishing one, setting an Agent's Service settings, or creating a Project from them — about the values written. A service that has none, and every Built-in External Service, lets everyone its Allowed users let through; a service that cannot answer counts as no.
+The question an External Service answers for one person and one Project connected to it — may this person open this Project with these settings — reading only its Service configuration and that Project's configurations. It also answers for whoever writes a Project configuration — saving one, Publishing one, setting an Agent's Service settings, or creating a Project from them — about the values written. A service that has none lets everyone its Allowed users let through, and a Built-in External Service that has one answers only for writes, never at the Project's door; a service that cannot answer counts as no.
 _Avoid_: canUserViewProject, Can see project
 
 **Project access check**:
