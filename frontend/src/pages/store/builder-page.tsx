@@ -12,12 +12,13 @@ import {
   type BuilderSubject,
   type BuilderSubjectRef,
 } from '~/api/builder';
-import { useDevelopmentService } from '~/api/external-service-views';
+import { useDevelopmentService, useTenantService } from '~/api/external-service-views';
 import { Button } from '~/components/ui/button';
 import { Spinner } from '~/components/ui/spinner';
 import { PaneStrip } from '~/components/ui/pane-strip';
-import { Bot, Cable, ChevronLeft, Files, KeyRound, MessageSquare } from '~/components/icons';
+import { Bot, Cable, ChevronLeft, Files, KeyRound, MessageSquare, Rocket } from '~/components/icons';
 import { DevelopmentConfigurationDialog } from '~/components/external-service/development-configuration-dialog';
+import { PublishServiceDialog } from '~/components/external-service/publish-service-dialog';
 import { ProjectTitleLabel } from '~/components/project/project-header';
 import type { InitialPrompt } from '~/components/project/use-opencode-connection';
 import { DisabledBadge, FOCUS_RING } from '~/components/store/store-list';
@@ -139,6 +140,9 @@ function BuilderBar(props: {
           link={props.configurationLink}
           onLinkClosed={props.onConfigurationLinkClosed}
         />
+        <Show when={props.subject}>
+          {(subject) => <PublishButton serviceId={props.target.id} displayName={subjectLabel(subject())} />}
+        </Show>
       </Show>
     </div>
   );
@@ -178,6 +182,32 @@ function DevelopmentConfigurationButton(props: {
         onClose={close}
       />
     </>
+  );
+}
+
+function PublishButton(props: { serviceId: string; displayName: string }) {
+  const [open, setOpen] = createSignal(false);
+  const service = useTenantService(
+    () => props.serviceId,
+    () => true
+  );
+  const builtOnSdk1 = () => {
+    const view = service.data;
+    return view !== undefined && 'builtOnSdk1' in view && view.builtOnSdk1;
+  };
+  return (
+    <Show when={!builtOnSdk1()}>
+      <Button size="sm" onClick={() => setOpen(true)}>
+        <Rocket class="h-3.5 w-3.5" aria-hidden="true" />
+        Publish
+      </Button>
+      <PublishServiceDialog
+        serviceId={props.serviceId}
+        displayName={props.displayName}
+        open={open()}
+        onOpenChange={setOpen}
+      />
+    </Show>
   );
 }
 
@@ -259,12 +289,12 @@ function ServiceComposerNote(props: { chat: BuilderChat }) {
             <>
               Tell the External Service Builder what {subjectLabel(props.chat.subject)} should connect to. It proposes
               the service's forms and the requests it lets through for your approval, then writes and tests them here;
-              publishing stays with you on the service's page.
+              publishing stays with you.
             </>
           }
         >
           {subjectLabel(props.chat.subject)} already has its forms. Fill in its Development configuration, then ask the
-          External Service Builder to test it here; publishing stays with you on the service's page.
+          External Service Builder to test it here; publishing stays with you.
         </Show>
       </p>
     </Show>

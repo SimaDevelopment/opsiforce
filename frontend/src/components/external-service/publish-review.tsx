@@ -21,7 +21,7 @@ import type { FormContext, ServiceCaller } from '~/components/external-service-f
 import { createFormDraft, type FormDraft } from '~/components/external-service-form/form-draft';
 import { createLabelBook } from '~/components/external-service-form/form-labels';
 import { ServiceFormFields } from '~/components/external-service-form/form-renderer';
-import { validateFormValues, withDefaults } from '~/components/external-service-form/form-values';
+import { fieldLabelOfPath, validateFormValues, withDefaults } from '~/components/external-service-form/form-values';
 import { AlertTriangle, Check, Info, X } from '~/components/icons';
 import { ChangeMark } from './service-marks';
 
@@ -321,6 +321,7 @@ export interface NewFieldsDraft {
   copied: () => ReadonlySet<string>;
   setCopied: (key: string, copied: boolean) => void;
   isValid: () => boolean;
+  invalidLabels: () => string[];
   submission: () => { values: ConfigurationValues; copyFromDevelopment: string[] };
   showServerIssues: (issues: readonly ConfigurationIssue[]) => void;
 }
@@ -349,6 +350,7 @@ export function createNewFieldsDraft(review: ServiceConfigurationReview): NewFie
         return next;
       }),
     isValid: () => errors().size === 0,
+    invalidLabels: () => [...new Set([...errors().keys()].map((path) => fieldLabelOfPath(fields, path)))],
     submission: () => {
       const values = JSON.parse(JSON.stringify(draft.values)) as ConfigurationValues;
       const typed = new Set(typedFields().map(keyOf));
