@@ -48,7 +48,6 @@ export interface ProjectViewProps extends ProjectSurfaceSlots {
   footer?: JSX.Element;
   onStatusEvent?: () => void;
   onPreviewVisible?: () => void;
-  showSkillsAndServices?: boolean;
   servesApp?: boolean;
 }
 
@@ -333,7 +332,6 @@ function OpenProjectView(props: ProjectViewProps) {
                         projectId={props.projectId}
                         environmentId={activeEnvironmentId()}
                         environmentName={activeEnvironment()?.name ?? 'Development'}
-                        showSkillsAndServices={props.showSkillsAndServices ?? true}
                         router={router()}
                         onPreviewFile={previewFile}
                       />

@@ -233,7 +233,6 @@ function BuilderStrip(props: {
           onInitialPromptAdmitted={props.onInitialPromptAdmitted}
           onGone={props.onGone}
           onStatusEvent={props.onChanged}
-          showSkillsAndServices={false}
           servesApp={props.chat.subject.type !== 'external_service'}
           headerLabel={<span class="shrink-0 text-sm font-medium">{builderLabel(props.chat.subject.type)}</span>}
           footer={<ComposerNote chat={props.chat} />}

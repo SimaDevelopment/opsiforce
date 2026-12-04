@@ -16,7 +16,6 @@ export interface ProjectChatTabProps {
   projectId: string;
   environmentId: string;
   environmentName: string;
-  showSkillsAndServices: boolean;
   router: Component<BaseRouterProps>;
   onPreviewFile: (path: string) => void;
 }
@@ -97,14 +96,14 @@ export function ProjectChatTab(props: ProjectChatTabProps) {
         environmentId={props.environmentId}
         host={host}
         stripItems={
-          <Show when={props.showSkillsAndServices}>
+          <>
             <SkillsButton projectId={props.projectId} projectEnvironmentId={props.environmentId} />
             <ExternalServicesButton
               projectId={props.projectId}
               projectEnvironmentId={props.environmentId}
               environmentName={props.environmentName}
             />
-          </Show>
+          </>
         }
       />
       <WorkspaceFileLinks
