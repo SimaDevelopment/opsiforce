@@ -48,8 +48,13 @@ test("a session named in the environment keeps its own profile", async () => {
   assert.equal((await run(["snapshot"], { AGENT_BROWSER_SESSION: "child" })).profile, `${PROFILES}/child`)
 })
 
-test("a session name cannot leave the profiles folder", async () => {
-  assert.equal((await run(["--session", "../x", "open"])).profile, `${PROFILES}/___x`)
+test("sessions with different non-ASCII names keep separate profiles", async () => {
+  assert.equal((await run(["--session", "café", "open"])).profile, `${PROFILES}/café`)
+  assert.equal((await run(["--session", "cafè", "open"])).profile, `${PROFILES}/cafè`)
+})
+
+test("a session name that could leave the profiles folder gets no profile, as agent-browser refuses it", async () => {
+  assert.equal((await run(["--session", "../x", "open"])).profile, "none")
 })
 
 test("a launch that loads saved state gets no profile, which agent-browser refuses beside it", async () => {
