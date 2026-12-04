@@ -41,6 +41,7 @@ interface Item {
   group: string;
   label: string;
   hint?: string;
+  creator?: string;
   icon: Component<{ class?: string; size?: number }>;
   run: () => void;
 }
@@ -78,6 +79,7 @@ export function CommandPalette() {
         ]
           .filter(Boolean)
           .join(' · '),
+        creator: project.createdByName ?? undefined,
         icon: FolderKanban,
         run: () =>
           navigate({
@@ -130,7 +132,7 @@ export function CommandPalette() {
   const filtered = createMemo<Item[]>(() => {
     const q = query().trim();
     if (!q) return items();
-    const results = fuzzysort.go(q, items(), { keys: ['label', 'hint'], limit: 40 });
+    const results = fuzzysort.go(q, items(), { keys: ['label', 'hint', 'creator'], limit: 40 });
     return results.map((r) => r.obj);
   });
 
