@@ -230,13 +230,17 @@ lands in your own workspace where you can read it:
 ```sh
 APP=$(sh scripts/tp.sh app-url)
 mkdir -p scratch/shots
+rm -rf "$XDG_DATA_HOME/agent-browser/profiles/test"
 agent-browser --session test open "$APP"
-agent-browser --session test wait --load networkidle
+agent-browser --session test wait --load networkidle     # times out after 25 s on a page that keeps polling: it has loaded, go on
 agent-browser --session test screenshot scratch/shots/<what>.png
-agent-browser --session test snapshot                      # the accessibility tree: every label, control, value
+agent-browser --session test snapshot                    # the accessibility tree: every label, control, value
 agent-browser --session test console
 agent-browser --session test close
 ```
+
+The `rm` starts every look on an empty profile: a session keeps its cookies and stored data, and the
+child's App must load as it does for a first visitor.
 
 These commands are all this loop needs; load `agent-browser` only for one they do not cover.
 

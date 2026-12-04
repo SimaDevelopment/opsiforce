@@ -10,6 +10,8 @@ export DISPLAY=:99
 
 mkdir -p /workspace/app/data /workspace/data/logs
 
+rm -f "${XDG_CONFIG_HOME}"/chromium/Singleton* "${XDG_DATA_HOME}"/agent-browser/profiles/*/Singleton*
+
 guard desktop agent-desktop &
 desktop_ready=""
 for attempt in {1..100}; do

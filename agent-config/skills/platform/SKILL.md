@@ -104,11 +104,11 @@ Your environment has a screen the user can see and use from the project's previe
 
 1. Open the page or program visibly (`agent-browser --headed open <url>`), then `desktop show` so it comes up in their panel. A browser that a command-line login opens for itself comes up on its own.
 2. Hand it over with the `question` tool: say in one sentence what to do on the screen beside the chat (never call it a desktop or a panel), with the options `Done` and `I couldn't do it`. Your turn stays paused until they answer, and the project shows them it is waiting.
-3. Touch nothing on that screen until they answer, then carry on in the same browser session and check it worked.
+3. Touch nothing on that screen until they answer: what they type there is theirs. On `Done`, carry on in the same browser session and check it worked; on `I couldn't do it`, ask what got in the way.
 
 Some steps commit the person, not just you: paying or entering payment details, sending a message or email as them, accepting terms, creating an account, deleting or publishing their data. Before any of them, stop: ask with the `question` tool whether to go ahead, saying exactly what will happen, or hand the screen over so they do that step themselves. A yes covers that one step, not the next one.
 
-Never ask for a password, code or token in chat. If `desktop` is not installed in this environment yet, tell the user it appears once they restart the project (Restart in its menu).
+Never ask for a password, code or token in chat. If `desktop` is not installed in this environment yet, tell the user the screen appears once they restart the project (Restart in its menu), and stop there.
 
 ## App config and secrets — `app/opsiforce.env.json`
 

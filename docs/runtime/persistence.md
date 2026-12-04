@@ -13,9 +13,11 @@ adrs: [0042]
 
 - A [ProjectEnvironment](../../GLOSSARY.md)'s pod is disposable; its workspace directory on the shared claim is what persists, mounted into the pod by `subPath` ([ADR-0042](../adr/0042-pod-is-disposable-the-environment-workspace-is-the-durable-unit.md)).
 - [Development](../../GLOSSARY.md)'s directory is `projects/{projectId}`; published environments get their own directories.
-- On the volume: the OpenCode session database and chat history, the App source and git history, the App's SQLite databases and the data its containers bind-mount under `app/data/`, generated output, agent config and skills copied into the workspace, code-server settings and extensions, and uploaded files.
+- On the volume: the OpenCode session database and chat history, the App source and git history, the App's SQLite databases and the data its containers bind-mount under `app/data/`, generated output, agent config and skills copied into the workspace, code-server settings and extensions, browser cookies and storage, and uploaded files.
 - In the pod only: in-memory process state, PTY sessions, live connections and in-flight streams, temp files outside `/workspace`, and on a privileged pod Docker's images, containers and volumes ([Pod Tools](pod-tools.md)).
 - The pod template redirects all four XDG directories under `/workspace/.xdg/`, so OpenCode and code-server state lands on the volume.
+- Browsers keep their profiles there too: the desktop's Chromium under `.xdg/config/chromium/`, and each `agent-browser` session under `.xdg/share/agent-browser/profiles/<session>/`, set by a wrapper around the CLI, so cookies and storage survive a closed browser and a replacement pod while open tabs do not. The wrapper leaves out a launch that loads `--state`, which agent-browser refuses beside a profile, a command for a session whose browser is already running, so it never relaunches with different settings, and a profile the caller set.
+- A managed Chromium policy, `RestoreOnStartup: 1`, keeps session cookies as well, the ones without an expiry that many sign-ins use and Chromium otherwise drops when it closes; agent-browser still opens only the pages it is asked for.
 
 ### Replacement and resume
 
@@ -32,11 +34,13 @@ adrs: [0042]
 
 - When a directory removal fails, the tombstone stays and the next daily run retries it.
 - When a duplication or publish crashes, its hidden temp directory under `projects/` is exempt from the orphan sweep until it is seven days old, then reaped.
+- When a replacement pod boots, the entrypoint deletes Chromium's `Singleton*` lock files in those profiles, so a lock left by a killed browser never makes Chromium refuse its profile.
 - When an environment is deleted by mistake, its files are recoverable for seven days.
 
 ## Code
 
 - `backend/src/pod/pod.template.ts` — the `subPath` mount and the XDG redirection.
+- `agent-config/scripts/agent-browser.sh`, `entrypoint.sh` — the per-session browser profile and the lock cleanup at boot.
 - `backend/src/cleanup/` — the workspace cleanup job, retention window and orphan sweep.
 - `deleted_project_environments` in `backend/db/schema.ts` — the tombstones.
 
