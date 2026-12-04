@@ -60,7 +60,7 @@ RUN pip3 install --no-cache-dir --break-system-packages \
     requests Pillow datasette==1.0a28 datasette-write-ui==0.0.1a14 \
     openpyxl==3.1.5 reportlab==5.0.1 pypdf==6.16.1
 
-RUN npm install -g bun @opencode/cli@2.1.2 agent-browser
+RUN npm install -g bun @opencode/cli@2.1.2 agent-browser@0.45.0
 
 RUN mkdir -p /opt/doc-tools \
     && npm install --prefix /opt/doc-tools --no-audit --no-fund \
@@ -134,8 +134,12 @@ COPY agent-config/scripts/app-url.sh /usr/local/bin/app-url
 COPY agent-config/scripts/app-restart.sh /usr/local/bin/app-restart
 COPY agent-config/scripts/desktop.mjs /usr/local/bin/desktop
 COPY agent-config/scripts/desktop-browser.sh /usr/local/bin/desktop-browser
+COPY agent-config/scripts/agent-browser.sh /usr/local/share/opsiforce/agent-browser
+RUN chmod +x /usr/local/share/opsiforce/agent-browser \
+    && ln -sf /usr/local/share/opsiforce/agent-browser /usr/local/bin/agent-browser
 COPY agent-config/desktop/opsiforce-browser.desktop /usr/share/applications/opsiforce-browser.desktop
 COPY agent-config/desktop/mimeapps.list /etc/xdg/mimeapps.list
+COPY agent-config/desktop/chromium-policies.json /etc/chromium/policies/managed/opsiforce.json
 COPY agent-config/desktop/openbox-rc.xml /etc/opsiforce/openbox-rc.xml
 ENV BROWSER=/usr/local/bin/desktop-browser
 COPY agent-config/scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
