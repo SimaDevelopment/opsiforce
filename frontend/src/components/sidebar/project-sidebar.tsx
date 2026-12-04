@@ -141,8 +141,11 @@ export function ProjectSidebar() {
 
   const isFolded = (id: string) => (id === PUBLIC_ID ? publicFolded() : !!folded()[id]);
 
-  const filters = createProjectFilters();
   const currentUser = useCurrentUser();
+  const filters = createProjectFilters(
+    () => projects.data,
+    () => currentUser.data?.id
+  );
 
   // Scope and activity narrow the list the tree is built from, so a workspace
   // with nothing left in it simply does not render — the tree keeps its shape
@@ -150,7 +153,7 @@ export function ProjectSidebar() {
   const visibleProjects = createMemo(() =>
     filterProjects(
       projects.data,
-      { scope: filters.scope(), recency: filters.recency(), status: filters.status() },
+      { scope: filters.scope(), recency: filters.recency(), status: filters.status(), creator: filters.creator() },
       workspaces.data,
       currentUser.data?.id
     )
@@ -339,6 +342,7 @@ export function ProjectSidebar() {
           scope={filters.scope()}
           recency={filters.recency()}
           status={filters.status()}
+          creator={filters.creator()}
           active={filters.active()}
           onReset={filters.reset}
         />

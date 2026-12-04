@@ -3,6 +3,7 @@ import { type Project } from '~/api/client';
 import { useProjects } from '~/api/projects';
 import { PUBLIC_LABEL, useMoveProject } from '~/api/workspaces';
 import { projectDisplayTitle } from '~/lib/project-display';
+import { CreatorLabel } from '~/components/project/creation-fact';
 import { Button } from '~/components/ui/button';
 import {
   DropdownMenu,
@@ -13,11 +14,7 @@ import {
 import { Spinner } from '~/components/ui/spinner';
 import { ChevronDown, Plus, AppWindow, Trash2 } from '~/components/icons';
 
-export function WorkspaceProjectsTab(props: {
-  workspaceId: string;
-  workspaceName: string;
-  projects: Project[];
-}) {
+export function WorkspaceProjectsTab(props: { workspaceId: string; workspaceName: string; projects: Project[] }) {
   const [pickerOpen, setPickerOpen] = createSignal(false);
   const allProjects = useProjects({ enabled: () => pickerOpen() });
   const move = useMoveProject();
@@ -60,6 +57,9 @@ export function WorkspaceProjectsTab(props: {
                 <AppWindow class="w-4 h-4 text-muted-foreground shrink-0" />
                 <div class="flex-1 min-w-0">
                   <div class="text-sm truncate">{projectDisplayTitle(p)}</div>
+                  <Show when={p.createdByName}>
+                    {(name) => <CreatorLabel name={name()} class="text-xs text-muted-foreground" />}
+                  </Show>
                 </div>
                 <button
                   class="text-muted-foreground hover:text-destructive p-1.5 rounded-md hover:bg-accent"

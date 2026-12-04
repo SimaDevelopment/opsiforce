@@ -95,14 +95,17 @@ export function AppSidebar() {
 
   // the same persisted signals ProjectSidebar reads, kept in step by the
   // storage event rather than by a shared provider
-  const filters = createProjectFilters();
-  const [filtersOpen, setFiltersOpen] = createSignal(false);
   const allProjects = useProjects();
+  const filters = createProjectFilters(
+    () => allProjects.data,
+    () => currentUser.data?.id
+  );
+  const [filtersOpen, setFiltersOpen] = createSignal(false);
   const allWorkspaces = useWorkspaces();
   const matchCount = () =>
     filterProjects(
       allProjects.data,
-      { scope: filters.scope(), recency: filters.recency(), status: filters.status() },
+      { scope: filters.scope(), recency: filters.recency(), status: filters.status(), creator: filters.creator() },
       allWorkspaces.data,
       currentUser.data?.id
     ).length;
@@ -174,6 +177,9 @@ export function AppSidebar() {
             onRecencyChange={filters.setRecency}
             status={filters.status()}
             onStatusChange={filters.setStatus}
+            creators={filters.creators()}
+            creator={filters.creator()}
+            onCreatorChange={filters.setCreator}
             active={filters.active()}
             onReset={filters.reset}
             matchCount={matchCount()}

@@ -4,6 +4,8 @@ import { revealInSidebar } from '~/lib/sidebar-reveal';
 import { useQueryClient } from '@tanstack/solid-query';
 import { usePermissions } from '~/api/permissions';
 import { projectKeys, useProject, useRenameProject } from '~/api/projects';
+import { useCurrentUser } from '~/api/user';
+import { otherCreatorName } from '~/lib/project-creator';
 import { projectTitleOf } from '~/lib/project-title';
 import { useWorkspaces, useWorkspaceFolders } from '~/api/workspaces';
 import { ChevronRight, Code as CodeIcon, Database, Files, MessageSquare, Moon, Sun, Users } from '~/components/icons';
@@ -11,6 +13,7 @@ import { useAppearance } from '~/lib/appearance';
 import { Badge } from '~/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { ProjectActionsMenu } from '~/components/project-actions-menu';
+import { CreatorLabel } from '~/components/project/creation-fact';
 import { EnvironmentsPopover } from '~/components/project/environments/environments-popover';
 import type { ProjectStatus } from '~/api/client';
 import type { ProjectEnvironment } from '~/api/environments';
@@ -172,6 +175,7 @@ function ProjectTabTrigger(props: {
  */
 export function ProjectTitleLabel(props: { projectId: string; editing?: boolean; onEditDone?: () => void }) {
   const project = useProject(() => props.projectId);
+  const currentUser = useCurrentUser();
   const workspaces = useWorkspaces();
   const workspaceId = () => project.data?.workspaceId ?? '';
   const folders = useWorkspaceFolders(workspaceId);
@@ -233,6 +237,13 @@ export function ProjectTitleLabel(props: { projectId: string; editing?: boolean;
           <span class="last truncate" aria-current="page" title={title()}>
             {title()}
           </span>
+          <Show when={project.data && otherCreatorName(project.data, currentUser.data?.id)}>
+            {(name) => (
+              <span class="hidden min-w-0 shrink-[100000] overflow-hidden md:flex">
+                <CreatorLabel name={name()} class="t-meta t-sub border-l border-[var(--border-default)] pl-2" />
+              </span>
+            )}
+          </Show>
         </nav>
       }
     >

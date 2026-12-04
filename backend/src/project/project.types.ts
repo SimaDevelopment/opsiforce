@@ -114,6 +114,7 @@ export interface ProjectResponse {
   disabled: boolean;
   bifrostProjectId: string | null;
   createdBy: string | null;
+  createdByName: string | null;
   createdByProjectId: string | null;
   kind: ProjectKind | null;
   importedAgent: string | null;

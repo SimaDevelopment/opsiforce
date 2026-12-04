@@ -10,10 +10,12 @@ import { useJobDock } from '~/components/project/jobs/job-dock-context';
 import { useRestartProjectEnvironment } from '~/api/environments';
 import { PUBLIC_LABEL, useMoveProject, useWorkspaces } from '~/api/workspaces';
 import { projectMoveBlockReason } from '~/lib/project-move';
+import { formatDate, formatDateTime } from '~/lib/format-date';
 import { projectTitleOf } from '~/lib/project-title';
 import {
   ArrowRightLeft,
   Ban,
+  Calendar,
   ChevronRight,
   CirclePlay,
   Copy,
@@ -34,6 +36,7 @@ import {
 import { ActionsMenu, ActionsMenuItem } from './actions-menu';
 import { ProjectSettings } from './project-settings';
 import { ConfirmDialog } from './ui/confirm-dialog';
+import { CreationFact, CreatorLabel } from './project/creation-fact';
 import { CLEANUP_STEPS } from '~/lib/inactivity-cleanup';
 
 interface PendingMove {
@@ -273,6 +276,7 @@ export function ProjectActionsMenu(props: {
             Delete
           </ActionsMenuItem>
         </Show>
+        <Show when={kind() === null && props.project}>{(project) => <ProjectCreator project={project()} />}</Show>
       </ActionsMenu>
 
       <Show when={!props.onSettings}>
@@ -360,5 +364,25 @@ export function ProjectActionsMenu(props: {
         onConfirm={handleRestart}
       />
     </>
+  );
+}
+
+function ProjectCreator(props: { project: Project }) {
+  return (
+    <Show when={props.project.createdByName}>
+      {(name) => (
+        <div class="-mx-1 flex max-w-56 flex-col gap-1.5 border-border px-3 py-2 text-xs text-muted-foreground [&:not(:first-child)]:mt-1 [&:not(:first-child)]:border-t">
+          <CreatorLabel name={name()} class="gap-2" placement="right" />
+          <CreationFact
+            icon={Calendar}
+            description={`Created on ${formatDateTime(props.project.createdAt)}`}
+            class="gap-2"
+            placement="right"
+          >
+            {formatDate(props.project.createdAt)}
+          </CreationFact>
+        </div>
+      )}
+    </Show>
   );
 }

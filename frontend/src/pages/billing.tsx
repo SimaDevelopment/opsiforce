@@ -187,6 +187,7 @@ export function BillingPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Name</TableHead>
+                      <TableHead>Created by</TableHead>
                       <TableHead class="text-right">Usage</TableHead>
                       <TableHead class="w-10" />
                     </TableRow>
@@ -241,6 +242,9 @@ function ProjectRow(props: { project: Project; canSeeSettings: boolean; onSettin
   return (
     <TableRow>
       <TableCell class="text-xs font-medium">{name()}</TableCell>
+      <TableCell label="Created by" class="text-xs text-muted-foreground">
+        {props.project.createdByName ?? '—'}
+      </TableCell>
       <TableCell label="Usage" class="text-right text-xs tabular-nums text-muted-foreground">
         ${currentUsage().toFixed(2)}
         <Show when={hasBudget()}>
