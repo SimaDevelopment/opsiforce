@@ -32,6 +32,7 @@ import {
   tenantSettings,
   projectDuplicateJobs,
   projectTransferJobs,
+  users,
 } from '../../db/schema';
 import {
   accessibleProjectsFilter,
@@ -252,6 +253,12 @@ const projectOrderBy = () =>
 
 const effectiveStatus = sql<ProjectStatus>`CASE WHEN ${projects.disabled} THEN 'disabled' ELSE ${projectEnvironments.status} END`;
 
+const createdByName = sql<string | null>`(
+  SELECT COALESCE(${users.displayName}, ${users.email})
+  FROM ${users}
+  WHERE ${users.id} = ${projects.createdBy}
+)`;
+
 const projectEnvAll = alias(projectEnvironments, 'project_env_all');
 const projectAppEnv = alias(projectApps, 'project_app_env');
 
@@ -266,6 +273,7 @@ const projectSelectFields = {
   disabled: projects.disabled,
   bifrostProjectId: projects.bifrostProjectId,
   createdBy: projects.createdBy,
+  createdByName: createdByName.as('created_by_name'),
   createdByProjectId: projects.createdByProjectId,
   kind: projects.kind,
   importedAgent: projects.importedAgent,

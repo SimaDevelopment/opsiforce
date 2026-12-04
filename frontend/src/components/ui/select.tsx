@@ -44,8 +44,8 @@ function SelectValue<T>(props: ComponentProps<typeof Kobalte.Value<T>>) {
   );
 }
 
-function SelectContent(props: ParentProps<ComponentProps<typeof Kobalte.Content>>) {
-  const [local, rest] = splitProps(props, ['class', 'children']);
+function SelectContent(props: ParentProps<ComponentProps<typeof Kobalte.Content>> & { listboxClass?: string }) {
+  const [local, rest] = splitProps(props, ['class', 'children', 'listboxClass']);
   return (
     <Kobalte.Portal>
       <Kobalte.Content
@@ -57,7 +57,7 @@ function SelectContent(props: ParentProps<ComponentProps<typeof Kobalte.Content>
         )}
         {...rest}
       >
-        <Kobalte.Listbox class="p-1" />
+        <Kobalte.Listbox class={cn('p-1', local.listboxClass)} />
         {local.children}
       </Kobalte.Content>
     </Kobalte.Portal>

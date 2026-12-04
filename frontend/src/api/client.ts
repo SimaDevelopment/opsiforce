@@ -190,6 +190,8 @@ export interface Project {
   appName: string | null;
   appDescription: string | null;
   environmentIds: string[];
+  createdBy: string | null;
+  createdByName: string | null;
   agentStatus?: AgentStatus;
   /** A chat in this Project is waiting for an answer or a permission. */
   waitingForInput?: boolean;

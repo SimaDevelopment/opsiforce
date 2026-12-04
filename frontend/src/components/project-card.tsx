@@ -2,11 +2,14 @@ import { Show, createSignal } from 'solid-js';
 import { crossedBudgetsOf, isAgentWaiting, isAgentWorking, isProjectBlocked } from '~/api/agent-status';
 import { Lock } from '~/components/icons';
 import type { Project } from '~/api/client';
+import { useCurrentUser } from '~/api/user';
 import { budgetTone, rowBudgetSign } from '~/lib/budget-sign';
 import { cn } from '~/lib/cn';
+import { otherCreatorName } from '~/lib/project-creator';
 import { projectDisplayTitle } from '~/lib/project-display';
 import { EnvironmentBadges } from './project/environment-badges';
 import { ProjectActionsMenu } from './project-actions-menu';
+import { CreatorLabel } from './project/creation-fact';
 import { Spinner } from '~/components/ui/spinner';
 import {
   capitalized,
@@ -31,6 +34,8 @@ export function ProjectCard(props: {
   const isFailed = () => props.project.status === 'failed';
   const isWaiting = () => isAgentWaiting(props.project.id);
   const budgetSign = () => rowBudgetSign(crossedBudgetsOf(props.project.id));
+  const currentUser = useCurrentUser();
+  const creatorName = () => otherCreatorName(props.project, currentUser.data?.id);
   const upcomingCleanup = () => {
     const step = nextCleanup(props.project);
     return step && isSoon(step.at) ? step : null;
@@ -145,6 +150,9 @@ export function ProjectCard(props: {
                 )}
               </Show>
               <EnvironmentBadges environmentIds={props.project.environmentIds} dimmed={isDisabled()} size="sm" />
+              <Show when={creatorName()}>
+                {(name) => <CreatorLabel name={name()} class="flex-1 text-xs text-sidebar-muted-foreground" />}
+              </Show>
             </div>
           </Show>
         </div>

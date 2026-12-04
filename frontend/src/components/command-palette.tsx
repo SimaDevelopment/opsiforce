@@ -2,11 +2,13 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, 
 import { useNavigate } from '@tanstack/solid-router';
 import fuzzysort from 'fuzzysort';
 import { useProjects } from '~/api/projects';
+import { useCurrentUser } from '~/api/user';
 import { PUBLIC_LABEL, useWorkspaces } from '~/api/workspaces';
 import { usePermissions } from '~/api/permissions';
 import { firstPermittedSettingsTab } from '~/constants/settings-tabs';
 import { firstPermittedAdminTab } from '~/constants/admin-tabs';
 import { useAppearance } from '~/lib/appearance';
+import { otherCreatorName } from '~/lib/project-creator';
 import { projectDisplayTitle } from '~/lib/project-display';
 import { modKeys } from '~/lib/shortcut';
 import { canOpenStore } from '~/components/store/store-nav';
@@ -39,6 +41,7 @@ interface Item {
   group: string;
   label: string;
   hint?: string;
+  creator?: string;
   icon: Component<{ class?: string; size?: number }>;
   run: () => void;
 }
@@ -47,6 +50,7 @@ export function CommandPalette() {
   const navigate = useNavigate();
   const projects = useProjects();
   const workspaces = useWorkspaces();
+  const currentUser = useCurrentUser();
   const { hasPermission } = usePermissions();
   const appearance = useAppearance();
 
@@ -69,7 +73,13 @@ export function CommandPalette() {
         id: `project:${project.id}`,
         group: 'Projects',
         label: projectDisplayTitle(project),
-        hint: project.workspaceId === null ? PUBLIC_LABEL : workspaceNames.get(project.workspaceId),
+        hint: [
+          project.workspaceId === null ? PUBLIC_LABEL : workspaceNames.get(project.workspaceId),
+          otherCreatorName(project, currentUser.data?.id),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        creator: project.createdByName ?? undefined,
         icon: FolderKanban,
         run: () =>
           navigate({
@@ -122,7 +132,7 @@ export function CommandPalette() {
   const filtered = createMemo<Item[]>(() => {
     const q = query().trim();
     if (!q) return items();
-    const results = fuzzysort.go(q, items(), { keys: ['label', 'hint'], limit: 40 });
+    const results = fuzzysort.go(q, items(), { keys: ['label', 'hint', 'creator'], limit: 40 });
     return results.map((r) => r.obj);
   });
 
