@@ -237,6 +237,13 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 		defer release()
 	}
 
+	if isPromptRequest(r, upstreamPath) {
+		if err := stampPromptSender(w, r); err != nil {
+			writeJSONStatus(w, http.StatusRequestEntityTooLarge, []byte(promptTooLargeResponse))
+			return
+		}
+	}
+
 	s.serveReverseProxy(w, r, projectID, targetURL, reverseProxyOptions{stripUserIdentity: true})
 }
 

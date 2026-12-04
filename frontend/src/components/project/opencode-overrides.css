@@ -119,3 +119,20 @@
     display: none;
   }
 }
+
+.oc-chat-only [data-component='user-message'][data-message-sender]::before {
+  content: attr(data-message-sender);
+  max-width: 100%;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-small);
+  color: var(--v2-text-text-muted);
+  padding-left: 16px;
+  background: linear-gradient(currentColor, currentColor) left center / 12px 12px no-repeat;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E")
+      left center / 12px 12px no-repeat,
+    linear-gradient(black, black) right / calc(100% - 16px) 100% no-repeat;
+}
