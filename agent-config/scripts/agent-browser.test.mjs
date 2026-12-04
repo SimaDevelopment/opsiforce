@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { after, before, test } from "node:test"
@@ -54,6 +54,26 @@ test("a session name cannot leave the profiles folder", async () => {
 
 test("a launch that loads saved state gets no profile, which agent-browser refuses beside it", async () => {
   assert.equal((await run(["--state", "auth.json", "open"])).profile, "none")
+})
+
+test("a running session keeps the browser it was launched with, so a --state launch is not relaunched on its next command", async () => {
+  const sockets = path.join(dir, "sockets")
+  await mkdir(sockets, { recursive: true })
+  assert.equal((await run(["--session", "signed-in", "--state", "auth.json", "open"])).profile, "none")
+  await writeFile(path.join(sockets, "signed-in.pid"), String(process.pid))
+
+  assert.equal((await run(["--session", "signed-in", "snapshot"], { AGENT_BROWSER_SOCKET_DIR: sockets })).profile, "none")
+})
+
+test("a session whose browser was killed gets its profile back on the next launch", async () => {
+  const sockets = path.join(dir, "stale")
+  await mkdir(sockets, { recursive: true })
+  await writeFile(path.join(sockets, "crashed.pid"), "2147483646")
+
+  assert.equal(
+    (await run(["--session", "crashed", "open"], { AGENT_BROWSER_SOCKET_DIR: sockets })).profile,
+    `${PROFILES}/crashed`,
+  )
 })
 
 test("a profile the caller already chose is kept", async () => {
