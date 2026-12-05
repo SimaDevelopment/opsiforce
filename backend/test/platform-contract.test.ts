@@ -203,6 +203,7 @@ const catalogModes = Object.entries(modelCatalog).flatMap(([provider, { models }
 describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s', (file) => {
   const config = JSON.parse(readFileSync(join(agentConfig, file), 'utf8')) as {
     plugins?: string[];
+    automations?: boolean;
     providers: Record<string, OpencodeProvider>;
   };
   const { openai, anthropic } = config.providers;
@@ -232,6 +233,10 @@ describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s'
         body: mode.body,
       });
     }
+  });
+
+  it('switches off automations, which would run turns on a timer in a pod that idle suspend stops', () => {
+    expect(config.automations).toBe(false);
   });
 
   it('sets no Anthropic reasoningEffort, a setting the Anthropic protocol never reads', () => {

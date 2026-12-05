@@ -74,7 +74,7 @@ export const ConnectionSchema = z
         baseUrl: '/api/proxy/aa5d8f0e-1c2b-4f77-9a6e-2f0b8d3c4e51',
         openapiUrl: '/api/proxy/aa5d8f0e-1c2b-4f77-9a6e-2f0b8d3c4e51/openapi.json',
         sessionId: 'ses_f6fd24757ffeaALWEb4AI7eXAf',
-        build: '2.1.2',
+        build: '2.4.4',
       },
     ],
   });

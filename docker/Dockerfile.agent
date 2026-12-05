@@ -28,7 +28,7 @@ FROM node:24.18.0-slim AS opencode-plugins
 
 WORKDIR /plugins
 COPY opencode-plugins/package.json ./
-RUN npm install --no-audit --no-fund --no-package-lock --no-save bun@1.4.2
+RUN npm install --no-audit --no-fund --no-package-lock --no-save bun@1.4.4
 COPY opencode-plugins/ ./
 RUN npx tsc --noEmit -p tsconfig.json \
     && for entry in */index.ts; do \
@@ -60,7 +60,7 @@ RUN pip3 install --no-cache-dir --break-system-packages \
     requests Pillow datasette==1.0a28 datasette-write-ui==0.0.1a14 \
     openpyxl==3.1.5 reportlab==5.0.1 pypdf==6.16.1
 
-RUN npm install -g bun @opencode/cli@2.1.2 agent-browser@0.45.0
+RUN npm install -g bun @opencode/cli@2.4.4 agent-browser@0.45.0
 
 RUN mkdir -p /opt/doc-tools \
     && npm install --prefix /opt/doc-tools --no-audit --no-fund \

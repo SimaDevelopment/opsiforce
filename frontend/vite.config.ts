@@ -45,7 +45,7 @@ export default defineConfig(({ mode }) => ({
       { find: "~/", replacement: path.resolve(import.meta.dirname, "src") + "/" },
       {
         find: "@betteroffice/fonts-cjk",
-        replacement: path.join(OC_PACKAGES_ROOT, "gui-extensions/src/microsoft-office/fonts-cjk.ts"),
+        replacement: path.join(OC_PACKAGES_ROOT, "gui-plugins/src/microsoft-office/fonts-cjk.ts"),
       },
       {
         find: /^@opencode\/session-ui\/v2\/(.*\.css)$/,
@@ -56,8 +56,16 @@ export default defineConfig(({ mode }) => ({
         replacement: path.join(OC_PACKAGES_ROOT, "ui/src/actions/button/button.css"),
       },
       {
+        find: "@opencode/ui/document-surface.css",
+        replacement: path.join(OC_PACKAGES_ROOT, "ui/src/components/document-surface.css"),
+      },
+      {
         find: "@opencode/ui/file-tree.css",
         replacement: path.join(OC_PACKAGES_ROOT, "ui/src/styles/file-tree.css"),
+      },
+      {
+        find: "@opencode/ui/select.css",
+        replacement: path.join(OC_PACKAGES_ROOT, "ui/src/forms/select/select.css"),
       },
       {
         find: "@opencode/ui/text-input.css",

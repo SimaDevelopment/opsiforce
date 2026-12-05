@@ -1,6 +1,6 @@
 import { expect } from "bun:test"
 import { Effect } from "effect"
-import { LLM, LLMClient, LLMEvent, LLMRequest } from "../../src/index.js"
+import { AI, ai, StreamEvent } from "../../src/effect.js"
 import { isRetryable } from "../../src/provider-error.js"
 import { VercelAIGateway } from "../../src/providers/vercel-ai-gateway.js"
 import { recordedTests } from "../recorded-test.js"
@@ -61,22 +61,21 @@ for (const item of [
     `continues ${item.name} reasoning and tools`,
     () =>
       Effect.gen(function* () {
-        const events = yield* runWeatherToolLoop(
-          LLMRequest.update(
-            goldenWeatherToolLoopRequest({
-              id: item.name,
-              model: item.model,
-              maxTokens: 2048,
-              temperature: false,
-            }),
-            { providerOptions: item.options },
-          ),
-        )
+        const events = yield* runWeatherToolLoop({
+          ...goldenWeatherToolLoopRequest({
+            model: item.model,
+            maxTokens: 2048,
+            temperature: false,
+          }),
+          providerOptions: item.options,
+        })
         expectWeatherToolLoop(events)
-        expect(events.filter(LLMEvent.is.finish).every((event) => event.providerMetadata?.gateway !== undefined)).toBe(
-          true,
-        )
-        if (item.reasoning) expect(events.some(LLMEvent.is.reasoningEnd)).toBe(true)
+        expect(
+          events
+            .filter((event) => event.type === "finish")
+            .every((event) => event.providerMetadata?.gateway !== undefined),
+        ).toBe(true)
+        if (item.reasoning) expect(events.some((event) => event.type === "reasoning-end")).toBe(true)
       }),
     120_000,
   )
@@ -86,11 +85,11 @@ recorded.effect(
   "rejects invalid credentials without retryable classification",
   () =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(
-        LLM.request({
+      const error = yield* AI.generate(
+        ai.request({
           model: VercelAIGateway.configure({ apiKey: "invalid-gateway-key" }).messages("anthropic/claude-sonnet-5.5"),
           prompt: "Hello",
-          generation: { maxTokens: 32 },
+          maxTokens: 32,
         }),
       ).pipe(Effect.flip)
       expect(error.reason.http?.status).toBe(401)
@@ -103,7 +102,7 @@ recorded.effect(
   "automatically caches distinct Claude system blocks",
   () =>
     Effect.gen(function* () {
-      const request = LLM.request({
+      const request = ai.request({
         model: gateway.messages("anthropic/claude-sonnet-5.5"),
         system: [
           {
@@ -116,11 +115,11 @@ recorded.effect(
           { type: "text", text: "Reply with OK only." },
         ],
         prompt: "Confirm.",
-        generation: { maxTokens: 32 },
+        maxTokens: 32,
         providerOptions: { gateway: { only: ["anthropic"] } },
       })
-      yield* LLMClient.generate(request)
-      const second = yield* LLMClient.generate(request)
+      yield* AI.generate(request)
+      const second = yield* AI.generate(request)
       expect(second.usage?.cacheReadInputTokens).toBeGreaterThan(0)
     }),
   60_000,

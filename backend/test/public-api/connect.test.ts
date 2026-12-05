@@ -58,7 +58,7 @@ describe('connecting to an environment', () => {
   beforeEach(() => {
     pod.sessions.clear();
     pod.clearScripts();
-    pod.setInfo({ status: 200, body: { version: '2.1.2', pid: 1, urls: [], paths: { tmp: '/tmp' } } });
+    pod.setInfo({ status: 200, body: { version: '2.4.4', pid: 1, urls: [], paths: { tmp: '/tmp' } } });
   });
 
   async function runningProject(options: ProjectFixtureOptions = {}): Promise<string> {
@@ -127,7 +127,7 @@ describe('connecting to an environment', () => {
         baseUrl: `/api/proxy/${projectId}`,
         openapiUrl: `/api/proxy/${projectId}/openapi.json`,
         sessionId: expect.stringMatching(/^ses_/),
-        build: '2.1.2',
+        build: '2.4.4',
       });
     });
 

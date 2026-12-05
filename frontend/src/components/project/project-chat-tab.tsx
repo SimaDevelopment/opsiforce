@@ -10,7 +10,7 @@ import { SkillsButton } from './skills/skills-button';
 import { DictationButton } from '~/components/dictation-button';
 import { WorkspaceFileLinks } from './workspace-file-links';
 import { OpencodeOverrides } from './opencode-overrides';
-import { MessageSenders } from './message-senders';
+import { MessageLabels } from './message-labels';
 import { ProjectConnecting } from './project-states';
 import { createProxyPlatform } from './platform';
 
@@ -85,7 +85,7 @@ export function ProjectChatTab(props: ProjectChatTabProps) {
           <AppBaseProviders>
             <AppInterface servers={[server]} router={router}>
               <OpencodeOverrides server={server} reachableModels={reachableModels} />
-              <MessageSenders server={server} host={host} currentUserId={currentUserId} />
+              <MessageLabels server={server} host={host} currentUserId={currentUserId} />
             </AppInterface>
           </AppBaseProviders>
         </PlatformProvider>

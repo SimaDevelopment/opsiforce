@@ -3,6 +3,10 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { useSettingsSurface } from "./surface"
 import type { SettingsRootTab } from "./surface"
 
+export const settingsOpenCommand = { id: "settings.open", keybind: "mod+comma" }
+
+export const settingsOpenWindowCommand = { id: "settings.openWindow" }
+
 export function useSettingsDialog(defaultValue?: SettingsRootTab) {
   const settings = useSettingsSurface()
 
@@ -12,16 +16,26 @@ export function useSettingsDialog(defaultValue?: SettingsRootTab) {
 export function useSettingsCommand() {
   const command = useCommand()
   const language = useLanguage()
+  const settings = useSettingsSurface()
   const show = useSettingsDialog()
 
   command.register("settings", () => [
     {
-      id: "settings.open",
+      ...settingsOpenCommand,
       title: language.t("command.settings.open"),
       category: language.t("command.category.settings"),
-      keybind: "mod+comma",
       onSelect: show,
     },
+    ...(settings.canPopOut()
+      ? [
+          {
+            ...settingsOpenWindowCommand,
+            title: language.t("command.settings.openWindow"),
+            category: language.t("command.category.settings"),
+            onSelect: () => void settings.popOut(),
+          },
+        ]
+      : []),
   ])
 
   return show

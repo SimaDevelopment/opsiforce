@@ -54,19 +54,22 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const bus = yield* Bus.Service
+    const info = (definition: Definition) =>
+      Info.make({
+        name: definition.name,
+        description: definition.description,
+      })
     const state = State.create<Map<string, Definition>, Editor>({
       name: "command",
       initial: () => new Map(),
       editor: (editor) => ({
         add: (definition) => editor.set(definition.name, definition),
       }),
-      notify: () => bus.publish(Command.Event.Updated, {}).pipe(Effect.asVoid),
+      notify: State.changes(
+        (commands) => Array.from(commands.values(), info),
+        () => bus.publish(Command.Event.Updated, {}).pipe(Effect.asVoid),
+      ),
     })
-    const info = (definition: Definition) =>
-      Info.make({
-        name: definition.name,
-        description: definition.description,
-      })
 
     return Service.of({
       reload: state.reload,
@@ -96,6 +99,14 @@ export const node = makeLocationNode({
   layer,
   deps: [Bus.node],
 })
+
+/** Splits a command's argument text on whitespace, keeping quoted strings and `[Image N]` placeholders whole. */
+export function parseArguments(input: string) {
+  return (input.match(argsRegex) ?? []).map((argument) => argument.replace(quoteTrimRegex, ""))
+}
+
+const argsRegex = /(?:\[Image\s+\d+\]|"[^"]*"|'[^']*'|[^\s"']+)/gi
+const quoteTrimRegex = /^["']|["']$/g
 
 function errorMessage(error: unknown) {
   if (error instanceof Error) return error.message

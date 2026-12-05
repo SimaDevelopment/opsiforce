@@ -1,52 +1,34 @@
 import { describe, expect, test } from "bun:test"
 import { Effect, Layer } from "effect"
-import {
-  AIClient,
-  AIError,
-  Generation,
-  Image,
-  ImageClient,
-  LanguageModel,
-  LLM,
-  LLMClient,
-  Media,
-  Provider,
-  Speech,
-  SpeechClient,
-  SpeechEvent,
-  TranscriptionClient,
-  Video,
-  VideoClient,
-} from "@opencode/ai"
+import { ai, AI, AIError, Generation, LanguageModel, StreamEvent, Media, RawEvent } from "@opencode/ai/effect"
+import { Speech, SpeechEvent } from "@opencode/ai/experimental"
 import { Route, Protocol, RequestExecutor, WebSocketTransport } from "@opencode/ai/route"
-import { Provider as ProviderSubpath } from "@opencode/ai/provider"
 import {
+  Alibaba,
   AssemblyAI,
   Baseten,
-  BlackForestLabs,
   Cartesia,
   CloudflareAIGateway,
   CloudflareWorkersAI,
   Deepgram,
   DeepSeek,
+  DigitalOcean,
   ElevenLabs,
-  Fal,
   Fireworks,
   Google,
   Meta,
+  MiniMax,
   OpenCode,
   OpenAI,
   OpenAICompatible,
   OpenRouter,
-  Replicate,
-  Runway,
-  Stability,
   TypeSafeAI,
   VercelAIGateway,
   XAI,
   ZAI,
 } from "@opencode/ai/providers"
 import {
+  AnthropicMessages,
   OpenAIChat,
   OpenAICompatibleChat,
   OpenAICompatibleResponses,
@@ -54,9 +36,7 @@ import {
   OpenResponses,
   OpenResponsesChannel,
 } from "@opencode/ai/protocols"
-import * as AnthropicMessages from "@opencode/ai/protocols/anthropic-messages"
 import { TestLLM } from "@opencode/ai/testing"
-import { Evaluation, EvaluationClient } from "@opencode/ai/experimental"
 
 describe("public exports", () => {
   test("modality, provider, and protocol entrypoints load first in a fresh process", async () => {
@@ -72,33 +52,42 @@ describe("public exports", () => {
     expect(results.filter((result) => result.exitCode !== 0)).toEqual([])
   })
 
-  test("root exposes app-facing runtime APIs", () => {
-    expect(LLM.request).toBeFunction()
-    expect(LLMClient.Service).toBeFunction()
-    expect(LLMClient.layer).toBeDefined()
+  test("root exposes app-facing runtime APIs", async () => {
+    const promise = await import("@opencode/ai")
+    expect(ai.request).toBeFunction()
+    expect(AI.Service).toBeFunction()
+    expect(AI.layer).toBeDefined()
     expect(AIError).toBeFunction()
     expect(LanguageModel.make).toBeFunction()
     expect(Media.bytes).toBeFunction()
-    expect(Image.generate).toBeFunction()
-    expect(Video.start).toBeFunction()
-    expect(Video.resume).toBeFunction()
-    expect(VideoClient.layer).toBeDefined()
+    expect(ai.image.generate).toBeFunction()
+    expect(ai.video.start).toBeFunction()
+    expect(ai.video.status).toBeFunction()
+    expect(ai.video.result).toBeFunction()
+    expect(ai.video.cancel).toBeFunction()
+    expect(AI.Service).toBeFunction()
+    expect(AI.layer).toBeDefined()
+    expect(AI.fetchLayer).toBeDefined()
+    expect(promise.ai.video.start).toBeFunction()
     expect(Speech.generate).toBeFunction()
     expect(Speech.stream).toBeFunction()
-    expect(SpeechClient.layer).toBeDefined()
-    expect(SpeechEvent.is.audioDelta).toBeFunction()
     expect(Generation).toBeFunction()
-    expect(Provider.make).toBeFunction()
-    expect(ProviderSubpath.make).toBe(Provider.make)
-    expect(TestLLM.layer).toBeFunction()
     expect(TestLLM.testLayer).toBeFunction()
     expect(TestLLM.Test.of).toBeFunction()
-    expect(Evaluation.run).toBeFunction()
-    expect(EvaluationClient.layer).toBeDefined()
-    expect(EvaluationClient.fetchLayer).toBeDefined()
+    expect(ai.decision.generate).toBeFunction()
+    expect(ai.embedding.generate).toBeFunction()
+    expect(promise.ai.embedding.generate).toBeFunction()
   })
 
-  test("AIClient.layerWith shares one executor across every client", async () => {
+  test("both entry points export the raw event type", async () => {
+    const promise = await import("@opencode/ai")
+    const event: RawEvent = StreamEvent.raw({ data: { type: "ping" } })
+    const promiseEvent: InstanceType<typeof promise.RawEvent> = event
+    expect(RawEvent).toBe(promise.RawEvent)
+    expect(promiseEvent.type).toBe("raw")
+  })
+
+  test("AI.layerWith shares one executor across every client", async () => {
     let built = 0
     const counting = Layer.effect(
       RequestExecutor.Service,
@@ -109,13 +98,9 @@ describe("public exports", () => {
     )
     await Effect.runPromise(
       Effect.gen(function* () {
-        yield* LLMClient.Service
-        yield* ImageClient.Service
-        yield* VideoClient.Service
-        yield* SpeechClient.Service
-        yield* TranscriptionClient.Service
+        yield* AI.Service
         yield* RequestExecutor.Service
-      }).pipe(Effect.provide(AIClient.layerWith(counting))),
+      }).pipe(Effect.provide(AI.layerWith(counting))),
     )
     expect(built).toBe(1)
   })
@@ -130,6 +115,7 @@ describe("public exports", () => {
     const { OpenAICompatibleResponses } = await import("@opencode/ai/providers")
 
     expect(OpenAI.model).toBeFunction()
+    expect(OpenAI.embedding).toBeFunction()
     expect(OpenAI.provider.responses).toBe(OpenAI.responses)
     expect(OpenAI.configure({ apiKey: "fixture" }).responses).toBeFunction()
     for (const provider of [Baseten, DeepSeek, Fireworks]) {
@@ -147,10 +133,13 @@ describe("public exports", () => {
     expect(CloudflareWorkersAI.configure).toBeFunction()
     expect(CloudflareWorkersAI.configure({ accountId: "fixture", apiKey: "fixture" }).model).toBeFunction()
     expect(OpenRouter.model).toBeFunction()
-    expect(OpenRouter.experimental.evaluation).toBeFunction()
-    expect(TypeSafeAI.experimental.evaluation).toBeFunction()
-    expect(OpenCode.experimental.evaluation).toBeFunction()
-    expect(VercelAIGateway.experimental.evaluation).toBeFunction()
+    expect(OpenRouter.decision).toBeFunction()
+    expect(TypeSafeAI.decision).toBeFunction()
+    expect(OpenCode.decision).toBeFunction()
+    expect(VercelAIGateway.decision("typesafe-ai/jev").route.id).toBe("openai-decisions")
+    expect(Baseten.decision).toBeFunction()
+    expect(DigitalOcean.decision).toBeFunction()
+    expect(OpenAI.decision("gpt-6-luna").route.id).toBe("openai-decisions")
     expect(XAI.model).toBeFunction()
     expect(XAI.provider.responses).toBe(XAI.responses)
     expect(XAI.provider.chat).toBe(XAI.chat)
@@ -162,30 +151,24 @@ describe("public exports", () => {
     expect(Google.provider.image).toBe(Google.image)
     expect(XAI.configure({ apiKey: "fixture" }).image("grok-imagine-image").route.id).toBe("xai-images")
     expect(XAI.provider.image).toBe(XAI.image)
-    expect(Fal.configure({ apiKey: "fixture" }).image("fal-ai/flux/dev").route.id).toBe("fal-images")
-    expect(Fal.provider.image).toBe(Fal.image)
-    expect(BlackForestLabs.configure({ apiKey: "fixture" }).image("flux-2-pro").route.id).toBe("bfl-images")
-    expect(BlackForestLabs.provider.image).toBe(BlackForestLabs.image)
-    expect(Replicate.configure({ apiKey: "fixture" }).image("black-forest-labs/flux-schnell").route.id).toBe(
-      "replicate-images",
-    )
-    expect(Replicate.provider.image).toBe(Replicate.image)
-    expect(Stability.configure({ apiKey: "fixture" }).image("sd3.5-large").route.id).toBe("stability-images")
-    expect(Stability.provider.image).toBe(Stability.image)
-    expect(Stability.configure({ apiKey: "fixture" }).upscale().route.id).toBe("stability-upscale")
-    expect(Stability.provider.upscale).toBe(Stability.upscale)
     expect(Meta.configure({ apiKey: "fixture" }).image("muse-image").route.id).toBe("meta-images")
     expect(Meta.provider.image).toBe(Meta.image)
     expect(ZAI.configure({ apiKey: "fixture" }).image("glm-image").route.id).toBe("zai-images")
     expect(ZAI.provider.image).toBe(ZAI.image)
+    expect(MiniMax.configure({ apiKey: "fixture" }).image("image-01").route.id).toBe("minimax-images")
+    expect(MiniMax.provider.image).toBe(MiniMax.image)
+    expect(Alibaba.configure({ region: "ap-southeast-1", apiKey: "fixture" }).image("qwen-image-2.0").route.id).toBe(
+      "alibaba-images",
+    )
+    expect(VercelAIGateway.configure({ apiKey: "fixture" }).image("meta/muse-image-1.0").route.id).toBe("openai-images")
+    expect(VercelAIGateway.provider.image).toBe(VercelAIGateway.image)
+    expect(
+      CloudflareWorkersAI.configure({ accountId: "fixture", apiKey: "fixture" }).image(
+        "@cf/black-forest-labs/flux-1-schnell",
+      ).route.id,
+    ).toBe("cloudflare-workers-ai-images")
     expect(XAI.configure({ apiKey: "fixture" }).video("grok-imagine-video-1.5").route.id).toBe("xai-video")
     expect(XAI.provider.video).toBe(XAI.video)
-    expect(Google.configure({ apiKey: "fixture" }).video("veo-3.1-generate-preview").route.id).toBe("google-video")
-    expect(Google.provider.video).toBe(Google.video)
-    expect(Fal.configure({ apiKey: "fixture" }).video("fal-ai/veo3.1").route.id).toBe("fal-video")
-    expect(Fal.provider.video).toBe(Fal.video)
-    expect(Runway.configure({ apiKey: "fixture" }).video("gen4.5").route.id).toBe("runway-video")
-    expect(Runway.provider.video).toBe(Runway.video)
     expect(OpenAI.configure({ apiKey: "fixture" }).speech("gpt-4o-mini-tts").route.id).toBe("openai-speech")
     expect(Google.configure({ apiKey: "fixture" }).speech("gemini-2.5-flash-preview-tts").route.id).toBe(
       "google-speech",

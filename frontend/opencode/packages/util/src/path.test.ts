@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { encodeFilePath, getDirectory, getFilename, getFilenameTruncated, truncateMiddle } from "./path.js"
+import {
+  comparablePathKey,
+  encodeFilePath,
+  getDirectory,
+  getFilename,
+  getFilenameTruncated,
+  truncateMiddle,
+} from "./path.js"
 
 describe("client paths", () => {
   test("reads POSIX and Windows paths with the same rules", () => {
@@ -36,6 +43,17 @@ describe("client paths", () => {
   test("keeps filename truncation stable", () => {
     expect(getFilenameTruncated("/repo/long-component-name.tsx", 16)).toBe("long-compon….tsx")
     expect(truncateMiddle("abcdefghijklmnop", 9)).toBe("abcd…mnop")
+  })
+
+  test("truncates in the middle without overflowing small widths", () => {
+    expect(truncateMiddle("abcdefghij", 0)).toBe("")
+    expect(truncateMiddle("abcdefghij", 1)).toBe("…")
+    expect(truncateMiddle("abcdefghij", 2)).toBe("a…")
+    expect(truncateMiddle("abcdefghij", 3)).toBe("a…j")
+    expect(truncateMiddle("abcdefghij", 4)).toBe("ab…j")
+    expect(truncateMiddle("abcd", 4)).toBe("abcd")
+    expect(truncateMiddle("abcd", 10)).toBe("abcd")
+    expect(truncateMiddle("a", 1)).toBe("a")
   })
 })
 
@@ -74,5 +92,15 @@ describe("encodeFilePath", () => {
       expect(url.protocol).toBe("file:")
       expect(url.searchParams.get("start")).toBe("10")
     })
+  })
+})
+
+describe("comparablePathKey", () => {
+  test("lowercases Windows drive and UNC paths while preserving POSIX case", () => {
+    expect(comparablePathKey("C:\\Repo\\Sub\\")).toBe("c:/repo/sub")
+    expect(comparablePathKey("c:/REPO/sub")).toBe("c:/repo/sub")
+    expect(comparablePathKey("\\\\Server\\Share\\Repo\\")).toBe("//server/share/repo")
+    expect(comparablePathKey("/Users/Example/Repo/")).toBe("/Users/Example/Repo")
+    expect(comparablePathKey("/")).toBe("/")
   })
 })

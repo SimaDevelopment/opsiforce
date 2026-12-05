@@ -118,15 +118,15 @@ describe('the fake pod runtime info', () => {
     const res = await fetch(`${pod.url}/api/info`);
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ version: '2.1.2', pid: 1, urls: [], paths: { tmp: '/tmp' } });
+    expect(await res.json()).toEqual({ version: '2.4.4', pid: 1, urls: [], paths: { tmp: '/tmp' } });
     expect(pod.requests.map((entry) => entry.route)).toEqual(['info']);
   });
 
   it('answers a starting and a failed runtime with their statuses', async () => {
-    pod.setInfo({ status: 503, body: { version: '2.1.2', pid: 1, urls: [], paths: { tmp: '/tmp' } } });
+    pod.setInfo({ status: 503, body: { version: '2.4.4', pid: 1, urls: [], paths: { tmp: '/tmp' } } });
     expect((await fetch(`${pod.url}/api/info`)).status).toBe(503);
 
-    pod.setInfo({ status: 500, body: { version: '2.1.2', pid: 1, urls: [], paths: { tmp: '/tmp' } } });
+    pod.setInfo({ status: 500, body: { version: '2.4.4', pid: 1, urls: [], paths: { tmp: '/tmp' } } });
     expect((await fetch(`${pod.url}/api/info`)).status).toBe(500);
   });
 

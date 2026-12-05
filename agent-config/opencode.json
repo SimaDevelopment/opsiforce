@@ -3,6 +3,7 @@
   "plugins": ["-opencode.tools", "/opt/opsiforce/opencode-plugins/observer"],
   "update": "disable",
   "snapshots": true,
+  "automations": false,
   "websearch": {
     "provider": "exa"
   },

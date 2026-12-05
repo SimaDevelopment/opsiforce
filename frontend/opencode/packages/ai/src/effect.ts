@@ -1,0 +1,37 @@
+import { Decision } from "./decision.js"
+import { Embedding } from "./embedding.js"
+import { Image } from "./image.js"
+import { LLM } from "./llm.js"
+import { Speech } from "./speech.js"
+import { Transcription } from "./transcription.js"
+import { Video } from "./video.js"
+
+/** The Effect API: the same shape as `ai` from `@opencode/ai`, returning `Effect` and `Stream`. */
+export const ai = {
+  request: LLM.request,
+  generate: LLM.generate,
+  text: LLM.text,
+  object: LLM.object,
+  stream: LLM.stream,
+  loop: LLM.loop,
+  collect: LLM.collect,
+  compact: LLM.compact,
+  canCompact: LLM.canCompact,
+  image: Image,
+  decision: Decision,
+  embedding: Embedding,
+  video: Video,
+  /** Experimental: may change without compatibility guarantees. */
+  experimental: {
+    speech: Speech,
+    transcription: Transcription,
+  },
+} as const
+
+export { AI } from "./ai.js"
+export type { AIService } from "./ai.js"
+export { Generation } from "./generation.js"
+export { ToolFailure, tool } from "./tool.js"
+export { ToolRuntime } from "./tool-runtime.js"
+export type { ToolSettlement } from "./tool-runtime.js"
+export * from "./public.js"

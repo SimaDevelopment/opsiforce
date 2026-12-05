@@ -23,10 +23,12 @@ export function getFilenameTruncated(path: string | undefined, maxLength = 20) {
 }
 
 export function truncateMiddle(text: string, maxLength = 20) {
+  if (maxLength <= 0) return ""
   if (text.length <= maxLength) return text
   const available = maxLength - 1
   const start = Math.ceil(available / 2)
   const end = Math.floor(available / 2)
+  if (end <= 0) return text.slice(0, start) + "…"
   return text.slice(0, start) + "…" + text.slice(-end)
 }
 
@@ -54,14 +56,16 @@ export function comparablePath(path: string) {
   return trimmed
 }
 
+/** Like `comparablePath`, plus case-insensitive normalization for Windows drive and UNC paths. */
+export function comparablePathKey(path: string) {
+  const key = comparablePath(path)
+  return /^[a-z]:\//i.test(key) || key.startsWith("//") ? key.toLowerCase() : key
+}
+
 /** `child` is `parent` or inside it. Windows drive and UNC paths compare case-insensitively. */
 export function containsDirectory(parent: string, child: string) {
-  const normalize = (value: string) => {
-    const key = comparablePath(value)
-    return /^[a-z]:\//i.test(key) || key.startsWith("//") ? key.toLowerCase() : key
-  }
-  const root = normalize(parent)
-  const target = normalize(child)
+  const root = comparablePathKey(parent)
+  const target = comparablePathKey(child)
   return target === root || target.startsWith(root.endsWith("/") ? root : `${root}/`)
 }
 

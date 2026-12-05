@@ -22,7 +22,8 @@ const OC_PACKAGE_DIRS: Record<string, string> = {
   protocol: "protocol",
   ai: "ai",
   codemode: "codemode",
-  "gui-extensions": "gui-extensions",
+  "gui-plugins": "gui-plugins",
+  patchmark: "patchmark",
   "plugin-browser": "plugin-browser",
 };
 

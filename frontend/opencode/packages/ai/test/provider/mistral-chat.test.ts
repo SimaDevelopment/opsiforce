@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test"
 import { ConfigProvider, Effect } from "effect"
 import { HttpClientRequest } from "effect/http"
-import { LanguageModel, LLM, LLMEvent, Message, SystemPart, ToolDefinition, Media } from "../../src/index.js"
+import { AI, ai, LanguageModel, StreamEvent, Media, Message, SystemPart, ToolDefinition } from "../../src/effect.js"
 import { Mistral } from "../../src/providers/index.js"
 import { MistralChat } from "../../src/protocols/index.js"
-import { LLMClient } from "../../src/route.js"
 import { compileRequest } from "../../src/route/client.js"
 import { it } from "../lib/effect.js"
 import { dynamicResponse, fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
+import { generateResponse } from "../lib/response.js"
 
 const model = Mistral.configure({ apiKey: "fixture" }).model("mistral-large-latest")
-const request = LLM.request({ model, prompt: "Hello" })
+const request = ai.request({ model, prompt: "Hello" })
 const chunk = (delta: object, finishReason: string | null = null, usage?: object) => ({
   choices: [{ delta, finish_reason: finishReason }],
   usage,
@@ -39,7 +39,7 @@ describe("Mistral Chat", () => {
   it.effect("lowers native messages, media, tool choice, options, and replay IDs", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
           system: [SystemPart.make("Initial\nKeep this newline."), SystemPart.make("Second instructions.")],
           messages: [
@@ -61,17 +61,15 @@ describe("Mistral Chat", () => {
             ToolDefinition.make({ name: "lookup", description: "Look up a city", inputSchema: { type: "object" } }),
             ToolDefinition.make({ name: "other", description: "Other operation", inputSchema: {} }),
           ],
-          toolChoice: "lookup",
-          promptCacheKey: "session-1",
-          generation: {
-            maxTokens: 64,
-            seed: 7,
-            temperature: 0.2,
-            topP: 0.8,
-            frequencyPenalty: 0.1,
-            presencePenalty: 0.3,
-            stop: ["done"],
-          },
+          toolChoice: { type: "tool", name: "lookup" },
+          affinity: "session-1",
+          maxTokens: 64,
+          seed: 7,
+          temperature: 0.2,
+          topP: 0.8,
+          frequencyPenalty: 0.1,
+          presencePenalty: 0.3,
+          stop: ["done"],
           providerOptions: {
             safePrompt: true,
             documentImageLimit: 3,
@@ -123,7 +121,7 @@ describe("Mistral Chat", () => {
         },
         {
           role: "assistant",
-          content: "ThinkCalling",
+          content: "Calling",
         },
       ])
       const assistant = prepared.body.messages[3]
@@ -144,7 +142,7 @@ describe("Mistral Chat", () => {
   it.effect("preserves valid replay IDs", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
           messages: [
             Message.assistant({ type: "tool-call", id: "Ab12Cd34E", name: "lookup", input: {} }),
@@ -162,9 +160,9 @@ describe("Mistral Chat", () => {
   it.effect("applies trailing prefix, cache, and reasoning options without changing earlier assistants", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
-          promptCacheKey: "common-key",
+          affinity: "common-key",
           messages: [Message.assistant("Earlier"), Message.user("Continue"), Message.assistant("Prefix")],
           providerOptions: { promptCacheKey: "native-key", promptMode: "reasoning" },
         }),
@@ -177,11 +175,26 @@ describe("Mistral Chat", () => {
         { role: "assistant", content: "Prefix", prefix: true },
       ])
 
+      const trailingDropped = yield* compileRequest(
+        ai.request({
+          model,
+          messages: [
+            Message.user("Continue"),
+            Message.assistant("Prefix"),
+            Message.assistant({ type: "reasoning", text: "Dropped unsigned reasoning" }),
+          ],
+        }),
+      )
+      expect(trailingDropped.body.messages).toEqual([
+        { role: "user", content: "Continue" },
+        { role: "assistant", content: "Prefix", prefix: true },
+      ])
+
       const uncached = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
           prompt: "Hello",
-          promptCacheKey: "common-key",
+          affinity: "common-key",
           cache: "none",
           providerOptions: { promptCacheKey: "native-key" },
         }),
@@ -189,10 +202,10 @@ describe("Mistral Chat", () => {
       expect(uncached.body.prompt_cache_key).toBeUndefined()
 
       const unsupported = yield* compileRequest(
-        LLM.request({
-          model: LanguageModel.update(model, { compatibility: { supportsPromptCacheKey: false } }),
+        ai.request({
+          model: LanguageModel.update(model, { capabilities: { cache: { affinity: false } } }),
           prompt: "Hello",
-          promptCacheKey: "common-key",
+          affinity: "common-key",
           providerOptions: { promptCacheKey: "native-key" },
         }),
       )
@@ -200,16 +213,16 @@ describe("Mistral Chat", () => {
 
       const longKey = "cache-key-".repeat(10)
       const unbounded = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
           prompt: "Hello",
-          promptCacheKey: longKey,
+          affinity: longKey,
         }),
       )
       expect(unbounded.body.prompt_cache_key).toBe(longKey)
 
       const conflict = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
           prompt: "Hello",
           providerOptions: { reasoningEffort: "high", promptMode: "reasoning" },
@@ -222,11 +235,12 @@ describe("Mistral Chat", () => {
   it.effect("omits empty assistant history unless it carries a tool call", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
           messages: [
             Message.assistant(" \n "),
             Message.assistant({ type: "reasoning", text: "\t" }),
+            Message.assistant({ type: "reasoning", text: "Foreign reasoning without mistral metadata" }),
             Message.assistant({ type: "tool-call", id: "Ab12Cd34E", name: "lookup", input: {} }),
           ],
         }),
@@ -242,7 +256,7 @@ describe("Mistral Chat", () => {
   it.effect("preserves remote media URLs and structured tool-result media", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
           messages: [
             Message.user({
@@ -284,7 +298,7 @@ describe("Mistral Chat", () => {
   it.effect("concatenates text-only user and tool content without separators", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
           messages: [
             Message.user([
@@ -312,7 +326,7 @@ describe("Mistral Chat", () => {
 
   it.effect("streams ordered thinking and text and replays native thinking metadata", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -328,9 +342,11 @@ describe("Mistral Chat", () => {
 
       expect(response.reasoning).toBe("Consider")
       expect(response.text).toBe("Answer")
-      expect(response.events.find(LLMEvent.is.reasoningStart)?.providerMetadata).toBeUndefined()
+      expect(response.events.find((event) => event.type === "reasoning-start")?.providerMetadata).toBeUndefined()
       expect(
-        response.events.filter(LLMEvent.is.reasoningDelta).map((event) => [event.text, event.providerMetadata]),
+        response.events
+          .filter((event) => event.type === "reasoning-delta")
+          .map((event) => [event.text, event.providerMetadata]),
       ).toEqual([
         ["Con", undefined],
         ["sider", undefined],
@@ -356,7 +372,7 @@ describe("Mistral Chat", () => {
         { type: "text", text: "Answer" },
       ])
 
-      const replay = yield* compileRequest(LLM.request({ model, messages: [response.message] }))
+      const replay = yield* compileRequest(ai.request({ model, messages: [response.message] }))
       expect(replay.body.messages).toEqual([
         {
           role: "assistant",
@@ -380,15 +396,15 @@ describe("Mistral Chat", () => {
 
   it.effect("replays metadata-only native thinking", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(chunk({ content: [{ type: "thinking", thinking: [], marker: "opaque" }] }), chunk({}, "stop")),
           ),
         ),
       )
-      expect(response.events.find(LLMEvent.is.reasoningStart)?.providerMetadata).toBeUndefined()
-      expect(response.events.filter(LLMEvent.is.reasoningDelta)).toEqual([])
+      expect(response.events.find((event) => event.type === "reasoning-start")?.providerMetadata).toBeUndefined()
+      expect(response.events.filter((event) => event.type === "reasoning-delta")).toEqual([])
       expect(response.message.content).toEqual([
         {
           type: "reasoning",
@@ -399,7 +415,7 @@ describe("Mistral Chat", () => {
         },
       ])
 
-      const replay = yield* compileRequest(LLM.request({ model, messages: [response.message] }))
+      const replay = yield* compileRequest(ai.request({ model, messages: [response.message] }))
       expect(replay.body.messages).toEqual([
         {
           role: "assistant",
@@ -412,7 +428,7 @@ describe("Mistral Chat", () => {
 
   it.effect("merges indexed argument fragments with missing continuation identity", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -435,10 +451,10 @@ describe("Mistral Chat", () => {
       expect(
         response.events.filter(
           (event) =>
-            LLMEvent.is.toolInputStart(event) ||
-            LLMEvent.is.toolInputDelta(event) ||
-            LLMEvent.is.toolInputEnd(event) ||
-            LLMEvent.is.toolCall(event),
+            event.type === "tool-input-start" ||
+            event.type === "tool-input-delta" ||
+            event.type === "tool-input-end" ||
+            event.type === "tool-call",
         ),
       ).toEqual([
         { type: "tool-input-start", id: "Ab12Cd34E", name: "lookup", providerMetadata: undefined },
@@ -466,13 +482,13 @@ describe("Mistral Chat", () => {
           providerMetadata: undefined,
         },
       ])
-      expect(response.events.filter(LLMEvent.is.toolCall)).toHaveLength(1)
+      expect(response.events.filter((event) => event.type === "tool-call")).toHaveLength(1)
     }),
   )
 
   it.effect("normalizes stop to tool calls when a hosted model emits indexed tool fragments", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -492,15 +508,15 @@ describe("Mistral Chat", () => {
         ),
       )
 
-      expect(response.finishReason).toEqual({ normalized: "tool-calls", raw: "stop" })
+      expect(response.finish).toEqual({ reason: "tool-calls", raw: "stop" })
       expect(response.toolCalls).toMatchObject([{ name: "lookup", input: { city: "Paris" } }])
-      expect(response.events.filter(LLMEvent.is.toolCall)).toHaveLength(1)
+      expect(response.events.filter((event) => event.type === "tool-call")).toHaveLength(1)
     }),
   )
 
   it.effect("generates a stable ID when the first indexed fragment has null identity", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -520,7 +536,7 @@ describe("Mistral Chat", () => {
 
   it.effect("generates distinct IDs for parallel null and literal-null identities", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -545,7 +561,7 @@ describe("Mistral Chat", () => {
 
   it.effect("keeps parallel indexed calls independent", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -575,7 +591,7 @@ describe("Mistral Chat", () => {
 
   it.effect("correlates parallel identity-less fragments by batch position", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -607,7 +623,7 @@ describe("Mistral Chat", () => {
         { prompt_tokens: 5, completion_tokens: 2, prompt_token_details: { cached_tokens: 2 } },
         { prompt_tokens: 5, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 3 } },
       ]) {
-        const response = yield* LLMClient.generate(request).pipe(
+        const response = yield* AI.generate(request).pipe(
           Effect.provide(fixedResponse(sseEvents(chunk({}, "stop", usage)))),
         )
         expect(response.usage).toMatchObject({
@@ -636,10 +652,8 @@ describe("Mistral Chat", () => {
         ["tool_calls", "tool-calls"],
         ["future_reason", "unknown"],
       ] as const) {
-        const response = yield* LLMClient.generate(request).pipe(
-          Effect.provide(fixedResponse(sseEvents(chunk({}, raw)))),
-        )
-        expect(response.finishReason).toEqual({ normalized, raw })
+        const response = yield* AI.generate(request).pipe(Effect.provide(fixedResponse(sseEvents(chunk({}, raw)))))
+        expect(response.finish).toEqual({ reason: normalized, raw })
       }
 
       for (const [raw, tag] of [
@@ -647,10 +661,7 @@ describe("Mistral Chat", () => {
         ["network_error", "ProviderInternal"],
       ] as const) {
         const event = { ...chunk({}, raw), diagnostics: { trace: "failure" } }
-        const error = yield* LLMClient.generate(request).pipe(
-          Effect.provide(fixedResponse(sseEvents(event))),
-          Effect.flip,
-        )
+        const error = yield* AI.generate(request).pipe(Effect.provide(fixedResponse(sseEvents(event))), Effect.flip)
         expect(error).toMatchObject({
           _tag: "AI.Error",
           reason: { _tag: tag, body: JSON.stringify(event), http: { status: 200 } },
@@ -658,7 +669,7 @@ describe("Mistral Chat", () => {
         })
       }
 
-      const truncated = yield* LLMClient.generate(request).pipe(
+      const truncated = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -670,15 +681,15 @@ describe("Mistral Chat", () => {
           ),
         ),
       )
-      expect(truncated.finishReason).toEqual({ normalized: "length", raw: "length" })
-      expect(truncated.events.some(LLMEvent.is.toolCall)).toBe(false)
-      expect(truncated.events.some(LLMEvent.is.toolInputEnd)).toBe(false)
+      expect(truncated.finish).toEqual({ reason: "length", raw: "length" })
+      expect(truncated.events.some((event) => event.type === "tool-call")).toBe(false)
+      expect(truncated.events.some((event) => event.type === "tool-input-end")).toBe(false)
     }),
   )
 
   it.effect("ignores non-text output parts and rejects invalid stream endings", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(request).pipe(
+      const response = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -697,13 +708,13 @@ describe("Mistral Chat", () => {
       )
       expect(response.text).toBe("Answer")
 
-      const missingFinish = yield* LLMClient.generate(request).pipe(
+      const missingFinish = yield* generateResponse(request).pipe(
         Effect.provide(fixedResponse(sseEvents(chunk({ content: "partial" })))),
         Effect.flip,
       )
       expect(missingFinish.message).toContain("without finish_reason")
 
-      const lateContent = yield* LLMClient.generate(request).pipe(
+      const lateContent = yield* generateResponse(request).pipe(
         Effect.provide(
           fixedResponse(sseEvents(chunk({}, "stop"), chunk({ content: [{ type: "text", text: "late" }] }))),
         ),
@@ -714,8 +725,8 @@ describe("Mistral Chat", () => {
   )
 
   it.effect("uses environment bearer auth and custom package settings", () =>
-    LLMClient.generate(
-      LLM.request({
+    AI.generate(
+      ai.request({
         model: Mistral.model("fixture-model", {
           baseURL: "https://mistral.test/v1",
           headers: { "x-app": "test" },

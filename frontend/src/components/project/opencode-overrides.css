@@ -136,3 +136,17 @@
       left center / 12px 12px no-repeat,
     linear-gradient(black, black) right / calc(100% - 16px) 100% no-repeat;
 }
+
+.oc-chat-only [data-component='user-message'] [data-slot='user-message-copy-wrapper'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.oc-chat-only [data-slot='user-message-meta'][data-message-sent]::after {
+  content: attr(data-message-sent);
+  flex: none;
+}
+
+.oc-chat-only [data-slot='user-message-meta']:has(> [data-slot='user-message-meta-label'])[data-message-sent]::after {
+  content: '\00b7\00a0' attr(data-message-sent);
+}

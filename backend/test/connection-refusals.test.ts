@@ -21,7 +21,7 @@ import { waitFor } from './support/wait-for';
 @Module({ controllers: [ProjectController] })
 class ProjectRoutes {}
 
-const runtimeInfo = { version: '2.1.2', pid: 1, urls: [], paths: { tmp: '/tmp' } };
+const runtimeInfo = { version: '2.4.4', pid: 1, urls: [], paths: { tmp: '/tmp' } };
 
 describe('refusing a connection on the internal connect route', () => {
   let pod: FakePod;
