@@ -1,6 +1,6 @@
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import {
-  LLMEvent,
+  StreamEvent,
   type ToolCallPart,
   ToolFailure,
   ToolOutput,
@@ -8,7 +8,9 @@ import {
   type ToolOutput as ToolOutputType,
   type ToolResultValue as ToolResultValueType,
 } from "./schema/index.js"
-import { type AnyTool, type Tools } from "./tool.js"
+import { compiled, project, type Tool } from "./tool.js"
+
+const isToolResultValue = Schema.is(ToolResultValue)
 
 export interface ToolSettlement {
   readonly result: ToolResultValueType
@@ -16,13 +18,13 @@ export interface ToolSettlement {
 }
 
 export interface DispatchResult extends ToolSettlement {
-  readonly events: ReadonlyArray<LLMEvent>
+  readonly events: ReadonlyArray<StreamEvent>
 }
 
 /** Execute one canonical tool call without owning provider IO or continuation. */
-export const dispatch = (tools: Tools, call: ToolCallPart): Effect.Effect<DispatchResult> => {
+export const dispatch = (tools: ReadonlyArray<Tool>, call: ToolCallPart): Effect.Effect<DispatchResult> => {
   const name = call.namespace === undefined ? call.name : `${call.namespace}.${call.name}`
-  const tool = tools[name]
+  const tool = tools.find((item) => item.name === name)
   if (!tool)
     return Effect.succeed(
       result(call, {
@@ -35,14 +37,30 @@ export const dispatch = (tools: Tools, call: ToolCallPart): Effect.Effect<Dispat
 
   return decodeAndExecute(tool, call).pipe(
     Effect.map((value) => result(call, value)),
-    Effect.catchTag("Tool.Error", (failure) =>
-      Effect.succeed(result(call, { type: "error", value: failure.message }, failure.error)),
-    ),
+    Effect.catchTag("Tool.Error", (failure) => Effect.succeed(result(call, { type: "error", value: failure.message }))),
   )
 }
 
-const decodeAndExecute = (tool: AnyTool, call: ToolCallPart): Effect.Effect<ToolSettlement, ToolFailure> =>
-  tool._decode(call.input).pipe(
+/** A call the loop answers before the next step. With `error`, it is not run and the model gets the error back. */
+export interface PendingCall {
+  readonly call: ToolCallPart
+  readonly error?: string
+}
+
+/** Run a step's tool calls concurrently, with results in call order. */
+export const runTools = (tools: ReadonlyArray<Tool>, calls: ReadonlyArray<PendingCall>) =>
+  Effect.forEach(
+    calls,
+    (item) =>
+      item.error === undefined
+        ? dispatch(tools, item.call)
+        : Effect.succeed(result(item.call, { type: "error", value: item.error })),
+    { concurrency: "unbounded" },
+  )
+
+const decodeAndExecute = (tool: Tool, call: ToolCallPart): Effect.Effect<ToolSettlement, ToolFailure> => {
+  const codecs = compiled(tool)
+  return codecs.decode(call.input).pipe(
     Effect.mapError((error) => new ToolFailure({ message: `Invalid tool input: ${error.message}` })),
     Effect.flatMap((decoded) =>
       tool.execute!(decoded, {
@@ -51,60 +69,42 @@ const decodeAndExecute = (tool: AnyTool, call: ToolCallPart): Effect.Effect<Tool
         namespace: call.namespace,
       }).pipe(
         Effect.flatMap((value) =>
-          tool._encode(value).pipe(
+          codecs.encode(value).pipe(
             Effect.mapError(
               (error) =>
                 new ToolFailure({
-                  message: `Tool returned an invalid value for its success schema: ${error.message}`,
+                  message: `Tool returned an invalid value for its output schema: ${error.message}`,
                 }),
             ),
           ),
         ),
         Effect.map((encoded) => {
-          if (tool._legacyResult && ToolResultValue.is(encoded))
+          if (codecs.legacyResult && isToolResultValue(encoded))
             return { result: encoded, output: ToolOutput.fromResultValue(encoded) }
-          const output = tool._project(decoded, call.id, encoded)
+          const output = project(tool, decoded, call.id, encoded)
           const result = ToolOutput.toResultValue(output)
           return result.type === "error" ? { result } : { result, output }
         }),
       ),
     ),
   )
+}
 
-const result = (call: ToolCallPart, value: ToolResultValueType | ToolSettlement, error?: unknown): DispatchResult => {
-  const settlement = ToolResultValue.is(value) ? { result: value } : value
+const result = (call: ToolCallPart, value: ToolResultValueType | ToolSettlement): DispatchResult => {
+  const settlement = isToolResultValue(value) ? { result: value } : value
   return {
     result: settlement.result,
     output: settlement.output,
-    events:
-      settlement.result.type === "error"
-        ? [
-            LLMEvent.toolError({
-              id: call.id,
-              name: call.name,
-              namespace: call.namespace,
-              message: String(settlement.result.value),
-              error,
-              providerMetadata: call.providerMetadata,
-            }),
-            LLMEvent.toolResult({
-              id: call.id,
-              name: call.name,
-              namespace: call.namespace,
-              result: settlement.result,
-              providerMetadata: call.providerMetadata,
-            }),
-          ]
-        : [
-            LLMEvent.toolResult({
-              id: call.id,
-              name: call.name,
-              namespace: call.namespace,
-              result: settlement.result,
-              output: settlement.output,
-              providerMetadata: call.providerMetadata,
-            }),
-          ],
+    events: [
+      StreamEvent.toolResult({
+        id: call.id,
+        name: call.name,
+        namespace: call.namespace,
+        result: settlement.result,
+        output: settlement.output,
+        providerMetadata: call.providerMetadata,
+      }),
+    ],
   }
 }
 

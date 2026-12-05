@@ -1,10 +1,11 @@
 import { expect } from "bun:test"
 import { Effect } from "effect"
-import { LLM, LLMEvent, LLMRequest, Message, ToolDefinition, type LLMResponse } from "../../src/index.js"
+import { ai, StreamEvent, Message, ToolDefinition } from "../../src/effect.js"
+import { type LLMResponse } from "../../src/schema/index.js"
 import { ZAI } from "../../src/providers.js"
-import { LLMClient } from "../../src/route.js"
 import { compileRequest } from "../../src/route/client.js"
 import { recordedTests } from "../recorded-test.js"
+import { generateResponse } from "../lib/response.js"
 
 const apiKey = process.env.ZAI_API_KEY ?? "fixture"
 const recorded = recordedTests({ prefix: "zai-chat", provider: "zai", protocol: "zai-chat", requires: ["ZAI_API_KEY"] })
@@ -25,18 +26,18 @@ for (const effort of [undefined, "low", "high", "max"] as const) {
     { tags: ["text", "reasoning", "usage"] },
     () =>
       Effect.gen(function* () {
-        const request = LLM.request({
+        const request = ai.request({
           model: ZAI.configure({ apiKey, providerOptions: { reasoningEffort: effort } }).model("glm-5.3"),
           prompt: "What is 173 multiplied by 219? Reply with only the final integer.",
-          generation: { maxTokens: 4096 },
+          maxTokens: 4096,
         })
         const compiled = yield* compileRequest(request)
         expect(compiled.body.thinking).toBeUndefined()
         expect(compiled.body.reasoning_effort).toBe(effort)
-        const response = yield* LLMClient.generate(request)
+        const response = yield* generateResponse(request)
         expect(response.text.replaceAll(",", "")).toContain("37887")
         expect(response.reasoning.length).toBeGreaterThan(0)
-        expect(response.finishReason.normalized).toBe("stop")
+        expect(response.finish.reason).toBe("stop")
         expectUsage(response)
       }),
     120_000,
@@ -48,7 +49,7 @@ recorded.effect.with(
   { tags: ["tool", "tool-loop", "reasoning", "continuation"] },
   () =>
     Effect.gen(function* () {
-      const request = LLM.request({
+      const request = ai.request({
         model: ZAI.configure({
           apiKey,
           providerOptions: { reasoningEffort: "high", thinking: { type: "enabled", clear_thinking: false } },
@@ -56,15 +57,16 @@ recorded.effect.with(
         prompt:
           "We have a budget of 38000 dollars for 219 trips costing 173 dollars each. Calculate whether that is affordable. If it is, use get_weather to look up the current weather in Paris. After receiving the result, report the weather in one short sentence.",
         tools: [weather],
-        generation: { maxTokens: 4096 },
+        maxTokens: 4096,
       })
-      const first = yield* LLMClient.generate(request)
+      const first = yield* generateResponse(request)
       expect(first.toolCalls).toMatchObject([{ name: "get_weather", input: { city: "Paris" } }])
-      expect(first.finishReason.normalized).toBe("tool-calls")
+      expect(first.finish.reason).toBe("tool-calls")
       expect(first.reasoning.length).toBeGreaterThan(0)
-      expect(first.events.some(LLMEvent.is.toolInputDelta)).toBe(true)
+      expect(first.events.some((event) => event.type === "tool-input-delta")).toBe(true)
       expectUsage(first)
-      const continuation = LLMRequest.update(request, {
+      const continuation = {
+        ...request,
         messages: [
           ...request.messages,
           first.message,
@@ -72,23 +74,24 @@ recorded.effect.with(
             Message.tool({ id: call.id, name: call.name, result: { condition: "sunny", temperature: "18C" } }),
           ),
         ],
-      })
+      }
       const compiled = yield* compileRequest(continuation)
       expect(compiled.body.messages).toEqual(
         expect.arrayContaining([expect.objectContaining({ role: "assistant", reasoning_content: first.reasoning })]),
       )
-      const second = yield* LLMClient.generate(continuation)
+      const second = yield* generateResponse(continuation)
       expect(second.text.toLowerCase()).toContain("sunny")
       expect(second.toolCalls).toHaveLength(0)
-      expect(second.finishReason.normalized).toBe("stop")
+      expect(second.finish.reason).toBe("stop")
       expectUsage(second)
-      const followUp = LLMRequest.update(continuation, {
+      const followUp = {
+        ...continuation,
         messages: [
           ...continuation.messages,
           second.message,
           Message.user("What temperature did the tool report? Reply with only the temperature."),
         ],
-      })
+      }
       const replay = yield* compileRequest(followUp)
       expect(replay.body.messages).toEqual(
         expect.arrayContaining(
@@ -97,10 +100,10 @@ recorded.effect.with(
           ),
         ),
       )
-      const third = yield* LLMClient.generate(followUp)
+      const third = yield* generateResponse(followUp)
       expect(third.text).toContain("18")
       expect(third.toolCalls).toHaveLength(0)
-      expect(third.finishReason.normalized).toBe("stop")
+      expect(third.finish.reason).toBe("stop")
       expectUsage(third)
     }),
   180_000,
@@ -109,5 +112,5 @@ recorded.effect.with(
 function expectUsage(response: LLMResponse) {
   expect(response.usage?.inputTokens).toBeGreaterThan(0)
   expect(response.usage?.outputTokens).toBeGreaterThan(0)
-  expect(response.events.filter(LLMEvent.is.finish)).toHaveLength(1)
+  expect(response.events.filter((event) => event.type === "finish")).toHaveLength(1)
 }

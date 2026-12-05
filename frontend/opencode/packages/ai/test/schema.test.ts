@@ -1,26 +1,28 @@
 import { describe, expect, test } from "bun:test"
 import { Effect, Schema, Stream } from "effect"
 import * as OpenAIChat from "../src/protocols/openai-chat.js"
-import * as OpenAIResponses from "../src/protocols/openai-responses.js"
 import {
   AIError,
   AIErrorReason,
   AuthenticationError,
   ContentPart,
   ContentPolicyError,
+  EffortPart,
   HttpContext,
   InvalidProviderOutputError,
   InvalidRequestError,
-  LLMEvent,
-  LLMRequest,
+  StreamEvent,
   LanguageModel,
   ModelID,
-  NoRouteError,
   ProviderID,
   ProviderInternalError,
   QuotaExceededError,
   RateLimitError,
-  RouteID,
+  ReasoningPart,
+  SystemPart,
+  TextPart,
+  TimeoutError,
+  ToolOutput,
   ToolResultValue,
   TransportError,
   UnknownProviderError,
@@ -37,52 +39,51 @@ const model = new LanguageModel({
   route: OpenAIChat.route,
 })
 
-const decodeLLMRequest = Schema.decodeUnknownSync(LLMRequest as unknown as Schema.Decoder<LLMRequest>)
-const decodeLLMEvent = Schema.decodeUnknownSync(LLMEvent as unknown as Schema.Decoder<LLMEvent>)
+const decodeStreamEvent = Schema.decodeUnknownSync(StreamEvent as unknown as Schema.Decoder<StreamEvent>)
 
 describe("llm schema", () => {
-  test("decodes a minimal request", () => {
-    const input: unknown = {
-      id: "req_1",
-      model,
-      system: [{ type: "text", text: "You are terse." }],
-      messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
-      tools: [],
-      generation: {},
-    }
-
-    const decoded = decodeLLMRequest(input)
-
-    expect(decoded.id).toBe("req_1")
-    expect(decoded.messages[0]?.content[0]?.type).toBe("text")
-  })
-
-  test("accepts custom route ids", () => {
-    const decoded = decodeLLMRequest({
-      model: LanguageModel.update(model, { route: OpenAIResponses.route }),
-      system: [],
-      messages: [],
-      tools: [],
-      generation: {},
-    })
-
-    expect(decoded.model.route.id).toBe("openai-responses")
-  })
-
   test("rejects invalid event type", () => {
-    expect(() => decodeLLMEvent({ type: "bogus" })).toThrow()
+    expect(() => decodeStreamEvent({ type: "bogus" })).toThrow()
   })
 
   test("finish constructors accept usage input", () => {
-    expect(
-      LLMEvent.stepFinish({ index: 0, reason: { normalized: "stop" }, usage: { inputTokens: 1 } }).usage,
-    ).toBeInstanceOf(Usage)
-    expect(LLMEvent.finish({ reason: { normalized: "stop" }, usage: { outputTokens: 2 } }).usage).toBeInstanceOf(Usage)
+    expect(StreamEvent.stepFinish({ index: 0, reason: "stop", usage: { inputTokens: 1 } }).usage).toBeInstanceOf(Usage)
+    expect(StreamEvent.finish({ reason: "stop", usage: { outputTokens: 2 } }).usage).toBeInstanceOf(Usage)
   })
 
   test("content part tagged union exposes guards", () => {
     expect(ContentPart.guards.text({ type: "text", text: "hi" })).toBe(true)
     expect(ContentPart.guards.media({ type: "text", text: "hi" })).toBe(false)
+  })
+
+  test("usage make reuses usage instances", () => {
+    const usage = Usage.make({ inputTokens: 1 })
+    expect(usage).toBeInstanceOf(Usage)
+    expect(Usage.make(usage)).toBe(usage)
+  })
+
+  test("part makers accept optional fields", () => {
+    expect(TextPart.make("hi", { providerMetadata: { openai: { id: "x" } } })).toEqual({
+      type: "text",
+      text: "hi",
+      providerMetadata: { openai: { id: "x" } },
+    })
+    expect(SystemPart.make("rules", { metadata: { source: "agent" } })).toEqual({
+      type: "text",
+      text: "rules",
+      metadata: { source: "agent" },
+    })
+    expect(ReasoningPart.make("think", { encrypted: "abc" })).toEqual({
+      type: "reasoning",
+      text: "think",
+      encrypted: "abc",
+    })
+    expect(EffortPart.make({ effort: "high", previous: "low" })).toEqual({
+      type: "effort",
+      effort: "high",
+      previous: "low",
+    })
+    expect(EffortPart.make()).toEqual({ type: "effort" })
   })
 })
 
@@ -101,19 +102,40 @@ describe("ToolResultValue", () => {
 
     for (const item of cases) {
       expect(Schema.is(ToolResultValue)(item.value)).toBe(item.expected)
-      expect(ToolResultValue.is(item.value)).toBe(item.expected)
     }
   })
 
   test("accepts canonical results with extra fields", () => {
-    expect(ToolResultValue.is({ type: "json", value: { ok: true }, metadata: { source: "tool" } })).toBe(true)
+    expect(Schema.is(ToolResultValue)({ type: "json", value: { ok: true }, metadata: { source: "tool" } })).toBe(true)
     expect(
-      ToolResultValue.is({
+      Schema.is(ToolResultValue)({
         type: "content",
         value: [{ type: "file", uri: "https://example.test/result.txt", mime: "text/plain", checksum: "abc" }],
         metadata: { source: "tool" },
       }),
     ).toBe(true)
+  })
+
+  test("fromResultValue encodes text results and falls back to String for non-JSON values", () => {
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+
+    expect(ToolOutput.fromResultValue({ type: "text", value: "plain" })).toEqual({
+      structured: {},
+      content: [{ type: "text", text: "plain" }],
+    })
+    expect(ToolOutput.fromResultValue({ type: "text", value: { ok: true } })).toEqual({
+      structured: {},
+      content: [{ type: "text", text: '{"ok":true}' }],
+    })
+    expect(ToolOutput.fromResultValue({ type: "text", value: undefined })).toEqual({
+      structured: {},
+      content: [{ type: "text", text: "undefined" }],
+    })
+    expect(ToolOutput.fromResultValue({ type: "text", value: circular })).toEqual({
+      structured: {},
+      content: [{ type: "text", text: "[object Object]" }],
+    })
   })
 })
 
@@ -208,10 +230,10 @@ describe("AI.Usage", () => {
   )
 
   test("visibleOutputTokens clamps reasoning > output to zero", () => {
-    expect(new Usage({ outputTokens: 10, reasoningTokens: 4 }).visibleOutputTokens).toBe(6)
-    expect(new Usage({ outputTokens: 10 }).visibleOutputTokens).toBe(10)
-    expect(new Usage({ outputTokens: 4, reasoningTokens: 10 }).visibleOutputTokens).toBe(0)
-    expect(new Usage({}).visibleOutputTokens).toBe(0)
+    expect(Usage.visibleOutputTokens(new Usage({ outputTokens: 10, reasoningTokens: 4 }))).toBe(6)
+    expect(Usage.visibleOutputTokens(new Usage({ outputTokens: 10 }))).toBe(10)
+    expect(Usage.visibleOutputTokens(new Usage({ outputTokens: 4, reasoningTokens: 10 }))).toBe(0)
+    expect(Usage.visibleOutputTokens(new Usage({}))).toBe(0)
   })
 })
 
@@ -312,12 +334,6 @@ test("AI error reasons are tagged Errors with required messages", () => {
       provider: model.provider,
       route: "fake-route",
     }),
-    new NoRouteError({
-      message: "No route",
-      route: RouteID.make("missing"),
-      provider: model.provider,
-      model: model.id,
-    }),
     new AuthenticationError({ message: "Missing credentials" }),
     new RateLimitError({ message: "Rate limited" }),
     new QuotaExceededError({ message: "Quota exceeded" }),
@@ -326,11 +342,11 @@ test("AI error reasons are tagged Errors with required messages", () => {
     new TransportError({ message: "Connection failed", transport: "http", operation: "request" }),
     new InvalidProviderOutputError({ message: "Invalid output" }),
     new UnknownProviderError({ message: "Unknown failure" }),
+    new TimeoutError({ message: "Timed out", timeoutMs: 5000 }),
   ]
   expect(reasons.map((reason) => reason._tag)).toEqual([
     "InvalidRequest",
     "UnsupportedOperation",
-    "NoRoute",
     "Authentication",
     "RateLimit",
     "QuotaExceeded",
@@ -339,7 +355,14 @@ test("AI error reasons are tagged Errors with required messages", () => {
     "Transport",
     "InvalidProviderOutput",
     "UnknownProvider",
+    "Timeout",
   ])
+  expect(Schema.decodeUnknownOption(TimeoutError)({ _tag: "Timeout", message: "Timed out", timeoutMs: -1 })._tag).toBe(
+    "None",
+  )
+  expect(Schema.decodeUnknownOption(TimeoutError)({ _tag: "Timeout", message: "Timed out", timeoutMs: 1.5 })._tag).toBe(
+    "None",
+  )
   reasons.forEach((reason) => {
     expect(reason).toBeInstanceOf(Error)
     const encoded = Schema.encodeSync(AIErrorReason)(reason)

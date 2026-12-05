@@ -1,18 +1,22 @@
 export * as TestLLM from "./testing.js"
+export { TestAI } from "./test-ai.js"
+export { compileRequest } from "./route/client.js"
 
+import { AI } from "./ai.js"
+import { TestAI } from "./test-ai.js"
 import {
-  LLMClient,
+  generateWith,
+  type TextOperations,
   type CompactionRequest,
   type CheckpointRequest,
   type EndpointCompactOptions,
   type TriggerCompactOptions,
 } from "./route/client.js"
 import {
-  LLMEvent,
-  LLMResponse,
+  StreamEvent,
   CompactionResponse,
   CompactionCheckpointResponse,
-  type FinishReasonDetails,
+  type FinishDetails,
   type AIError,
   type LLMRequest,
   type ProviderMetadata,
@@ -21,18 +25,18 @@ import {
 import { Context, Deferred, Effect, Latch, Layer, Queue, Scope, Stream } from "effect"
 
 export type Response =
-  | readonly LLMEvent[]
-  | Stream.Stream<LLMEvent, AIError>
+  | readonly StreamEvent[]
+  | Stream.Stream<StreamEvent, AIError>
   | CompactionResponse
   | CompactionCheckpointResponse
 
 export type Gate = Readonly<{ started: Effect.Effect<void>; release: Effect.Effect<void> }>
 
-type ClientInterface = Context.Service.Shape<typeof LLMClient.Service>
+type ClientInterface = TextOperations
 
 export type Responder = (request: LLMRequest) => Response
 
-export interface TestInterface extends ClientInterface {
+interface Controls {
   /** Returns a snapshot of requests observed at execution time. */
   readonly requests: () => Effect.Effect<readonly LLMRequest[]>
   readonly push: (...responses: readonly Response[]) => Effect.Effect<void>
@@ -45,17 +49,9 @@ export interface TestInterface extends ClientInterface {
   readonly gate: () => Effect.Effect<Gate, never, Scope.Scope>
 }
 
-export class Test extends Context.Service<Test, TestInterface>()("@opencode/ai/TestLLM/Test") {}
+export interface TestInterface extends ClientInterface, Controls {}
 
-/** @deprecated Use TestInterface through Test and testLayer. */
-export interface Interface {
-  readonly requests: LLMRequest[]
-  readonly push: (...responses: readonly Response[]) => Effect.Effect<void>
-  readonly always: (response: Response) => Effect.Effect<void>
-  readonly wait: (count: number) => Effect.Effect<void>
-  readonly gate: Effect.Effect<Gate, never, Scope.Scope>
-  readonly client: ClientInterface
-}
+export class Test extends Context.Service<Test, TestInterface>()("@opencode/ai/TestLLM/Test") {}
 
 export interface LayerOptions {
   readonly transformRequest?: (request: LLMRequest) => LLMRequest
@@ -63,85 +59,43 @@ export interface LayerOptions {
   readonly fallback?: Response
 }
 
-/** @deprecated Use Test and testLayer for normal client methods and test controls. */
-export class Service extends Context.Service<Service, Interface>()("@opencode/ai/TestLLM") {}
-
 export const complete = (
-  options: {
-    readonly reason: FinishReasonDetails
+  options: FinishDetails & {
     readonly usage?: UsageInput
     readonly providerMetadata?: ProviderMetadata
   },
-  ...events: readonly LLMEvent[]
-) => [
-  LLMEvent.stepStart({ index: 0 }),
-  ...events,
-  LLMEvent.stepFinish({
-    index: 0,
-    reason: options.reason,
-    usage: options.usage,
-    providerMetadata: options.providerMetadata,
-  }),
-  LLMEvent.finish({ reason: options.reason, providerMetadata: options.providerMetadata }),
-]
+  ...events: readonly StreamEvent[]
+) => [...events, StreamEvent.finish(options)]
 
-export const stop = (...events: readonly LLMEvent[]) => complete({ reason: { normalized: "stop" } }, ...events)
+export const stop = (...events: readonly StreamEvent[]) => complete({ reason: "stop" }, ...events)
 
-export const toolCalls = (...events: readonly LLMEvent[]) =>
-  complete({ reason: { normalized: "tool-calls" } }, ...events)
+export const toolCalls = (...events: readonly StreamEvent[]) => complete({ reason: "tool-calls" }, ...events)
 
 const textEvents = (value: string, id: string) => [
-  LLMEvent.textStart({ id }),
-  LLMEvent.textDelta({ id, text: value }),
-  LLMEvent.textEnd({ id }),
+  StreamEvent.textStart({ id }),
+  StreamEvent.textDelta({ id, text: value }),
+  StreamEvent.textEnd({ id }),
 ]
 
 export const text = (value: string, id: string) => stop(...textEvents(value, id))
 
 export const textWithUsage = (value: string, id: string, inputTokens: number) =>
-  complete(
-    { reason: { normalized: "stop" }, usage: { inputTokens, nonCachedInputTokens: inputTokens } },
-    ...textEvents(value, id),
-  )
+  complete({ reason: "stop", usage: { inputTokens, nonCachedInputTokens: inputTokens } }, ...textEvents(value, id))
 
-export const tool = (id: string, name: string, input: unknown) => toolCalls(LLMEvent.toolCall({ id, name, input }))
+export const toolCall = (id: string, name: string, input: unknown) =>
+  toolCalls(StreamEvent.toolCall({ id, name, input }))
 
-export const failAfter = (error: AIError, ...events: readonly LLMEvent[]) =>
+export const failAfter = (error: AIError, ...events: readonly StreamEvent[]) =>
   Stream.fromIterable(events).pipe(Stream.concat(Stream.fail(error)))
 
-export const hangAfter = (...events: readonly LLMEvent[]) => Stream.concat(Stream.fromIterable(events), Stream.never)
+export const hangAfter = (...events: readonly StreamEvent[]) => Stream.concat(Stream.fromIterable(events), Stream.never)
 
 const make = (options: LayerOptions) =>
   Effect.sync(() => {
-    const requests: LLMRequest[] = []
-    const responses: Response[] = []
-    let started = Deferred.makeUnsafe<void>()
-    let fallback: Response | Responder | undefined = options.fallback
-    let activeGate: { readonly started: Queue.Queue<void>; readonly release: Latch.Latch } | undefined
-    const wait = (count: number): Effect.Effect<void> =>
-      Effect.suspend(() =>
-        requests.length >= count ? Effect.void : Deferred.await(started).pipe(Effect.andThen(wait(count))),
-      )
-
-    const take = (request: LLMRequest) =>
-      Effect.suspend(() => {
-        const count = requests.push(options.transformRequest?.(request) ?? request)
-        const waiting = started
-        started = Deferred.makeUnsafe()
-        const gate = activeGate
-        try {
-          const response = responses.shift() ?? (typeof fallback === "function" ? fallback(request) : fallback)
-          if (!response) return Effect.die(new Error(`TestLLM has no response for request ${count}`))
-          if (!gate) return Effect.succeed(response)
-          return Queue.offer(gate.started, undefined).pipe(Effect.andThen(gate.release.await), Effect.as(response))
-        } finally {
-          // Waiters can resume synchronously; assign the reply and gate before notifying them.
-          Deferred.doneUnsafe(waiting, Effect.void)
-        }
-      })
+    const script = makeScript(options)
     const stream: ClientInterface["stream"] = (request) =>
       Stream.unwrap(
-        take(request).pipe(
+        script.take(request).pipe(
           Effect.map((response) => {
             if (response instanceof CompactionResponse || response instanceof CompactionCheckpointResponse)
               return Stream.die("TestLLM generation requires an event response")
@@ -150,18 +104,18 @@ const make = (options: LayerOptions) =>
         ),
       )
     function compact(
-      request: CompactionRequest,
+      request: LLMRequest & Pick<CompactionRequest, "model">,
       options?: EndpointCompactOptions,
     ): Effect.Effect<CompactionResponse, AIError>
     function compact(
-      request: CheckpointRequest,
+      request: LLMRequest & Pick<CheckpointRequest, "model">,
       options: TriggerCompactOptions,
     ): Effect.Effect<CompactionCheckpointResponse, AIError>
     function compact(
       request: LLMRequest,
       options?: EndpointCompactOptions | TriggerCompactOptions,
     ): Effect.Effect<CompactionResponse | CompactionCheckpointResponse, AIError> {
-      return take(request).pipe(
+      return script.take(request).pipe(
         Effect.flatMap((response): Effect.Effect<CompactionResponse | CompactionCheckpointResponse> => {
           if (options?.mechanism === "trigger")
             return response instanceof CompactionCheckpointResponse
@@ -173,87 +127,81 @@ const make = (options: LayerOptions) =>
         }),
       )
     }
-    const test = Test.of({
+    return Test.of({
+      ...script.controls,
       compact,
       stream,
-      generate: (request) =>
-        stream(request).pipe(
-          Stream.runFold(LLMResponse.empty, LLMResponse.reduce),
-          Effect.flatMap((state) => {
-            const response = LLMResponse.complete(state)
-            if (response) return Effect.succeed(response)
-            return Effect.die("TestLLM response ended without a terminal finish event")
-          }),
-        ),
-      requests: () => Effect.sync(() => [...requests]),
-      push: (...input) =>
-        Effect.sync(() => {
-          responses.push(...input)
-        }),
-      always: (response) =>
-        Effect.sync(() => {
-          fallback = response
-        }),
-      serve: (responder) =>
-        Effect.sync(() => {
-          fallback = responder
-        }),
-      wait,
-      gate: () =>
-        Effect.gen(function* () {
-          const gate = {
-            started: yield* Effect.acquireRelease(Queue.unbounded<void>(), Queue.shutdown),
-            release: yield* Latch.make(),
-          }
-          activeGate = gate
-          const release = Effect.sync(() => {
-            if (activeGate === gate) activeGate = undefined
-          }).pipe(Effect.andThen(gate.release.open), Effect.asVoid)
-          yield* Effect.addFinalizer(() => release)
-          return {
-            started: Queue.take(gate.started),
-            release,
-          }
-        }),
+      generate: generateWith(stream),
     })
-
-    return { test, requests }
   })
 
-/** Provides one shared implementation under the normal client and test-control tags. */
+/** Provides one shared implementation under `AI` (text only; media groups are not implemented) and the test-control tag. */
 export const testLayer = (options: LayerOptions = {}) =>
   Layer.effectContext(
-    Effect.map(make(options), (implementation) =>
-      Context.make(LLMClient.Service, implementation.test).pipe(Context.add(Test, implementation.test)),
-    ),
+    Effect.map(make(options), (test) => Context.make(AI.Service, TestAI.make(test)).pipe(Context.add(Test, test))),
   )
 
-/** @deprecated Use testLayer; retained for published callers of the legacy control interface. */
-export const layer = (options: LayerOptions = {}) =>
-  Layer.effect(
-    Service,
-    Effect.map(make(options), (implementation) =>
-      Service.of({
-        requests: implementation.requests,
-        push: implementation.test.push,
-        always: implementation.test.always,
-        wait: implementation.test.wait,
-        gate: implementation.test.gate(),
-        client: implementation.test,
+/** The response queue, fallback, request log, and gates behind the test controls. */
+const makeScript = (options: LayerOptions) => {
+  const requests: LLMRequest[] = []
+  const responses: Response[] = []
+  let started = Deferred.makeUnsafe<void>()
+  const initial = options.fallback
+  let fallback: Responder | undefined = initial === undefined ? undefined : () => initial
+  let activeGate: { readonly started: Queue.Queue<void>; readonly release: Latch.Latch } | undefined
+  const wait = (count: number): Effect.Effect<void> =>
+    Effect.suspend(() =>
+      requests.length >= count ? Effect.void : Deferred.await(started).pipe(Effect.andThen(wait(count))),
+    )
+
+  const take = (request: LLMRequest) =>
+    Effect.suspend(() => {
+      const count = requests.push(options.transformRequest?.(request) ?? request)
+      const waiting = started
+      started = Deferred.makeUnsafe()
+      const gate = activeGate
+      try {
+        const response = responses.shift() ?? fallback?.(request)
+        if (!response) return Effect.die(new Error(`TestLLM has no response for request ${count}`))
+        if (!gate) return Effect.succeed(response)
+        return Queue.offer(gate.started, undefined).pipe(Effect.andThen(gate.release.await), Effect.as(response))
+      } finally {
+        // Waiters can resume synchronously; assign the reply and gate before notifying them.
+        Deferred.doneUnsafe(waiting, Effect.void)
+      }
+    })
+
+  const controls: Controls = {
+    requests: () => Effect.sync(() => [...requests]),
+    push: (...input) =>
+      Effect.sync(() => {
+        responses.push(...input)
       }),
-    ),
-  )
-
-/** @deprecated testLayer provides LLMClient.Service directly. */
-export const clientLayer = Layer.effect(
-  LLMClient.Service,
-  Effect.map(Service, (service) => service.client),
-)
-
-export const push = (...responses: readonly Response[]) => Service.use((service) => service.push(...responses))
-
-export const always = (response: Response) => Service.use((service) => service.always(response))
-
-export const wait = (count: number) => Service.use((service) => service.wait(count))
-
-export const gate = Service.use((service) => service.gate)
+    always: (response) =>
+      Effect.sync(() => {
+        fallback = () => response
+      }),
+    serve: (responder) =>
+      Effect.sync(() => {
+        fallback = responder
+      }),
+    wait,
+    gate: () =>
+      Effect.gen(function* () {
+        const gate = {
+          started: yield* Effect.acquireRelease(Queue.unbounded<void>(), Queue.shutdown),
+          release: yield* Latch.make(),
+        }
+        activeGate = gate
+        const release = Effect.sync(() => {
+          if (activeGate === gate) activeGate = undefined
+        }).pipe(Effect.andThen(gate.release.open), Effect.asVoid)
+        yield* Effect.addFinalizer(() => release)
+        return {
+          started: Queue.take(gate.started),
+          release,
+        }
+      }),
+  }
+  return { take, controls }
+}

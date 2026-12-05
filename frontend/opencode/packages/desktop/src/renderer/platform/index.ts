@@ -1,9 +1,10 @@
 import type { Platform } from "@opencode/app/desktop"
 import type { ElectronAPI } from "../api-types"
-import { setPinchZoomEnabled, webviewZoom } from "../window/zoom"
+import { setPinchZoomEnabled, setZoomLevel, webviewZoom, zoomLevel } from "../window/zoom"
 import { windowFullscreen } from "../window/fullscreen"
 import { DragCancelEvent } from "../../shared/ipc-transport"
-import { createExtensionBridge } from "../extensions"
+import { createPluginBridge } from "../plugins"
+import { createDeepLinks } from "../startup/deep-links"
 import { createDesktopFiles } from "./files"
 import { createDesktopMenuAction } from "./menu"
 import { createDesktopNotify } from "./notifications"
@@ -12,6 +13,7 @@ import { createDesktopStorage } from "./storage"
 export type DesktopWindowState = {
   id: string
   version: string
+  settingsWindow?: boolean
 }
 
 export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWindowState): Platform {
@@ -22,22 +24,38 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     os,
     version: windowState.version,
     windowID: windowState.id,
+    settingsWindow: windowState.settingsWindow,
+    openSettingsWindow: (url) => api.openSettingsWindow(url),
     ...createDesktopFiles(api, os),
     ...createDesktopStorage(api),
     exportDebugLogs: () => api.exportDebugLogs(),
     setForceFocus: (enabled) => api.setForceFocus(enabled),
     recordFatalRendererError: (error) => api.recordFatalRendererError(error),
     restart: async () => api.relaunch(),
-    notify: createDesktopNotify(api),
+    ...createDesktopNotify(api, os),
+    onSystemResume: (callback) => api.onSystemResumed(callback),
+    requestAttention: () => api.requestAttention(),
     fetch: (input, init) => {
       if (input instanceof Request) return fetch(input)
 
       return fetch(input, init)
     },
     webviewZoom,
+    zoomLevel,
+    setZoomLevel,
     windowFullscreen,
+    requestMicrophone: () => api.requestMicrophone(),
+    setVoiceCallActive: (active) => api.setVoiceCallActive(active),
+    setTrafficLightsPosition: (position) => api.setTrafficLightsPosition(position),
     getPinchZoomEnabled: () => api.getPinchZoomEnabled(),
     setPinchZoomEnabled,
+    getSpellcheckEnabled: () => api.getSpellcheckEnabled(),
+    setSpellcheckEnabled: (enabled) => api.setSpellcheckEnabled(enabled),
+    getSmoothScrollingEnabled: () => api.getSmoothScrollingEnabled(),
+    setSmoothScrollingEnabled: (enabled) => api.setSmoothScrollingEnabled(enabled),
+    getKeepServiceRunning: () => api.getKeepServiceRunning(),
+    setKeepServiceRunning: (enabled) => api.setKeepServiceRunning(enabled),
+    onDeepLinks: createDeepLinks(api),
     onDragCancel: (callback) => {
       window.addEventListener(DragCancelEvent, callback)
 
@@ -47,7 +65,7 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     checkAppExists: async (appName) => {
       return api.checkAppExists(appName)
     },
-    extensions: createExtensionBridge(),
+    plugins: createPluginBridge(),
   }
 }
 

@@ -7,6 +7,7 @@ import { Integration } from "@opencode/core/integration"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Bus } from "@opencode/core/bus"
+import { Flag } from "@opencode/core/flag"
 import { Location } from "@opencode/core/location"
 import { Model } from "@opencode/core/model"
 import { ModelsDev } from "@opencode/core/models-dev"
@@ -29,7 +30,7 @@ const locationLayer = Layer.succeed(
 const layer = AppNodeBuilder.build(LayerNode.group([Provider.node, Model.node, Integration.node, Bus.node]), [
   Location.node.replace(locationLayer),
 ])
-const it = testEffect(layer)
+const it = testEffect(Layer.merge(layer, Flag.testLayer()))
 const real = testEffect(PluginTestLayer)
 const isolated = testEffect(Layer.empty)
 const models = (file: string) =>
@@ -53,7 +54,7 @@ function activate(providers: Provider.Interface) {
 // two Locations that share a single models.dev snapshot instance.
 const owner = Effect.gen(function* () {
   const context = yield* Layer.build(PluginTestLayer)
-  const host = yield* PluginHost.make(Context.get(context, Plugin.Service)).pipe(Effect.provideContext(context))
+  const host = yield* PluginHost.make(Context.get(context, Plugin.Service), "test").pipe(Effect.provideContext(context))
   return {
     context,
     host,
@@ -124,6 +125,27 @@ const richSnapshot = (name = "Acme") => {
 }
 
 describe("ModelsDevPlugin", () => {
+  isolated.effect("uses the recommended API and its variants", () =>
+    Effect.gen(function* () {
+      const providerID = Provider.ID.make("acme")
+      const modelID = Model.ID.make("acme-1")
+      const source = yield* ModelsDev.Service
+      const location = yield* owner
+      yield* ModelsDevPlugin.effect(location.host).pipe(
+        Effect.provideService(ModelsDev.Service, source),
+        Effect.provideContext(location.context),
+      )
+      yield* activate(location.providers)
+      const model = required(yield* location.models.get(providerID, modelID))
+      expect(model.package).toBe("@opencode/ai/providers/google/interactions")
+      expect(model.settings?.baseURL).toBe("https://api.acme.test/v1beta")
+      expect(model.variants.find((variant) => variant.id === "low")?.settings).toEqual({
+        thinkingLevel: "low",
+        thinkingSummaries: "auto",
+      })
+    }).pipe(Effect.provide(models(path.join(import.meta.dir, "fixtures", "models-dev.json")))),
+  )
+
   isolated.effect("shares definitions between Locations while provider and model edits own their copies", () =>
     Effect.gen(function* () {
       const { providerID, modelID, snapshot } = richSnapshot()
@@ -358,7 +380,7 @@ describe("ModelsDevPlugin", () => {
           ] satisfies readonly ModelsDev.Snapshot[]),
         refresh: () => Effect.void,
       })
-      const pluginHost = yield* PluginHost.make(plugins)
+      const pluginHost = yield* PluginHost.make(plugins, "test")
       yield* ModelsDevPlugin.effect(pluginHost).pipe(Effect.provideService(ModelsDev.Service, modelsDev))
       yield* activate(providers)
 
@@ -703,6 +725,67 @@ describe("ModelsDevPlugin", () => {
       expect(yield* modelState.get(providerID, deprecatedID)).toBeUndefined()
       expect(yield* modelState.get(providerID, videoID)).toBeUndefined()
       expect(yield* modelState.get(providerID, sttID)).toBeUndefined()
+    }),
+  )
+
+  it.effect("lists non-chat models only by type, so sessions never see them", () =>
+    Effect.gen(function* () {
+      const integrations = yield* Integration.Service
+      const providers = yield* Provider.Service
+      const modelState = yield* Model.Service
+      const providerID = Provider.ID.make("acme")
+      const model = {
+        providerID,
+        capabilities: { tools: true, input: ["text"], output: ["text"] },
+        variants: [],
+        time: { released: Date.parse("2026-01-01") },
+        cost: [],
+        status: "active",
+        enabled: true,
+        limit: { context: 128_000, output: 32_000 },
+      } satisfies Omit<Model.Info, "id" | "modelID" | "name">
+      // An unset type means chat; image and decision models list text too, but only chat is offered.
+      const types = { "gpt-5.5": undefined, "gpt-audio": "chat", "jev-1.13": "decision", "gpt-image-2": "image" }
+      const snapshot = {
+        info: {
+          id: providerID,
+          name: "Acme",
+          activation: "auto",
+          package: "@opencode/ai/providers/openai-compatible",
+        },
+        environment: [],
+        models: Object.entries(types).map(([id, type]) => ({
+          ...model,
+          id: Model.ID.make(id),
+          modelID: Model.ID.make(id),
+          name: id,
+          type,
+        })),
+      } satisfies ModelsDev.Snapshot
+
+      yield* ModelsDevPlugin.effect(
+        host({
+          provider: providerHost(providers),
+          integration: integrationHost(integrations),
+        }),
+      ).pipe(
+        Effect.provideService(
+          ModelsDev.Service,
+          ModelsDev.Service.of({ get: () => Effect.succeed([snapshot]), refresh: () => Effect.void }),
+        ),
+      )
+
+      yield* activate(providers)
+      const ids = (models: readonly Model.Info[]) => models.map((item) => item.id).sort()
+      expect(ids(yield* modelState.available())).toEqual(["gpt-5.5", "gpt-audio"].map((id) => Model.ID.make(id)))
+      expect(ids(yield* modelState.all())).toEqual(["gpt-5.5", "gpt-audio"].map((id) => Model.ID.make(id)))
+      expect(yield* modelState.get(providerID, Model.ID.make("jev-1.13"))).toBeUndefined()
+      expect(ids(yield* modelState.available(["decision"]))).toEqual([Model.ID.make("jev-1.13")])
+      expect(ids(yield* modelState.available(["image"]))).toEqual([Model.ID.make("gpt-image-2")])
+      expect(ids(yield* modelState.available(["chat", "image", "image"]))).toEqual(
+        ["gpt-5.5", "gpt-audio", "gpt-image-2"].map((id) => Model.ID.make(id)),
+      )
+      expect(yield* modelState.available(["embedding"])).toEqual([])
     }),
   )
 

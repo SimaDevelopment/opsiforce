@@ -241,7 +241,7 @@ export async function startFakePod(): Promise<FakePod> {
   let pendingInput: { permissions: string[]; forms: string[] } = { permissions: [], forms: [] };
   let info: { status: number; body: JsonValue } = {
     status: 200,
-    body: { version: '2.1.2', pid: 1, urls: [], paths: { tmp: '/tmp' } },
+    body: { version: '2.4.4', pid: 1, urls: [], paths: { tmp: '/tmp' } },
   };
   let skillProvider: () => string[] | Promise<string[]> = noSkills;
   let replayed: FakePodEvent[] = [];

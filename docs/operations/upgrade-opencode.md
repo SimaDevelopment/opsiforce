@@ -25,6 +25,7 @@ Consumers speak the deployed build's protocol directly ([ADR-0038](../adr/0038-c
 3. Re-check what opencode would ignore silently. It drops a config key it does not know and reads `/etc/opencode` above every other layer, so a rename or a new file undoes a setting with no error. In the new build's source, confirm each of these still exists under the same name, and that `agent-config/opencode.json` and `opencode.local.json` still carry them byte-identically:
    - the HTTP transport key, `providers.openai.settings.transport: "http"` ([LLM Gateway](../gateways/llm-gateway.md));
    - the opt-out keys: model `settings.textVerbosity`, model `compatibility.supportsEffortUpdates`, and the `-opencode.tools` entry in `plugins`, which still removes the worktree, session-rename and models tools by exact id;
+   - the automations switch, top-level `automations: false`, since opencode runs automations by default and a suspended pod would never run them;
    - the observer's entry in `plugins`, an absolute directory path that opencode resolves to `<dir>/server`, then `<dir>/index`;
    - no `/etc/opencode`: neither `docker/Dockerfile.agent` nor anything it installs creates it.
 

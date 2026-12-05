@@ -1,11 +1,8 @@
 import { DateTime, Schema } from "effect"
-import { Agent } from "@opencode/schema/agent"
-import { Location } from "@opencode/schema/location"
 import { Model } from "@opencode/schema/model"
-import { Project } from "@opencode/schema/project"
 import { Provider } from "@opencode/schema/provider"
 import { AbsolutePath, RelativePath } from "../schema.js"
-import { Workspace } from "@opencode/schema/workspace"
+import { SessionCwdStore } from "./cwd-store.js"
 import { SessionSchema } from "./schema.js"
 import type { SessionTable } from "./sql.js"
 import { PersistedRevert } from "@opencode/schema/session-revert"
@@ -15,18 +12,18 @@ const decodeRevert = Schema.decodeUnknownSync(PersistedRevert)
 
 export function fromRow(row: typeof SessionTable.$inferSelect): SessionSchema.Info {
   return SessionSchema.Info.make({
-    id: SessionSchema.ID.make(row.id),
-    projectID: Project.ID.make(row.project_id),
+    id: row.id,
+    projectID: row.project_id,
     title: row.title ?? undefined,
-    parentID: row.parent_id ? SessionSchema.ID.make(row.parent_id) : undefined,
+    parentID: row.parent_id ?? undefined,
     fork:
       row.fork_session_id && row.fork_boundary
         ? {
-            sessionID: SessionSchema.ID.make(row.fork_session_id),
+            sessionID: row.fork_session_id,
             boundary: row.fork_boundary,
           }
         : undefined,
-    agent: row.agent ? Agent.ID.make(row.agent) : undefined,
+    agent: row.agent ?? undefined,
     model: row.model
       ? {
           id: Model.ID.make(row.model.id),
@@ -44,18 +41,19 @@ export function fromRow(row: typeof SessionTable.$inferSelect): SessionSchema.In
         write: row.tokens_cache_write,
       },
     },
-    location: Location.Ref.make({
+    location: {
       directory: AbsolutePath.make(row.directory),
-      workspaceID: row.workspace_id ? Workspace.ID.make(row.workspace_id) : undefined,
-    }),
+      workspaceID: row.workspace_id ?? undefined,
+    },
     subpath: row.path ? RelativePath.make(row.path) : undefined,
-    metadata: row.metadata ?? undefined,
+    metadata: SessionCwdStore.readStored(row.metadata).metadata,
     permissions: row.permission ?? undefined,
     revert: row.revert ? decodeRevert(row.revert) : undefined,
     outcome: row.idle_outcome ?? undefined,
     time: {
       created: DateTime.makeUnsafe(row.time_created),
       updated: DateTime.makeUnsafe(row.time_updated),
+      busy: row.time_busy === null ? undefined : DateTime.makeUnsafe(row.time_busy),
       idle: row.time_idle === null ? undefined : DateTime.makeUnsafe(row.time_idle),
       viewed: row.time_viewed === null ? undefined : DateTime.makeUnsafe(row.time_viewed),
       archived: row.time_archived === null ? undefined : DateTime.makeUnsafe(row.time_archived),

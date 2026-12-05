@@ -8,13 +8,13 @@ The conversation is the protocol of the deployed build, not a platform-owned con
 
 | | Version | Where it is pinned |
 |---|---|---|
-| Runtime | `@opencode/cli@2.1.2` | `docker/Dockerfile.agent` |
-| Client | `@opencode/client@2.1.2` | this `package.json` |
+| Runtime | `@opencode/cli@2.4.4` | `docker/Dockerfile.agent` |
+| Client | `@opencode/client@2.4.4` | this `package.json` |
 
 Both are published from the same upstream release, so the version strings match exactly, and `connect` reports the same string as `build`. Install it as an ordinary dependency:
 
 ```bash
-npm install @opencode/client@2.1.2
+npm install @opencode/client@2.4.4
 ```
 
 Import `OpenCode` from it and call `OpenCode.make({ baseUrl, fetch })` — that is the whole entry point. `baseUrl` is the resolved `/api/proxy/{environmentId}` URL as `connect` returned it; the client keeps that prefix. Do **not** reach for `@opencode/sdk`: it hosts an *embedded* opencode in your process rather than connecting to a remote one.

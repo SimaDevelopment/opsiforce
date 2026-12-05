@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
 import { Effect } from "effect"
-import { Speech, SpeechEvent } from "../../src/index.js"
+import { Speech, SpeechEvent } from "../../src/experimental.js"
 import { ElevenLabs } from "../../src/providers.js"
 import { recordedTests } from "../recorded-test.js"
 import { TEXT, collectSpeech } from "./speech-recording.js"
@@ -38,7 +38,7 @@ describe("ElevenLabs Speech recorded", () => {
       const { events, finish } = yield* collectSpeech(
         Speech.stream({ model, text: TEXT, voice, format: "pcm", timestamps: true }),
       )
-      const timestamps = events.filter(SpeechEvent.is.timestamps).flatMap((event) => event.items)
+      const timestamps = events.filter((event) => event.type === "timestamps").flatMap((event) => event.items)
 
       expect(finish.audio.mediaType).toBe("audio/pcm")
       expect(finish.audio.info).toMatchObject({ encoding: "pcm_s16le", sampleRate: 24000, channels: 1 })

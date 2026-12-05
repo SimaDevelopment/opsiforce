@@ -32,8 +32,10 @@ function migrateV1(input: unknown) {
 }
 const defaultPermissions = Agent.Info.default(Agent.ID.make("test")).permissions
 
-test("rejects named agent color tokens", () => {
-  expect(() => decode({ agents: { reviewer: { color: "warning" } } })).toThrow()
+test("ignores named agent color tokens", () => {
+  expect(decode({ agents: { reviewer: { description: "Reviews", color: "warning" } } }).agents?.reviewer).toEqual({
+    description: "Reviews",
+  })
 })
 
 test("keeps schema fields and name out of legacy agent options", () => {
@@ -125,6 +127,20 @@ permissions:
       expect(Permission.evaluate("shell", "ls", agent.permissions).effect).toBe("ask")
       expect(Permission.evaluate("edit", "example.txt", agent.permissions).effect).toBe("deny")
       expect(Permission.evaluate("webfetch", "*", agent.permissions).effect).toBe("allow")
+    }),
+  )
+
+  it.live("loads Markdown agents with flow collections alongside unquoted-colon descriptions", () =>
+    Effect.gen(function* () {
+      const agent = yield* loadMarkdownAgent(
+        `description: Review changes. Keywords: review, audit
+model: { providerID: example, model: chat, variant: high }
+permissions: [{ action: edit, resource: "*", effect: deny }]`,
+      )
+      expect(agent.description).toBe("Review changes. Keywords: review, audit")
+      expect(agent.model).toEqual(Model.Ref.parse("example/chat#high"))
+      expect(agent.permissions).toContainEqual({ action: "edit", resource: "*", effect: "deny" })
+      expect(Permission.evaluate("edit", "example.txt", agent.permissions).effect).toBe("deny")
     }),
   )
 
@@ -440,6 +456,11 @@ permissions:
           yield* Effect.promise(async () => {
             await fs.mkdir(path.join(tmp.path, "agents", "team"), { recursive: true })
             await fs.mkdir(path.join(tmp.path, "modes"), { recursive: true })
+            await fs.mkdir(path.join(tmp.path, "agents", ".opencode", "node_modules", "probe"), { recursive: true })
+            await fs.writeFile(
+              path.join(tmp.path, "agents", ".opencode", "node_modules", "probe", "README.md"),
+              "# Dependency README",
+            )
             await fs.writeFile(
               path.join(tmp.path, "agents", "reviewer.md"),
               `---
@@ -467,6 +488,10 @@ permissions:
     effect: deny
 ---
 Use native v2 fields.`,
+            )
+            await fs.writeFile(
+              path.join(tmp.path, "agents", "themed.md"),
+              "---\ndescription: Themed\nmode: subagent\ncolor: accent\n---\nUse a theme color.",
             )
             await fs.writeFile(path.join(tmp.path, "agents", "disabled.md"), "---\ndisabled: true\n---\nDisabled")
             await fs.writeFile(path.join(tmp.path, "agents", "empty.md"), "")
@@ -498,9 +523,66 @@ Use native v2 fields.`,
             request: { headers: { "x-agent": "native" }, body: { effort: "high" } },
             permissions: [...defaultPermissions, { action: "edit", resource: "*", effect: "deny" }],
           })
+          const themed = yield* agents.get(Agent.ID.make("themed"))
+          expect(themed).toMatchObject({ system: "Use a theme color.", description: "Themed" })
+          expect(themed?.color).toBeUndefined()
           expect(yield* agents.get(Agent.ID.make("disabled"))).toBeUndefined()
           expect(yield* agents.get(Agent.ID.make("empty"))).toBeUndefined()
+          expect(yield* agents.get(Agent.ID.make(".opencode/node_modules/probe/README"))).toBeUndefined()
           expect(yield* agents.get(Agent.ID.make("plan"))).toMatchObject({ system: "Make a plan.", mode: "primary" })
+        }),
+      ),
+    ),
+  )
+
+  it.live("reads agent files that use V2 fields as V2", () =>
+    Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+      Effect.flatMap((tmp) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(async () => {
+            await fs.mkdir(path.join(tmp.path, "agents"), { recursive: true })
+            await fs.writeFile(
+              path.join(tmp.path, "agents", "reviewer.md"),
+              `---
+name: named
+description: Named reviewer
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+---
+Review only.`,
+            )
+            await fs.writeFile(
+              path.join(tmp.path, "agents", "mixed.md"),
+              `---
+tools:
+  shell: false
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+---
+Mixed fields.`,
+            )
+          })
+          const agents = yield* Agent.Service
+
+          yield* ConfigAgentPlugin.Plugin.effect(host({ agent: agentHost(agents) })).pipe(
+            Effect.provide(Config.testLayer([directoryEntry(tmp.path)])),
+          )
+
+          const named = yield* agents.get(Agent.ID.make("named"))
+          expect(named).toMatchObject({
+            description: "Named reviewer",
+            permissions: [...defaultPermissions, { action: "edit", resource: "*", effect: "deny" }],
+          })
+          expect(named?.request.body).toEqual({})
+          const mixed = yield* agents.get(Agent.ID.make("mixed"))
+          expect(mixed).toMatchObject({
+            permissions: [...defaultPermissions, { action: "edit", resource: "*", effect: "deny" }],
+          })
+          expect(mixed?.request.body).toEqual({})
         }),
       ),
     ),
@@ -665,21 +747,6 @@ function directoryEntry(directory: string) {
 function sourceCases() {
   return [
     {
-      name: "created",
-      source: "agents",
-      prepare: () => Effect.void,
-      mutate: (directory: string) =>
-        Effect.promise(async () => {
-          const file = path.join(directory, "reviewer.md")
-          await fs.writeFile(file, "Review changes")
-          return [{ type: "create" as const, path: file }]
-        }),
-      verify: (agents: Agent.Interface) =>
-        Effect.gen(function* () {
-          expect(yield* agents.get(Agent.ID.make("reviewer"))).toMatchObject({ system: "Review changes" })
-        }),
-    },
-    {
       name: "created in a legacy modes directory",
       source: "modes",
       prepare: () => Effect.void,
@@ -729,22 +796,6 @@ function sourceCases() {
         Effect.gen(function* () {
           expect(yield* agents.get(Agent.ID.make("reviewer"))).toBeUndefined()
           expect(yield* agents.get(Agent.ID.make("release"))).toMatchObject({ system: "Review renamed" })
-        }),
-    },
-    {
-      name: "deleted",
-      source: "agents",
-      prepare: (directory: string) =>
-        Effect.promise(() => fs.writeFile(path.join(directory, "reviewer.md"), "Review deleted")),
-      mutate: (directory: string) =>
-        Effect.promise(async () => {
-          const file = path.join(directory, "reviewer.md")
-          await fs.unlink(file)
-          return [{ type: "delete" as const, path: file }]
-        }),
-      verify: (agents: Agent.Interface) =>
-        Effect.gen(function* () {
-          expect(yield* agents.get(Agent.ID.make("reviewer"))).toBeUndefined()
         }),
     },
   ] as const

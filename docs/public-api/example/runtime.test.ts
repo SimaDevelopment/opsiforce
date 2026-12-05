@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Platform } from './platform.ts';
 import { promptForOutcome, runtimeClient } from './runtime.ts';
 
-const connection = { baseUrl: '/api/proxy/env', openapiUrl: '/api/proxy/env/openapi.json', sessionId: 'ses_test', build: '2.1.2' };
+const connection = { baseUrl: '/api/proxy/env', openapiUrl: '/api/proxy/env/openapi.json', sessionId: 'ses_test', build: '2.4.4' };
 
 let origin = '';
 let reads = 0;
