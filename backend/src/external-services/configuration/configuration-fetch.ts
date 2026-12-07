@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { ValueLabels } from '@opsiforce/external-service-sdk/platform';
 import { verifyCallerIdentity } from '@opsiforce/external-service-sdk/server';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../../../db';
@@ -20,6 +21,7 @@ export interface FetchedConfiguration {
   projectConfiguration: ConfigurationValues | null;
   missing: { serviceForm: string[]; projectForm: string[] };
   settingsLink?: string;
+  valueLabels?: ValueLabels;
 }
 
 export interface AskingEnvironment {
@@ -101,6 +103,7 @@ export class ConfigurationFetch {
       projectConfiguration: opened.projectConfigurations[0]?.values ?? null,
       missing: { serviceForm: serviceRead.missing, projectForm: stored?.missing ?? [] },
       ...(caller ? { settingsLink: settingsLinkOf(this.publicUrl, caller, copy.slug) } : {}),
+      ...(stored ? { valueLabels: stored.labels } : {}),
     };
   }
 

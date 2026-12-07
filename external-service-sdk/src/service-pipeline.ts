@@ -23,7 +23,7 @@ import {
 } from './define-service.ts';
 import type { Field } from './fields.ts';
 import { createFormHandlers, expectedManifestHeader, formHandlerPathOf } from './form-handlers.ts';
-import { fieldNamed, valueFieldsOf, withSecrets, type FormValues } from './form-levels.ts';
+import { fieldNamed, valueFieldsOf, withSecrets, type FormValues, type ValueLabels } from './form-levels.ts';
 import { BodyTooLarge, InboundBody } from './inbound-body.ts';
 import {
   failureMessages,
@@ -55,6 +55,7 @@ export interface RequestConfiguration {
   projectConfiguration: FormValues | null;
   missing?: { serviceForm?: readonly string[]; projectForm?: readonly string[] };
   settingsLink?: string;
+  valueLabels?: ValueLabels;
 }
 
 export interface ConfigurationSource {

@@ -35,7 +35,8 @@ Leave these to the SDK; your code adds only the policy:
 - Writes the Call log (every request, its outcome and reason) and the built-in Usage counters
   (`requests`, `not_allowed`, `failed`, `events`) to `/workspace/data/service-records.db`.
 - Serves `GET /.well-known/opsiforce` from your route table, so calling agents read the routes, their
-  summaries and settings live. The whole `/.well-known/opsiforce/` prefix is the SDK's: no route reaches
+  summaries and settings live, each setting with the known label of each value this Project picked from options
+  (its `valueLabels`, SDK 2.5), so an Agent knows which account or target it was given. The whole `/.well-known/opsiforce/` prefix is the SDK's: no route reaches
   it.
 
 ## The folder

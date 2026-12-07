@@ -62,7 +62,8 @@ you:
 
 - `serviceConfiguration`, `projectConfiguration` (absent = the Project is *not connected*),
   `projectConfigurations` (what `service.projectConfigurations()` answers), `caller` (overrides of the
-  test caller, `pe_test` by default), `deliveryResults` (`{ <pe>: 'over-cap' | … }` for `deliver()`).
+  test caller, `pe_test` by default), `deliveryResults` (`{ <pe>: 'over-cap' | … }` for `deliver()`), `valueLabels` (the labels stored
+  for values picked from an `options` handler, as `/.well-known/opsiforce` shows them).
   Secrets are plain strings in the test and `Secret`s in your code. Fill every required field of both
   forms with placeholders, or the kit refuses *incomplete* as the platform would.
 - `upstreams: { <name>: (request) => Response }` fakes each upstream by name. Your `credentials` never

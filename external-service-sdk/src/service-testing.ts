@@ -9,7 +9,7 @@ import type {
   ServiceHandle,
 } from './define-service.ts';
 import type { Field } from './fields.ts';
-import type { FormValues } from './form-levels.ts';
+import type { FormValues, ValueLabels } from './form-levels.ts';
 import { missingRequiredFieldKeys } from './form-values.ts';
 import { createServicePipeline, webhookPath, type CallRow, type ConfigurationSource } from './service-pipeline.ts';
 import { createMemoryServiceState, withAtomicUpdate } from './service-state.ts';
@@ -22,6 +22,7 @@ export interface ServiceTestOptions {
   serviceConfiguration?: FormValues;
   projectConfiguration?: FormValues;
   projectConfigurations?: ProjectConfigurationEntry[];
+  valueLabels?: ValueLabels;
   caller?: Partial<Omit<CallerIdentity, 'user'>>;
   user?: string;
   upstreams?: Record<string, UpstreamFake>;
@@ -68,6 +69,7 @@ export interface StaticConfigurationOptions {
   serviceConfiguration?: FormValues;
   projectConfiguration?: FormValues;
   projectConfigurations?: ProjectConfigurationEntry[];
+  valueLabels?: ValueLabels;
   slug?: string;
 }
 
@@ -90,6 +92,9 @@ export function staticConfigurations(options: StaticConfigurationOptions): Confi
       ...(caller.projectId === undefined
         ? {}
         : { settingsLink: `${testSettingsBase}/${caller.projectId}?configure=${slug}` }),
+      ...(projectConfiguration === null || options.valueLabels === undefined
+        ? {}
+        : { valueLabels: options.valueLabels }),
     };
   };
   return {
