@@ -58,6 +58,7 @@ const READS = [
   'GET /api/v1/skills',
   'GET /api/v1/skills/:id',
   'GET /api/v1/skills/:id/versions/:version/files',
+  'GET /api/v1/workspaces',
   'POST /api/v1/skills/validate',
 ];
 
@@ -184,14 +185,14 @@ describe('the Public API on its Service host', () => {
   });
 
   describe('which routes a Caller identity reaches', () => {
-    it('describes exactly the 26 decorated routes, reads open to every connected Project and each write behind one setting', async () => {
+    it('describes exactly the 27 decorated routes, reads open to every connected Project and each write behind one setting', async () => {
       const caller = await connectedPod();
 
       const res = await call(caller, 'GET', '/.well-known/opsiforce');
 
       expect(res.status).toBe(200);
       const routes = ((await res.json()) as { routes: DescribedRoute[] }).routes;
-      expect(routes).toHaveLength(26);
+      expect(routes).toHaveLength(27);
       for (const read of READS) {
         expect(routes.find((entry) => entry.route === read)).toMatchObject({ allowedBy: [], allowAll: true });
       }
@@ -633,6 +634,22 @@ describe('the Public API on its Service host', () => {
       expect(row?.workspaceId).toBe(chosen);
       expect(refused.status).toBe(403);
       expect(refused.headers.get('opsiforce-setting')).toBe(CREATED_PROJECTS_WORKSPACE);
+    });
+
+    it('lists the Workspaces its creator is a member of, whose ids it may create Projects in', async () => {
+      const outsider = await addMember(app, tenant);
+      const mine = await createSharedWorkspace(app, tenant, creator);
+      const theirs = await createSharedWorkspace(app, tenant, outsider);
+      const caller = await connectedPod({ createProjects: true });
+
+      const listed = await call(caller, 'GET', '/api/v1/workspaces');
+
+      expect(listed.status, await listed.clone().text()).toBe(200);
+      const ids = idsOf(await listed.json());
+      expect(ids).toContain(mine);
+      expect(ids).not.toContain(theirs);
+      const placed = await call(caller, 'POST', '/api/v1/projects', { title: 'Listed', agentId, workspaceId: mine });
+      expect(placed.status, await placed.clone().text()).toBe(201);
     });
 
     it('refuses to place a Project in a chosen Workspace its creator is not a member of', async () => {

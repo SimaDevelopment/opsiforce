@@ -81,6 +81,8 @@ curl -s "$BASE_URL/api/session/$SESSION_ID/message?limit=50&order=desc" -H "Auth
 
 - List before you create: `GET /skills`, `GET /agents`, `GET /projects`; page with `cursor` until
   `nextCursor` is null.
+- When the user names a Workspace for a new Project, find its `id` with `GET /workspaces` and send it
+  as `workspaceId`. It lists the Workspaces the creator is a member of; do not ask the user for an id.
 - After `POST /projects`, poll `GET /projects/<id>` until the Development environment is active, or
   call `POST /projects/<id>/environments/<environmentId>/connect`, which waits for it.
 - Delete the Projects you made for a test once you have what you needed from them.

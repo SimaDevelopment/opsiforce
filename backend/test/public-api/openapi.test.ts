@@ -38,6 +38,7 @@ const V1_ROUTES = [
   'GET /api/v1/skills',
   'GET /api/v1/skills/{id}',
   'GET /api/v1/skills/{id}/versions/{version}/files',
+  'GET /api/v1/workspaces',
   'PATCH /api/v1/agents/{id}',
   'PATCH /api/v1/skills/{id}',
   'POST /api/v1/agents',

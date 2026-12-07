@@ -4,6 +4,7 @@ import { PublicApiAgentsModule } from './agents/agents.module';
 import { MeModule } from './me/me.module';
 import { PublicApiProjectsModule } from './projects/projects.module';
 import { PublicApiSkillsModule } from './skills/skills.module';
+import { PublicApiWorkspacesModule } from './workspaces/workspaces.module';
 import { PublicApiPrefixFilter } from './errors/error-details.filter';
 
 export const PUBLIC_API_RESOURCE_MODULES = [
@@ -11,6 +12,7 @@ export const PUBLIC_API_RESOURCE_MODULES = [
   PublicApiAgentsModule,
   PublicApiProjectsModule,
   PublicApiSkillsModule,
+  PublicApiWorkspacesModule,
 ];
 
 @Module({
