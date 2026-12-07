@@ -8,7 +8,7 @@
       "key": "reads",
       "type": "info",
       "label": "Always allowed",
-      "text": "The Project can view the Agents and Skills its creator can see, the Projects it created and its Other Projects."
+      "text": "The Project can view the Agents and Skills its creator can see, the Workspaces its creator is a member of, the Projects it created and its Other Projects."
     },
     {
       "key": "otherProjects",
