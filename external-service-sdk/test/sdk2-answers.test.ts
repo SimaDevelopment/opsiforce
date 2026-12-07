@@ -203,7 +203,11 @@ test('GET /.well-known/opsiforce describes the upstreams, the ordered routes and
   assert.match(described.manifestHash as string, /^[0-9a-f]{64}$/);
   assert.equal(described.settingsLink, 'https://opsiforce.test/projects/project_test?configure=service');
   assert.deepEqual(described.configuration, {
-    repositories: { label: 'Repositories', value: [{ id: 'r1', repositoryId: 'acme/web', access: 'write' }] },
+    repositories: {
+      label: 'Repositories',
+      value: [{ id: 'r1', repositoryId: 'acme/web', access: 'write' }],
+      valueLabels: { access: { write: 'Write' } },
+    },
     apiToken: { label: 'API token', value: '[secret]' },
   });
   assert.deepEqual(described.upstreams, [
@@ -244,6 +248,153 @@ test('GET /.well-known/opsiforce for a platform caller with no ProjectEnvironmen
   assert.equal(described.configuration, undefined);
   assert.equal(described.settingsLink, undefined);
   assert.equal((described.routes as unknown[]).length, 1);
+});
+
+test('GET /.well-known/opsiforce names a picked value by its label and leaves one with no known label unnamed', async () => {
+  const kit = testService(
+    defineService({
+      manifest: {
+        sdk: 2,
+        displayName: 'Mail',
+        description: 'Sends mail from the account a Project is given.',
+        serviceForm: [
+          {
+            key: 'accounts',
+            type: 'list',
+            label: 'Accounts',
+            item: [
+              { key: 'address', type: 'text', label: 'Address', required: true },
+              { key: 'apiKey', type: 'secret', label: 'API key', required: true },
+            ],
+          },
+        ],
+        projectForm: [
+          {
+            key: 'account',
+            type: 'select',
+            label: 'Account',
+            options: { serviceConfiguration: 'accounts', labelKey: 'address' },
+          },
+          { key: 'folders', type: 'multiselect', label: 'Folders', options: { call: 'folders' } },
+        ],
+      },
+      routes: [echoRoute],
+      options: { folders: () => [] },
+    }),
+    {
+      serviceConfiguration: {
+        accounts: [
+          { id: 'item_1', address: 'sales@example-org.test', apiKey: 'key-one' },
+          { id: 'item_2', address: 'support@example-org.test', apiKey: 'key-two' },
+        ],
+      },
+      projectConfiguration: { account: 'item_2', folders: ['f_7', 'f_9'] },
+      valueLabels: { folders: { f_7: 'Invoices', f_gone: 'Unpicked' } },
+    }
+  );
+
+  const described = (await (await kit.fetch('/.well-known/opsiforce')).json()) as Record<string, unknown>;
+
+  assert.deepEqual(described.configuration, {
+    account: { label: 'Account', value: 'item_2', valueLabels: { item_2: 'support@example-org.test' } },
+    folders: { label: 'Folders', value: ['f_7', 'f_9'], valueLabels: { f_7: 'Invoices' } },
+  });
+});
+
+test('GET /.well-known/opsiforce names the picks of a list by the item field that holds them', async () => {
+  const kit = testService(
+    defineService({
+      manifest: {
+        sdk: 2,
+        displayName: 'Boards',
+        description: 'Reaches the boards a Project is given.',
+        projectForm: [
+          {
+            key: 'boards',
+            type: 'list',
+            label: 'Boards',
+            item: [
+              { key: 'boardId', type: 'select', label: 'Board', options: { call: 'boards' } },
+              {
+                key: 'cards',
+                type: 'select',
+                label: 'Cards',
+                options: [
+                  { value: 'read', label: 'Read cards' },
+                  { value: 'write', label: 'Move cards' },
+                ],
+              },
+              {
+                key: 'members',
+                type: 'select',
+                label: 'Members',
+                options: [{ value: 'read', label: 'See members' }],
+              },
+            ],
+          },
+        ],
+      },
+      routes: [echoRoute],
+      options: { boards: () => [] },
+    }),
+    {
+      projectConfiguration: {
+        boards: [
+          { id: 'li_1', boardId: 'b_1', cards: 'read', members: 'read' },
+          { id: 'li_2', boardId: 'b_2', cards: 'write' },
+        ],
+      },
+      valueLabels: { boardId: { b_1: 'Roadmap', b_2: 'Operations', constructor: 'Unpicked' } },
+    }
+  );
+
+  const described = (await (await kit.fetch('/.well-known/opsiforce')).json()) as {
+    configuration: Record<string, { valueLabels?: unknown }>;
+  };
+
+  assert.deepEqual(described.configuration.boards?.valueLabels, {
+    boardId: { b_1: 'Roadmap', b_2: 'Operations' },
+    cards: { read: 'Read cards', write: 'Move cards' },
+    members: { read: 'See members' },
+  });
+});
+
+test('GET /.well-known/opsiforce leaves a pick unnamed when its stored label is not its own text', async () => {
+  const kit = testService(
+    defineService({
+      manifest: {
+        sdk: 2,
+        displayName: 'Boards',
+        description: 'Reaches the board a Project is given.',
+        serviceForm: [
+          { key: 'accounts', type: 'list', label: 'Accounts', item: [{ key: 'name', type: 'text', label: 'Name' }] },
+        ],
+        projectForm: [
+          { key: 'board', type: 'select', label: 'Board', options: { call: 'boards' } },
+          {
+            key: 'account',
+            type: 'select',
+            label: 'Account',
+            options: { serviceConfiguration: 'accounts', labelKey: 'name' },
+          },
+        ],
+      },
+      routes: [echoRoute],
+      options: { boards: () => [] },
+    }),
+    {
+      serviceConfiguration: { accounts: [{ id: 'item_1', name: 'Sales' }] },
+      projectConfiguration: { board: 'constructor', account: 'item_removed' },
+      valueLabels: { board: { b_1: 'Roadmap' } },
+    }
+  );
+
+  const described = (await (await kit.fetch('/.well-known/opsiforce')).json()) as Record<string, unknown>;
+
+  assert.deepEqual(described.configuration, {
+    board: { label: 'Board', value: 'constructor' },
+    account: { label: 'Account', value: 'item_removed' },
+  });
 });
 
 test('GET /.well-known/opsiforce shows a function url as its value for the caller', async () => {

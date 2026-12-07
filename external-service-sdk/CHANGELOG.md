@@ -2,6 +2,10 @@
 
 Minor versions only add optional things; a service written for `2.0.0` runs on every `2.x`. A change that breaks the wire or the manifest is a new `sdk` major.
 
+## 2.5.0
+
+- `GET /.well-known/opsiforce` names what a Project picked: each field of `configuration` carries `valueLabels`, `{ value: label }` for each value picked from options whose label is known (a list field's keyed by item field first), so a calling Agent reads "the account `support@…`" beside the item's id. A static option is named by its label, an item of the Service configuration by its `labelKey` value, and an option an `options` handler listed by the label stored when it was picked, which the configuration fetch now answers as `valueLabels`. Service code needs no change; `testService(…, { valueLabels })` supplies the stored labels in a test.
+
 ## 2.4.0
 
 - An `info` template placeholder may name alternatives, `{{a|b}}`: it shows the first one that is not blank, so a Project-form pick can fall back to a Service configuration value (`{{domain|serviceConfiguration.receivingDomain}}`). `check` checks each alternative like a variable of its own; the line is blank only when every alternative of a placeholder is.

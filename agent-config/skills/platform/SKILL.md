@@ -265,7 +265,7 @@ The host holds a request for up to a minute while a sleeping service wakes, so a
 
 - `upstreams` — each outside API the service passes through: `api` (name and version), its real `url`, and the `mount`, the path prefix on the Service host that stands for that `url`.
 - `routes` — what the service serves, in order, first match wins: the pattern, `action` (`proxy` passes the request to an upstream, `handle` is answered by the service itself as its skill describes, `refuse` is blocked), a `summary`, and `allowedBy`, the settings that govern it. A request no route matches is refused.
-- `configuration` — this Project's settings by field, with labels and secrets masked, and `settingsLink`, the page where they change.
+- `configuration` — this Project's settings by field, with labels and secrets masked, and `settingsLink`, the page where they change. A setting often holds an id (an account, a board): its `valueLabels` names each picked value by its label, `{ value: label }`, and for a list of items by item field first. Use what is picked here as it is; ask the user only for what it does not name, and say which setting holds it.
 
 A summary says when a route filters an answer or changes a request: read it as a difference from the outside system's docs. The settings and `allowedBy` tell you which requests a task takes; whether one is allowed is the service's to decide, from the request itself, so the answer holds no verdicts.
 

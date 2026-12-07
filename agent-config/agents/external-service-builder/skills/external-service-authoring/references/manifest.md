@@ -169,6 +169,11 @@ a sign-in flow.
   upstream accounts: the Service form has a `list` of accounts with their secrets, the Project picks
   one, and the routes use only that item.
 
+An option's label is also what a calling Agent reads: `/.well-known/opsiforce` names each picked value
+by it (the setting's `valueLabels`, SDK 2.5), and the stored value is often an id that tells an Agent nothing. So
+label an option with the name a caller uses for it in a request or a person uses in a task (an
+account's address or domain, a board's name), and make `labelKey` the item field that holds it.
+
 ## Events
 
 With `"inbound": true`, each Event type is a dotted `snake_case` key with a `title` (at most 80) and a

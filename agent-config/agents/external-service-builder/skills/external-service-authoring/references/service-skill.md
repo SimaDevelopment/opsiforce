@@ -15,7 +15,7 @@ Write the skill as the layer on top of these, which are always current:
   it), and how to relay a refusal (what, why, the link, never retry a *not allowed*).
 - **`/.well-known/opsiforce`**, served live from your code: the upstreams with their real addresses and
   mounts, every route with its summary and the settings that govern it, and this Project's settings
-  with their labels.
+  with their labels and, on each, the known label of each value picked from options (`valueLabels`).
 - **A "Reaching it" footer** the platform appends to your skill, naming this service's host and its
   `/.well-known/opsiforce`.
 
@@ -29,7 +29,9 @@ code shows its own "not available" message are already there.
    what the upstream is and when to reach for this skill, in the words a user's task will use ("our task
    board", "move a card", "add a note to a ticket").
 2. **What it is for**: the upstream in one paragraph, the thing a user names (a project, a board, a
-   mailbox), and how this Project's settings decide which of them it reaches and how far.
+   mailbox), and how this Project's settings decide which of them it reaches and how far. When a setting picks
+   what a request must name (the account to send from, a domain, a workspace), say which setting it is
+   and that its `valueLabels` holds the value to use, so the Agent asks the user for it only when no label is there.
 3. **Setting up a client**, for each tool the brief named, as commands an Agent can paste, each one
    sending the key on the first request and never stopping at a prompt (an Agent's terminal has no one
    to answer it):
