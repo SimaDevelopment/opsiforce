@@ -10,6 +10,7 @@ const SENDER_INITIAL_ATTRIBUTE = 'data-message-sender-initial';
 const SENT_ATTRIBUTE = 'data-message-sent';
 
 const sentFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 interface UserMessageLabels {
   sender?: string;
@@ -19,6 +20,12 @@ interface UserMessageLabels {
 export interface MessageLabelsProps {
   server: ServerConnection.Any;
   host: () => HTMLElement;
+}
+
+function initialOf(name: string | undefined) {
+  if (!name) return undefined;
+  for (const { segment } of graphemes.segment(name)) return segment.toUpperCase();
+  return undefined;
 }
 
 function setLabel(element: Element | null, attribute: string, value: string | undefined) {
@@ -55,7 +62,7 @@ export function MessageLabels(props: MessageLabelsProps) {
       const labelsOfRow = labels.get(row.getAttribute('data-message-id') ?? '');
       const message = row.querySelector(USER_MESSAGE);
       setLabel(message, SENDER_ATTRIBUTE, labelsOfRow?.sender);
-      setLabel(message, SENDER_INITIAL_ATTRIBUTE, labelsOfRow?.sender?.charAt(0).toUpperCase());
+      setLabel(message, SENDER_INITIAL_ATTRIBUTE, initialOf(labelsOfRow?.sender));
       setLabel(row.querySelector(USER_MESSAGE_META), SENT_ATTRIBUTE, labelsOfRow?.sent);
     }
   };
