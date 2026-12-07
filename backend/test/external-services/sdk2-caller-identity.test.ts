@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { sdkPackageVersion, verifyCallerIdentity } from '@opsiforce/external-service-sdk/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { externalServiceProjectConfigs, type JsonValue } from '../../db/schema';
 import { GatewayKeyService } from '../../src/gateway/gateway-key.service';
@@ -307,18 +308,24 @@ describe('an SDK 2 service reached through the Gate', () => {
       expect(JSON.stringify(described)).not.toContain('project-signing-1');
     });
 
-    it('names a pick the service listed by the label stored when it was picked', async () => {
+    it("names a pick the service listed by the label stored when it was picked, under the field's earlier key", async () => {
       const manifest = {
         ...SDK2_BOARDS_MANIFEST,
-        projectForm: [{ key: 'listId', type: 'select', label: 'List', options: { call: 'lists' } }],
+        projectForm: [{ key: 'listId', was: 'list', type: 'select', label: 'List', options: { call: 'lists' } }],
       };
       const lists = await publishCustomService(app, admin, storageRoot, { slug: 'lists', manifest });
       const saved = await saveCustomServiceConfiguration(app, admin, lists.id, READY_SDK2_BOARDS);
       expect(saved.statusCode, saved.body).toBe(200);
-      await saveConsumerConfiguration(app, consumer, 'lists', {
-        listId: 'l_7',
-        _labels: { listId: { l_7: 'Backlog' } },
-      });
+      await saveConsumerConfiguration(app, consumer, 'lists', { listId: 'l_7' });
+      await db
+        .update(externalServiceProjectConfigs)
+        .set({ values: { list: 'l_7', _labels: { list: { l_7: 'Backlog' } } } })
+        .where(
+          and(
+            eq(externalServiceProjectConfigs.externalServiceId, lists.id),
+            eq(externalServiceProjectConfigs.projectEnvironmentId, consumer.projectEnvironmentId)
+          )
+        );
       pods.push(
         await startSdk2ServicePod({
           gatewayKey: lists.key,

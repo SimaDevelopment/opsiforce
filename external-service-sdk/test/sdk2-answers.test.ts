@@ -359,6 +359,58 @@ test('GET /.well-known/opsiforce names the picks of a list by the item field tha
   });
 });
 
+test('GET /.well-known/opsiforce names picks whose field key or value is a name every object inherits', async () => {
+  const levels = [
+    { value: 'assign', label: 'Assign cards' },
+    { value: '__proto__', label: 'Everything' },
+  ];
+  const kit = testService(
+    defineService({
+      manifest: {
+        sdk: 2,
+        displayName: 'Boards',
+        description: 'Reaches the boards a Project is given.',
+        projectForm: [
+          { key: 'constructor', type: 'select', label: 'Level', options: levels },
+          {
+            key: 'boards',
+            type: 'list',
+            label: 'Boards',
+            item: [{ key: 'constructor', type: 'select', label: 'Level', options: levels }],
+          },
+        ],
+      },
+      routes: [echoRoute],
+    }),
+    {
+      projectConfiguration: {
+        constructor: '__proto__',
+        boards: [
+          { id: 'li_1', constructor: 'assign' },
+          { id: 'li_2', constructor: '__proto__' },
+        ],
+      },
+    }
+  );
+
+  const described = (await (await kit.fetch('/.well-known/opsiforce')).json()) as {
+    configuration: Record<string, { valueLabels?: unknown }>;
+  };
+
+  const settings = new Map(Object.entries(described.configuration));
+  const levelLabels = settings.get('constructor')?.valueLabels as Record<string, string>;
+  const boardLabels = new Map(
+    Object.entries(settings.get('boards')?.valueLabels as Record<string, Record<string, string>>)
+  );
+
+  assert.deepEqual(Object.entries(levelLabels), [['__proto__', 'Everything']]);
+  assert.deepEqual(Object.entries(boardLabels.get('constructor') ?? {}), [
+    ['assign', 'Assign cards'],
+    ['__proto__', 'Everything'],
+  ]);
+  assert.equal(typeof Object.assign, 'function');
+});
+
 test('GET /.well-known/opsiforce leaves a pick unnamed when its stored label is not its own text', async () => {
   const kit = testService(
     defineService({

@@ -79,12 +79,12 @@ function pickedLabelOf(field: ValueField, picked: string, sources: LabelSources)
   return typeof label === 'string' || typeof label === 'number' ? String(label) : undefined;
 }
 
-function pickedLabelsOf(field: ValueField, value: unknown, sources: LabelSources): PickedLabels {
-  const labels: PickedLabels = {};
+function pickedLabelsOf(field: ValueField, value: unknown, sources: LabelSources): Map<string, string> {
+  const labels = new Map<string, string>();
   for (const picked of Array.isArray(value) ? value : [value]) {
     if (typeof picked !== 'string') continue;
     const label = pickedLabelOf(field, picked, sources);
-    if (label !== undefined) labels[picked] = label;
+    if (label !== undefined) labels.set(picked, label);
   }
   return labels;
 }
@@ -93,23 +93,27 @@ function listLabelsOf(
   itemFields: readonly ValueField[],
   value: unknown,
   sources: LabelSources
-): Record<string, PickedLabels> {
-  const byItemField: Record<string, PickedLabels> = {};
+): Map<string, Map<string, string>> {
+  const byItemField = new Map<string, Map<string, string>>();
   for (const item of Array.isArray(value) ? value.filter(isPlainObject) : []) {
     for (const itemField of itemFields) {
       const labels = pickedLabelsOf(itemField, item[itemField.key], sources);
-      if (Object.keys(labels).length > 0) Object.assign((byItemField[itemField.key] ??= {}), labels);
+      if (labels.size === 0) continue;
+      byItemField.set(itemField.key, new Map([...(byItemField.get(itemField.key) ?? []), ...labels]));
     }
   }
   return byItemField;
 }
 
 function valueLabelsOf(field: ValueField, value: unknown, sources: LabelSources): DescribedSetting['valueLabels'] {
-  const labels =
-    field.type === 'list'
-      ? listLabelsOf(valueFieldsOf(field.item), value, sources)
-      : pickedLabelsOf(field, value, sources);
-  return Object.keys(labels).length === 0 ? undefined : labels;
+  if (field.type !== 'list') {
+    const labels = pickedLabelsOf(field, value, sources);
+    return labels.size === 0 ? undefined : Object.fromEntries(labels);
+  }
+  const byItemField = listLabelsOf(valueFieldsOf(field.item), value, sources);
+  return byItemField.size === 0
+    ? undefined
+    : Object.fromEntries([...byItemField].map(([itemFieldKey, labels]) => [itemFieldKey, Object.fromEntries(labels)]));
 }
 
 export function describeService(

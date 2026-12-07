@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import type { Field } from '@opsiforce/external-service-sdk';
 import {
   isWellFormedLabels,
   labelsKey,
   reservedProjectConfigurationKeys,
+  valueFieldsOf,
   wellFormedLabelsRule,
   type ValueLabels,
 } from '@opsiforce/external-service-sdk/platform';
@@ -12,7 +14,13 @@ import { externalServiceProjectConfigs } from '../../../db/schema';
 import type { JsonObject } from '../../common/json';
 import { SecretSealer } from '../../sealing/secret-sealer';
 import type { RegisteredService } from '../registry/service-registry';
-import { isPlainValues, resealed, type ConfigurationValues, type SealingPlaceOf } from './configuration-values';
+import {
+  isPlainValues,
+  itemFieldsOf,
+  resealed,
+  type ConfigurationValues,
+  type SealingPlaceOf,
+} from './configuration-values';
 import { generatedOnCreation, repeatableItemIds, savedFormValues } from './form-save';
 import { withOwnUniqueValues } from './own-unique-values';
 import { GeneratedValueSource, revealedSecrets, type RevealedSecret, type SaveOptions } from './generated-values';
@@ -73,6 +81,20 @@ function storedLabels(stored: unknown): ValueLabels {
   return labels;
 }
 
+function labelsUnderCurrentKeys(form: readonly Field[], labels: ValueLabels): ValueLabels {
+  const currentKeyOf = new Map(
+    valueFieldsOf(form)
+      .flatMap((field) => (field.type === 'list' ? [field, ...valueFieldsOf(itemFieldsOf(field))] : [field]))
+      .flatMap((field): [string, string][] => (field.was === undefined ? [] : [[field.was, field.key]]))
+  );
+  return Object.fromEntries(
+    Object.entries(labels).map(([storedKey, byValue]) => {
+      const currentKey = currentKeyOf.get(storedKey);
+      return [currentKey !== undefined && !Object.hasOwn(labels, currentKey) ? currentKey : storedKey, byValue];
+    })
+  );
+}
+
 export function projectConfigurationFromStored(
   service: RegisteredService,
   stored: ConfigurationValues | undefined
@@ -82,7 +104,7 @@ export function projectConfigurationFromStored(
     saved: stored !== undefined,
     values: read.values,
     missing: read.missing,
-    labels: storedLabels(stored?.[labelsKey]),
+    labels: labelsUnderCurrentKeys(service.manifest.projectForm ?? [], storedLabels(stored?.[labelsKey])),
   };
 }
 
