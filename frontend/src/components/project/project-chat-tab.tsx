@@ -3,7 +3,6 @@ import { render } from 'solid-js/web';
 import type { BaseRouterProps } from '@solidjs/router';
 import { AppBaseProviders, AppInterface, PlatformProvider, ServerConnection } from '@opencode/app';
 import { useReachableModels } from '~/api/model-providers';
-import { useCurrentUser } from '~/api/user';
 import { FileUpload } from '~/components/file-upload';
 import { ExternalServicesButton } from './external-services/external-services-button';
 import { SkillsButton } from './skills/skills-button';
@@ -32,9 +31,6 @@ export function ProjectChatTab(props: ProjectChatTabProps) {
     const reachable = reachableModelsQuery.data;
     return reachable ? new Set(reachable) : undefined;
   });
-
-  const currentUserQuery = useCurrentUser();
-  const currentUserId = () => currentUserQuery.data?.keycloakId;
 
   let embedHost!: HTMLDivElement;
   const host = () => embedHost;
@@ -85,7 +81,7 @@ export function ProjectChatTab(props: ProjectChatTabProps) {
           <AppBaseProviders>
             <AppInterface servers={[server]} router={router}>
               <OpencodeOverrides server={server} reachableModels={reachableModels} />
-              <MessageLabels server={server} host={host} currentUserId={currentUserId} />
+              <MessageLabels server={server} host={host} />
             </AppInterface>
           </AppBaseProviders>
         </PlatformProvider>

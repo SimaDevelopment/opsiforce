@@ -6,6 +6,7 @@ const USER_MESSAGE_ROW = '[data-timeline-row="UserMessage"][data-message-id]';
 const USER_MESSAGE = '[data-component="user-message"]';
 const USER_MESSAGE_META = '[data-slot="user-message-meta"]';
 const SENDER_ATTRIBUTE = 'data-message-sender';
+const SENDER_INITIAL_ATTRIBUTE = 'data-message-sender-initial';
 const SENT_ATTRIBUTE = 'data-message-sent';
 
 const sentFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -18,7 +19,6 @@ interface UserMessageLabels {
 export interface MessageLabelsProps {
   server: ServerConnection.Any;
   host: () => HTMLElement;
-  currentUserId: () => string | undefined;
 }
 
 function setLabel(element: Element | null, attribute: string, value: string | undefined) {
@@ -33,16 +33,15 @@ export function MessageLabels(props: MessageLabelsProps) {
   let labellingFrame = 0;
 
   const userMessageLabels = createMemo(() => {
-    const currentUserId = props.currentUserId();
     const labels = new Map<string, UserMessageLabels>();
     const data = global.serverCtx(key)?.data;
     if (!data) return labels;
     for (const session of data.session.list()) {
       for (const message of data.session.message.list(session.id)) {
         if (message.type !== 'user') continue;
-        const sender = (message.metadata?.opsiforce as { sender?: { id: string; name: string } } | undefined)?.sender;
+        const sender = (message.metadata?.opsiforce as { sender?: { name: string } } | undefined)?.sender;
         labels.set(message.id, {
-          sender: currentUserId && sender?.name && sender.id !== currentUserId ? sender.name : undefined,
+          sender: sender?.name || undefined,
           sent: sentFormat.format(new Date(message.time.created)),
         });
       }
@@ -54,7 +53,9 @@ export function MessageLabels(props: MessageLabelsProps) {
     const labels = userMessageLabels();
     for (const row of props.host().querySelectorAll(USER_MESSAGE_ROW)) {
       const labelsOfRow = labels.get(row.getAttribute('data-message-id') ?? '');
-      setLabel(row.querySelector(USER_MESSAGE), SENDER_ATTRIBUTE, labelsOfRow?.sender);
+      const message = row.querySelector(USER_MESSAGE);
+      setLabel(message, SENDER_ATTRIBUTE, labelsOfRow?.sender);
+      setLabel(message, SENDER_INITIAL_ATTRIBUTE, labelsOfRow?.sender?.charAt(0).toUpperCase());
       setLabel(row.querySelector(USER_MESSAGE_META), SENT_ATTRIBUTE, labelsOfRow?.sent);
     }
   };
