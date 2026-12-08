@@ -10,6 +10,7 @@ import { PublicUrlService } from '../../src/project-environment/public-url.servi
 import { ProjectService } from '../../src/project/project.service';
 import { ProjectStatus } from '../../src/project/project.types';
 import { PublishService } from '../../src/publish/publish.service';
+import { PublishBackups } from '../../src/publish-backup/publish-backups';
 import { PublishCancellations } from '../../src/publish/publish-cancellations';
 import { ProjectEventsService } from '../../src/project/project-events.service';
 import { FakeQueue } from '../support/infra-fakes';
@@ -37,6 +38,8 @@ describe('Publish with data refusals', () => {
       { choices: async () => [], assertCarriable: async () => undefined } as never,
       app.get(ProjectEventsService),
       new PublishCancellations(),
+      app.get(PublishBackups),
+      { measure: async () => new Map() } as never,
       new FakeQueue() as never
     );
     tenant = await createTenant(app);

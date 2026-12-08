@@ -41,6 +41,11 @@ export interface CascadedProjectConfiguration {
   current: ProjectConfiguration;
 }
 
+export interface StoredProjectConfiguration {
+  serviceId: string;
+  values: ConfigurationValues;
+}
+
 export interface CarriedProjectConfiguration {
   target: ProjectConfigurationChange;
 }
@@ -331,6 +336,31 @@ export class ProjectConfigurationStore {
 
   async forget(service: Pick<RegisteredService, 'id'>, projectEnvironmentId: string): Promise<void> {
     await db.delete(externalServiceProjectConfigs).where(this.rowOf(service, projectEnvironmentId));
+  }
+
+  async storedIn(projectEnvironmentId: string): Promise<StoredProjectConfiguration[]> {
+    return db
+      .select({
+        serviceId: externalServiceProjectConfigs.externalServiceId,
+        values: externalServiceProjectConfigs.values,
+      })
+      .from(externalServiceProjectConfigs)
+      .where(eq(externalServiceProjectConfigs.projectEnvironmentId, projectEnvironmentId));
+  }
+
+  async putBack(
+    service: RegisteredService,
+    projectEnvironmentId: string,
+    values: ConfigurationValues
+  ): Promise<ProjectConfigurationChange> {
+    return db.transaction(async (tx) => {
+      const previous = await this.storedForUpdate(tx, service, projectEnvironmentId);
+      await this.write(tx, service, projectEnvironmentId, values as JsonObject);
+      return {
+        previous: previous ? projectConfigurationFromStored(service, previous) : null,
+        current: projectConfigurationFromStored(service, values),
+      };
+    });
   }
 
   async configuredServiceIds(projectEnvironmentId: string): Promise<string[]> {

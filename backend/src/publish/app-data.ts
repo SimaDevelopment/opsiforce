@@ -1,8 +1,8 @@
-import { chmod, copyFile, lstat, mkdir, readdir, readlink, rename, rm, symlink } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { restoreOwner, type FileOwner } from '../common/fs';
+import { copyTree } from '../common/copy-tree';
 
-const APP_DATA = path.join('app', 'data');
+export const APP_DATA = path.join('app', 'data');
 const REPLACED_APP_DATA = path.join('.opsiforce', 'replaced-app-data');
 
 export async function holdsAppData(workspace: string): Promise<boolean> {
@@ -52,31 +52,17 @@ export async function restoreReplacedAppData(targetWorkspace: string, publishJob
   await rename(replaced, target);
 }
 
-export async function discardReplacedAppData(targetWorkspace: string, publishJobId: string): Promise<void> {
-  await rm(path.join(targetWorkspace, REPLACED_APP_DATA, publishJobId), { recursive: true, force: true });
+export async function handOverReplacedAppData(
+  targetWorkspace: string,
+  publishJobId: string,
+  destination: string
+): Promise<void> {
+  await mkdir(path.dirname(destination), { recursive: true });
+  await rename(path.join(targetWorkspace, REPLACED_APP_DATA, publishJobId), destination);
 }
 
-async function copyTree(source: string, target: string): Promise<void> {
-  const stats = await lstat(source);
-  const owner: FileOwner = { uid: stats.uid, gid: stats.gid };
-  if (stats.isDirectory()) {
-    await mkdir(target, { recursive: true });
-    for (const child of await readdir(source)) {
-      await copyTree(path.join(source, child), path.join(target, child));
-    }
-    await restoreOwner(target, owner);
-    await chmod(target, stats.mode);
-    return;
-  }
-  if (stats.isSymbolicLink()) {
-    await symlink(await readlink(source), target);
-    await restoreOwner(target, owner);
-    return;
-  }
-  if (!stats.isFile()) return;
-  await copyFile(source, target);
-  await restoreOwner(target, owner);
-  await chmod(target, stats.mode);
+export async function discardReplacedAppData(targetWorkspace: string, publishJobId: string): Promise<void> {
+  await rm(path.join(targetWorkspace, REPLACED_APP_DATA, publishJobId), { recursive: true, force: true });
 }
 
 async function exists(file: string): Promise<boolean> {

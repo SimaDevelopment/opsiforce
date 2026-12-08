@@ -47,6 +47,7 @@ import { ExternalServicesModule } from '../external-services';
 import { ModelProvidersModule } from '../model-provider/model-provider.module';
 import { SealingModule } from '../sealing/sealing.module';
 import { CustomDomainModule } from '../custom-domain/custom-domain.module';
+import { PublishBackupModule } from '../publish-backup/publish-backup.module';
 
 @Module({
   imports: [
@@ -80,6 +81,7 @@ import { CustomDomainModule } from '../custom-domain/custom-domain.module';
     ProjectPoolModule,
     EnvironmentModule,
     ProjectEnvironmentModule,
+    PublishBackupModule,
     forwardRef(() => AgentSessionModule),
     ExternalServicesModule,
     forwardRef(() => ModelProvidersModule),

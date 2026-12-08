@@ -24,5 +24,6 @@ import { PlatformStorageService } from './platform-storage.service';
           : new CephfsDirectoryUsageStrategy(configService),
     },
   ],
+  exports: [DIRECTORY_USAGE_STRATEGY],
 })
 export class StorageModule {}

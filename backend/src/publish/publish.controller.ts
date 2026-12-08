@@ -1,4 +1,16 @@
-import { Body, ConflictException, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { PublishService } from './publish.service';
 import { PublishDto } from './publish.types';
@@ -71,6 +83,31 @@ export class PublishController {
   ) {
     await this.gate(projectId, tenant.tenantId, user);
     return this.publishService.cancel(projectId, environmentId);
+  }
+
+  @Post('environments/:environmentId/backup/restore')
+  @RequirePermission('can_publish_project')
+  async restoreBackup(
+    @Param('projectId') projectId: string,
+    @Param('environmentId') environmentId: string,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ) {
+    await this.gate(projectId, tenant.tenantId, user);
+    return this.publishService.restoreBackup(projectId, tenant.tenantId, environmentId);
+  }
+
+  @Delete('environments/:environmentId/backup')
+  @HttpCode(204)
+  @RequirePermission('can_publish_project')
+  async deleteBackup(
+    @Param('projectId') projectId: string,
+    @Param('environmentId') environmentId: string,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ) {
+    await this.gate(projectId, tenant.tenantId, user);
+    await this.publishService.deleteBackup(projectId, tenant.tenantId, environmentId);
   }
 
   @Get('environments/:environmentId/job')

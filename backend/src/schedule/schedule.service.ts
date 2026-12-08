@@ -66,6 +66,19 @@ export class ScheduleService {
     return row;
   }
 
+  async setForEnvironment(
+    projectId: string,
+    projectEnvironmentId: string,
+    tenantId: string,
+    schedules: readonly CreateScheduleDto[]
+  ): Promise<void> {
+    for (const schedule of schedules) await this.upsert(projectId, projectEnvironmentId, tenantId, schedule);
+    const kept = new Set(schedules.map((schedule) => schedule.name));
+    for (const current of await this.findByEnvironment(projectEnvironmentId)) {
+      if (!kept.has(current.name)) await this.removeByEnvironment(projectEnvironmentId, current.id);
+    }
+  }
+
   async findByEnvironment(projectEnvironmentId: string) {
     return db
       .select()

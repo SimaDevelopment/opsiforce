@@ -11,7 +11,7 @@ import {
   useRotateGatewayKey,
   type ProjectEnvironment,
 } from '~/api/environments';
-import { usePublishTargets, type PublishTarget } from '~/api/publish';
+import { useDeleteBackup, usePublishTargets, type PublishTarget } from '~/api/publish';
 import { useCustomDomainsOffered } from '~/api/custom-domains';
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover';
 import { useSidebar } from '~/components/ui/sidebar';
@@ -25,6 +25,9 @@ import { EnvManageRow } from './env-manage-row';
 import { EnvTargetRow } from './env-target-row';
 import { EnvStatusDot } from './env-status-dot';
 import { PublishDialog } from './publish-dialog';
+import { RestoreBackupDialog } from './restore-backup-dialog';
+import { formatBackupMoment } from './publish-backup-label';
+import { formatBytes } from '~/components/project/jobs/job-kind';
 import { EnvironmentVariablesDialog } from './environment-variables-dialog';
 import { EditAppUrlDialog } from '../edit-app-url-dialog';
 import { DomainsDialog } from '../custom-domains/domains-dialog';
@@ -83,6 +86,7 @@ export function EnvironmentsPopover(props: EnvironmentsPopoverProps) {
   const restart = useRestartProjectEnvironment();
   const remove = useDeleteProjectEnvironment();
   const rotateGatewayKey = useRotateGatewayKey();
+  const deleteBackup = useDeleteBackup();
 
   const [authEnv, setAuthEnv] = createSignal<ProjectEnvironment | null>(null);
   const [variablesEnv, setVariablesEnv] = createSignal<ProjectEnvironment | null>(null);
@@ -93,6 +97,8 @@ export function EnvironmentsPopover(props: EnvironmentsPopoverProps) {
   const [pendingRestart, setPendingRestart] = createSignal<ProjectEnvironment | null>(null);
   const [restartingId, setRestartingId] = createSignal<string | null>(null);
   const [pendingRotate, setPendingRotate] = createSignal<ProjectEnvironment | null>(null);
+  const [restoreTarget, setRestoreTarget] = createSignal<PublishTarget | null>(null);
+  const [backupToDelete, setBackupToDelete] = createSignal<PublishTarget | null>(null);
 
   const developmentRow = createMemo(() => environments.data?.find((e) => e.isDefault) ?? null);
 
@@ -176,6 +182,24 @@ export function EnvironmentsPopover(props: EnvironmentsPopoverProps) {
     );
   };
 
+  const confirmDeleteBackup = () => {
+    const target = backupToDelete();
+    if (!target) return;
+    deleteBackup.mutate(
+      { projectId: props.projectId, environmentId: target.environmentId },
+      {
+        onSuccess: () => toast.success(`Backup of ${target.name} deleted`),
+        onError: (err) => toast.error(err instanceof Error ? err.message : `Couldn't delete the backup`),
+      }
+    );
+  };
+
+  const deleteBackupQuestion = () => {
+    const backup = backupToDelete()?.backup;
+    if (!backup) return '';
+    return `Delete backup from ${formatBackupMoment(backup)}? This frees ${formatBytes(backup.sizeBytes)} and can't be undone.`;
+  };
+
   const rowProps = (env: ProjectEnvironment, target: PublishTarget | null) => ({
     environment: env,
     active: env.id === props.activeEnvironmentId,
@@ -193,6 +217,7 @@ export function EnvironmentsPopover(props: EnvironmentsPopoverProps) {
     canEditAppDetails: canEditAppDetails(),
     customDomainsOffered: customDomainsOffered(),
     restarting: restartingId() === env.id,
+    backup: target?.backup ?? null,
     onAuth: () => setAuthEnv(env),
     onVariables: () => setVariablesEnv(env),
     onEditUrl: () => setEditUrlEnv(env),
@@ -202,6 +227,8 @@ export function EnvironmentsPopover(props: EnvironmentsPopoverProps) {
     onRestart: () => setPendingRestart(env),
     onRotateGatewayKey: () => setPendingRotate(env),
     onDelete: () => setPendingDelete(env),
+    onRestoreBackup: () => setRestoreTarget(target),
+    onDeleteBackup: () => setBackupToDelete(target),
   });
 
   // One publishable target publishes straight away; several means the choice
@@ -242,7 +269,7 @@ export function EnvironmentsPopover(props: EnvironmentsPopoverProps) {
           </Show>
           <ChevronsUpDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </PopoverTrigger>
-        <PopoverContent class="w-120 p-0">
+        <PopoverContent class="w-136 max-w-[calc(100vw-1rem)] p-0">
           <div class="border-b border-border px-4 pb-3 pt-3.5">
             <p class="flex items-center gap-2 text-sm font-semibold text-foreground">
               <Layers class="h-4 w-4 text-muted-foreground" />
@@ -339,6 +366,28 @@ export function EnvironmentsPopover(props: EnvironmentsPopoverProps) {
           }}
         />
       </Show>
+
+      <Show when={canPublish()}>
+        <RestoreBackupDialog
+          projectId={props.projectId}
+          target={restoreTarget()}
+          onOpenChange={(value) => {
+            if (!value) setRestoreTarget(null);
+          }}
+        />
+      </Show>
+
+      <ConfirmDialog
+        open={backupToDelete() !== null}
+        onOpenChange={(value) => {
+          if (!value) setBackupToDelete(null);
+        }}
+        title="Delete backup"
+        description={deleteBackupQuestion()}
+        confirmLabel="Delete backup"
+        variant="destructive"
+        onConfirm={confirmDeleteBackup}
+      />
 
       <ConfirmDialog
         open={pendingRestart() !== null}

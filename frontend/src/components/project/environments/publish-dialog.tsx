@@ -9,9 +9,17 @@ import { Switch, SwitchControl, SwitchLabel, SwitchThumb } from '~/components/ui
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { TextField, TextFieldInput, TextFieldLabel } from '~/components/ui/text-field';
 import { GitBranch, Rocket } from '~/components/icons';
-import { usePublish, usePublishForm, type PublishFormVariable, type PublishTarget } from '~/api/publish';
+import {
+  usePublish,
+  usePublishForm,
+  type PublishBackup,
+  type PublishFormVariable,
+  type PublishTarget,
+} from '~/api/publish';
 import { useProjects } from '~/api/projects';
 import { useJobDock } from '~/components/project/jobs/job-dock-context';
+import { formatBytes } from '~/components/project/jobs/job-kind';
+import { formatBackupMoment } from './publish-backup-label';
 
 type VariableGroupId = 'fresh' | 'custom' | 'same';
 
@@ -31,6 +39,39 @@ function ChoiceRow(props: { label: string; hint?: string; checked: boolean; onCh
         <span class="min-w-0 max-w-[55%] truncate text-right text-[0.6875rem] text-muted-foreground">{props.hint}</span>
       </Show>
     </label>
+  );
+}
+
+function BackupChoice(props: {
+  environmentName: string;
+  checked: boolean;
+  locked: boolean;
+  dataBytes: number | null;
+  replaces: PublishBackup | null;
+  onChange: (checked: boolean) => void;
+}) {
+  const copied = () => {
+    const bytes = props.dataBytes;
+    return bytes !== null && bytes > 0 ? `about ${formatBytes(bytes)} of data is copied` : 'its data is copied';
+  };
+  return (
+    <div class="rounded-md border border-border px-3 py-2.5">
+      <Switch checked={props.checked} onChange={props.onChange} disabled={props.locked} class="gap-2.5">
+        <SwitchControl>
+          <SwitchThumb />
+        </SwitchControl>
+        <SwitchLabel class="text-xs text-foreground">Back up {props.environmentName} first</SwitchLabel>
+      </Switch>
+      <p class="mt-1.5 text-xs text-muted-foreground">
+        <Show
+          when={!props.locked}
+          fallback="Included when data is replaced."
+        >{`${props.environmentName} stops while ${copied()}. You can restore this backup later.`}</Show>
+        <Show when={props.checked ? props.replaces : null}>
+          {(earlier) => ` It replaces the backup from ${formatBackupMoment(earlier())}.`}
+        </Show>
+      </p>
+    </div>
   );
 }
 
@@ -56,6 +97,7 @@ export function PublishDialog(props: PublishDialogProps) {
   const [scheduleSelection, setScheduleSelection] = createSignal<Record<string, boolean>>({});
   const [serviceSelection, setServiceSelection] = createSignal<Record<string, boolean>>({});
   const [withData, setWithData] = createSignal(false);
+  const [backup, setBackup] = createSignal(false);
   const [typedName, setTypedName] = createSignal('');
   const [openGroups, setOpenGroups] = createSignal(DEFAULT_OPEN_GROUPS);
   const [tab, setTab] = createSignal('variables');
@@ -76,6 +118,7 @@ export function PublishDialog(props: PublishDialogProps) {
     setScheduleSelection(Object.fromEntries(data.schedules.map((s) => [s.id, s.selected])));
     setServiceSelection(Object.fromEntries(data.services.map((s) => [s.id, s.selected])));
     setWithData(false);
+    setBackup(false);
     setOpenGroups(DEFAULT_OPEN_GROUPS);
     setTab('variables');
   });
@@ -87,6 +130,7 @@ export function PublishDialog(props: PublishDialogProps) {
       setScheduleSelection({});
       setServiceSelection({});
       setWithData(false);
+      setBackup(false);
       setTypedName('');
       setOpenGroups(DEFAULT_OPEN_GROUPS);
       setConfirmOpen(false);
@@ -101,6 +145,7 @@ export function PublishDialog(props: PublishDialogProps) {
   const formSchedules = () => form.data?.schedules ?? [];
   const formServices = () => form.data?.services ?? [];
   const replacesData = () => withData() && !isFirstPublish();
+  const takesBackup = () => !isFirstPublish() && (backup() || withData());
   const confirmBlocked = () => replacesData() && typedName().trim() !== targetName();
 
   const groups = createMemo(() =>
@@ -156,6 +201,7 @@ export function PublishDialog(props: PublishDialogProps) {
           scheduleIds: chosen(scheduleSelection()),
           serviceIds: chosen(serviceSelection()),
           withData: withData(),
+          backup: takesBackup(),
         },
       });
       jobDock.trackPublish({
@@ -370,6 +416,17 @@ export function PublishDialog(props: PublishDialogProps) {
                     <Show when={formServices().length > 0}>{servicesPanel()}</Show>
 
                     {dataPanel(data().developmentHasData)}
+
+                    <Show when={!data().isFirstPublish}>
+                      <BackupChoice
+                        environmentName={targetName()}
+                        checked={takesBackup()}
+                        locked={replacesData()}
+                        dataBytes={data().targetDataBytes}
+                        replaces={props.target?.backup ?? null}
+                        onChange={setBackup}
+                      />
+                    </Show>
                   </>
                 )}
               </Show>
@@ -425,7 +482,8 @@ export function PublishDialog(props: PublishDialogProps) {
         <Show when={replacesData()}>
           <div class="mt-3 space-y-2">
             <p class="of-note of-tone-failed text-xs">
-              {targetName()}'s data is deleted and replaced with Development's. This can't be undone.
+              {targetName()}'s data is deleted and replaced with Development's. A backup of {targetName()} is kept
+              first.
             </p>
             <TextField value={typedName()} onChange={setTypedName} class="gap-1.5">
               <TextFieldLabel>

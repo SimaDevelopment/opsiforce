@@ -1,5 +1,6 @@
 import type { SkillsOffCarryLine } from '../delivery/environment-skills';
-import type { ProjectConfigurationCarryLine } from '../external-services';
+import type { ProjectConfigurationCarryLine, ProjectConfigurationRestoreLine } from '../external-services';
+import type { PublishBackupView } from '../publish-backup/publish-backups';
 import type { ProjectStatus } from '../project/project.types';
 
 export const PROJECT_PUBLISH_QUEUE = 'project-publish';
@@ -24,7 +25,16 @@ export const ACTIVE_PUBLISH_STATUSES: PublishStatus[] = [
   PublishStatus.Migrating,
 ];
 
+export const PublishJobKind = {
+  Publish: 'publish',
+  Restore: 'restore',
+} as const;
+
+export type PublishJobKind = (typeof PublishJobKind)[keyof typeof PublishJobKind];
+
 export interface PublishJobData {
+  kind?: PublishJobKind;
+  takesBackup?: boolean;
   publishJobId: string;
   projectId: string;
   projectEnvironmentId: string;
@@ -45,6 +55,7 @@ export interface PublishDto {
   scheduleIds?: string[];
   serviceIds?: string[];
   withData?: boolean;
+  backup?: boolean;
 }
 
 export interface PublishTarget {
@@ -55,6 +66,7 @@ export interface PublishTarget {
   projectEnvironmentId: string | null;
   status: ProjectStatus | null;
   deployedCommitSha: string | null;
+  backup: PublishBackupView | null;
 }
 
 export interface PublishFormVariable {
@@ -82,6 +94,7 @@ export interface PublishFormResponse {
   environmentName: string;
   isFirstPublish: boolean;
   developmentHasData: boolean;
+  targetDataBytes: number | null;
   variables: PublishFormVariable[];
   schedules: PublishFormScheduleOption[];
   services: PublishFormServiceOption[];
@@ -89,13 +102,23 @@ export interface PublishFormResponse {
 
 export type AppDataCarryLine = { kind: 'app-data'; outcome: 'replaced' };
 
-export type PublishReportLine = ProjectConfigurationCarryLine | SkillsOffCarryLine | AppDataCarryLine;
+export type BackupLine = { kind: 'backup'; outcome: 'kept' | 'failed' };
+
+export type PublishReportLine =
+  | ProjectConfigurationCarryLine
+  | ProjectConfigurationRestoreLine
+  | SkillsOffCarryLine
+  | AppDataCarryLine
+  | BackupLine;
 
 export interface PublishJobResponse {
   id: string;
   projectEnvironmentId: string;
   environmentId: string;
+  kind: PublishJobKind;
   status: PublishStatus;
+  takesBackup: boolean;
+  backedUpAt: Date | null;
   commitSha: string | null;
   error: string | null;
   report: PublishReportLine[];

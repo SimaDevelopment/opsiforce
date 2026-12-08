@@ -32,7 +32,9 @@ describe('The publish worker', () => {
       unused,
       unused,
       unused,
-      new PublishCancellations()
+      new PublishCancellations(),
+      unused,
+      unused
     );
 
     void worker.process(job('first', 'project-a') as never, 'token');

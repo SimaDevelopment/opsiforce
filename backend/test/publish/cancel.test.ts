@@ -13,6 +13,7 @@ import { ProjectService } from '../../src/project/project.service';
 import { ProjectStatus } from '../../src/project/project.types';
 import { PublishCancellations, PublishCancelledError, unlessCancelled } from '../../src/publish/publish-cancellations';
 import { PublishService } from '../../src/publish/publish.service';
+import { PublishBackups } from '../../src/publish-backup/publish-backups';
 import { PublishStatus } from '../../src/publish/publish.types';
 import { FakeQueue } from '../support/infra-fakes';
 import { createProject, createTenant, type TenantFixture } from '../support/project-fixtures';
@@ -45,6 +46,8 @@ describe('Cancelling a publish', () => {
       { choices: async () => [], assertCarriable: async () => undefined } as never,
       app.get(ProjectEventsService),
       cancellations,
+      app.get(PublishBackups),
+      { measure: async () => new Map() } as never,
       new FakeQueue() as never
     );
     tenant = await createTenant(app);
