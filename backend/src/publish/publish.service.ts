@@ -73,7 +73,7 @@ export class PublishService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     const alreadyDeployed = await db
-      .select({ id: projectPublishJobs.id })
+      .select({ id: projectPublishJobs.id, projectEnvironmentId: projectPublishJobs.projectEnvironmentId })
       .from(projectPublishJobs)
       .innerJoin(projectEnvironments, eq(projectEnvironments.id, projectPublishJobs.projectEnvironmentId))
       .where(
@@ -107,9 +107,12 @@ export class PublishService implements OnApplicationBootstrap {
         updatedAt: new Date(),
       })
       .where(inArray(projectPublishJobs.status, ACTIVE_PUBLISH_STATUSES))
-      .returning({ id: projectPublishJobs.id });
+      .returning({ id: projectPublishJobs.id, projectEnvironmentId: projectPublishJobs.projectEnvironmentId });
     if (stranded.length > 0) {
       this.logger.warn(`Marked ${stranded.length} interrupted publish job(s) as failed on startup`);
+    }
+    for (const { projectEnvironmentId } of [...alreadyDeployed, ...stranded]) {
+      await this.backups.discardPending(projectEnvironmentId).catch(() => undefined);
     }
   }
 

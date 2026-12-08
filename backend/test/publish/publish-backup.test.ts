@@ -391,6 +391,23 @@ describe('Asking for a Publish backup', () => {
 
     expect(await app.get(PublishBackups).exists(projectEnvironmentId)).toBe(false);
   });
+
+  it('discards the backup an interrupted Publish was taking once the platform starts again', async () => {
+    const projectId = await createProject(app, tenant);
+    const projectEnvironmentId = await publishedTo(projectId);
+    await publisher.publish(projectId, tenant.tenantId, { environmentId: production, backup: true }, PUBLISHER);
+    const pending = path.join(
+      app.get(ConfigService).getOrThrow<string>('storageMountPath'),
+      'publish-backups',
+      `.${projectEnvironmentId}.pending`
+    );
+    await mkdir(pending, { recursive: true });
+    await writeFile(path.join(pending, 'env.json'), '{}');
+
+    await publisher.onApplicationBootstrap();
+
+    await expect(readdir(pending)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 });
 
 async function seedBackupRow(projectEnvironmentId: string): Promise<void> {
