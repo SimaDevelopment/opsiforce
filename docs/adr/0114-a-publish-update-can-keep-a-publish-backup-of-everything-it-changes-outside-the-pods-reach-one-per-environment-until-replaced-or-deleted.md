@@ -5,7 +5,7 @@ A Publish that fails puts the target back by itself ([ADR-0004](0004-git-based-i
 **A Publish update keeps a Publish backup when asked, holding everything that Publish changes in the target, and Restore backup returns the target to it.** Concretely:
 
 - **It holds what a Publish changes, and nothing else.** The App source the target ran, its Environment Variables, its `app/data/`, its Schedules, its switched-off Skills and its Project configurations. The agent conversation, User uploads, Generated files, App Details and App Auth are not touched by a Publish update and are not in it.
-- **Asked for per Publish update, and always taken by a Publish with data.** The choice is off each time. A Publish with data already stops the target and moves its `app/data/` aside, so there the Publish backup costs neither a second copy nor more downtime and is not optional. A first Publish has nothing to back up.
+- **Asked for per Publish update, and always taken by a Publish with data.** The choice is off each time. A Publish with data replaces the target's `app/data/` outright, so there the Publish backup is not optional. It is copied before the target changes like any other, and the folder the Publish moves aside stays in the workspace as the rollback copy until the Publish is done. A first Publish has nothing to back up.
 - **The target's App stops while its data is copied.** A file copy of a running database server is unusable, as ADR-0107 found for Development.
 - **A Publish backup that cannot be taken fails the Publish before the target changes.**
 - **It lives beside the workspaces, not inside one.** The files are under `publish-backups/<ProjectEnvironment id>/` on the workspace volume, which no pod mounts, and the App source travels as a git bundle in that folder. The Schedules, switched-off Skills and Project configurations stay in the database, Project configurations exactly as stored, so no secret is opened to back it up or to restore it.
@@ -32,7 +32,7 @@ We keep it outside the workspace because a pod mounts its whole ProjectEnvironme
 ## Consequences
 
 - A Publish update that takes a Publish backup is down for longer than one that does not, by the time the copy takes.
-- A ProjectEnvironment with a Publish backup holds its App data twice on the volume, and a third time while a Publish is replacing the earlier one.
+- A ProjectEnvironment with a Publish backup holds its App data twice on the volume, and a third time while a Publish is replacing the earlier one. A Publish with data holds one more copy, the folder it moved aside, until it is done.
 - A Publish backup shares the volume with the data it guards and does not survive losing it.
 - Whatever the target stored between the Publish backup and its restore is lost, and nothing the newer App did outside the platform is undone: a message sent, a webhook registered, a secret rotated at its provider.
 - After a Restore backup, Development still holds the newer App source, and the next Publish update brings it back.

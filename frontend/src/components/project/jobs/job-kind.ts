@@ -119,7 +119,7 @@ function runningStepLabel(steps: { label: string }[], index: number): string {
   return `${steps[index]?.label ?? 'Working'} · step ${index + 1} of ${steps.length}`;
 }
 
-function publishReportText(line: PublishReportLine, environmentName: string): string {
+function publishReportText(line: PublishReportLine, environmentName: string, restores: boolean): string {
   if (line.kind === 'backup') {
     return line.outcome === 'kept'
       ? `A backup of ${environmentName} from before this publish is kept. Restore it from the environment's menu.`
@@ -133,7 +133,7 @@ function publishReportText(line: PublishReportLine, environmentName: string): st
       line.switchedOff.length > 0 ? `switched off ${line.switchedOff.join(', ')}` : '',
       line.switchedOn.length > 0 ? `switched back on ${line.switchedOn.join(', ')}` : '',
     ].filter(Boolean);
-    return `Skills in ${environmentName} now match Development: ${changes.join('; ')}.`;
+    return `Skills in ${environmentName} now match ${restores ? 'the backup' : 'Development'}: ${changes.join('; ')}.`;
   }
   if (line.outcome === 'restored') {
     return line.serviceNotified
@@ -225,7 +225,7 @@ const publishAdapter: JobKindAdapter<TrackedPublish> = {
       progressPercent: ((progress.index + 1) / progress.steps.length) * 100,
       error: cancelled ? null : (job?.error ?? null),
       notice: publishNotice(phase, restores, cancelled, entry.title),
-      report: (job?.report ?? []).map((line) => publishReportText(line, entry.title)),
+      report: (job?.report ?? []).map((line) => publishReportText(line, entry.title, restores)),
       accentPulse: true,
     };
   },
