@@ -19,6 +19,7 @@ import { ProjectService } from '../../src/project/project.service';
 import { replaceAppData, restoreReplacedAppData } from '../../src/publish/app-data';
 import { PublishCancellations } from '../../src/publish/publish-cancellations';
 import { PublishService } from '../../src/publish/publish.service';
+import { ScheduleService } from '../../src/schedule/schedule.service';
 import { TargetRecords } from '../../src/publish/target-records';
 import { PublishJobKind, PublishStatus } from '../../src/publish/publish.types';
 import { PublishBackups } from '../../src/publish-backup/publish-backups';
@@ -262,6 +263,51 @@ describe('Publish backup', () => {
     await expect(backups.open(projectEnvironmentId)).rejects.toMatchObject({
       response: { code: 'backup-missing' },
     });
+  });
+
+  it('refuses to open once a file of the App data named like its own manifest is gone', async () => {
+    await writeData(workspace, { 'manifest.json': '{"rows":3}' });
+    await backUp('before');
+    await keep('before');
+    const backup = await backups.open(projectEnvironmentId);
+
+    await rm(path.join(backup.directory, 'app', 'data', 'manifest.json'));
+
+    await expect(backups.open(projectEnvironmentId)).rejects.toMatchObject({
+      response: { code: 'backup-missing' },
+    });
+  });
+
+  it('puts a Schedule back in the timezone it was stored with', async () => {
+    const projectId = await createProject(app, tenant);
+    const environment = (await app.get(ProjectEnvironmentService).findDefaultByProjectId(projectId)).id;
+    const target = { projectId, projectEnvironmentId: environment, tenantId: tenant.tenantId };
+    const unused = {
+      switchedOffIn: async () => [],
+      storedIn: async () => [],
+      switchedOffSetTo: async () => [],
+      putBack: async () => [],
+    };
+    const schedules = new ScheduleService({
+      upsertJobScheduler: async () => undefined,
+      removeJobScheduler: async () => undefined,
+    } as never);
+    const targetRecords = new TargetRecords(schedules, unused as never, unused as never);
+    await schedules.upsert(
+      projectId,
+      environment,
+      tenant.tenantId,
+      { name: 'nightly', cronPattern: '0 2 * * *', targetPath: '/run', method: 'POST' },
+      'Europe/Kyiv'
+    );
+
+    const records = await targetRecords.of(environment);
+    await schedules.setForEnvironment(projectId, environment, tenant.tenantId, []);
+    await targetRecords.putBack(target, records);
+
+    expect(await schedules.findByEnvironment(environment)).toMatchObject([
+      { name: 'nightly', timeZone: 'Europe/Kyiv' },
+    ]);
   });
 
   it('is gone, files and all, once removed', async () => {

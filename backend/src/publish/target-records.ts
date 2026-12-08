@@ -1,12 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { EnvironmentSkillsService } from '../delivery/environment-skills';
 import { ProjectConfigurationBackups, type StoredProjectConfiguration } from '../external-services';
-import { ScheduleService } from '../schedule/schedule.service';
-import type { CreateScheduleDto } from '../schedule/schedule.types';
+import { ScheduleService, type StoredSchedule } from '../schedule/schedule.service';
 import type { PublishReportLine } from './publish.types';
 
 export interface TargetRecordsSnapshot {
-  schedules: CreateScheduleDto[];
+  schedules: StoredSchedule[];
   switchedOffSkills: { skillName: string; switchedOffBy: string | null; switchedOffAt: string }[];
   configurations: StoredProjectConfiguration[];
 }
@@ -40,6 +39,7 @@ export class TargetRecords {
         body: schedule.body ?? undefined,
         headers: isStringRecord(schedule.headers) ? schedule.headers : undefined,
         isActive: schedule.isActive,
+        timeZone: schedule.timeZone,
       })),
       switchedOffSkills: switchedOffSkills.map((skill) => ({
         ...skill,

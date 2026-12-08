@@ -81,16 +81,16 @@ export async function removeBackupFiles(storageMountPath: string, projectEnviron
   );
 }
 
-async function contentsOf(directory: string): Promise<{ files: number; bytes: number }> {
+async function contentsOf(directory: string, isBackupRoot = true): Promise<{ files: number; bytes: number }> {
   let files = 0;
   let bytes = 0;
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const entryPath = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      const nested = await contentsOf(entryPath);
+      const nested = await contentsOf(entryPath, false);
       files += nested.files;
       bytes += nested.bytes;
-    } else if (entry.name !== MANIFEST_FILE) {
+    } else if (!isBackupRoot || entry.name !== MANIFEST_FILE) {
       files += 1;
       if (entry.isFile()) bytes += (await lstat(entryPath)).size;
     }
