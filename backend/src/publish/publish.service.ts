@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -15,7 +16,8 @@ import path from 'node:path';
 import { db } from '../../db';
 import { projectDuplicateJobs, projectEnvironments, projectPublishJobs, projectSchedules } from '../../db/schema';
 import { readEnvJson } from '../common/env-file';
-import { ProjectConfigurationCarry } from '../external-services';
+import { ProjectConfigurationBackups, ProjectConfigurationCarry } from '../external-services';
+import type { TargetRecordsSnapshot } from './target-records';
 import { ProjectService } from '../project/project.service';
 import { lockProjectGit, type DbExecutor } from '../common/locks';
 import { EnvironmentService } from '../environment/environment.service';
@@ -29,6 +31,7 @@ import {
   PublishDto,
   PublishFormResponse,
   PublishJobData,
+  PublishJobKind,
   PublishJobResponse,
   PublishReportLine,
   PublishStatus,
@@ -37,6 +40,8 @@ import {
 import { holdsAppData } from './app-data';
 import { PublishCancellations } from './publish-cancellations';
 import { ProjectEventsService } from '../project/project-events.service';
+import { PublishBackups } from '../publish-backup/publish-backups';
+import { DIRECTORY_USAGE_STRATEGY, type DirectoryUsageStrategy } from '../storage/directory-usage.strategy';
 
 const PUBLISH_IN_PROGRESS =
   'A publish is already in progress for this environment. To publish again now, open its progress card and cancel it.';
@@ -56,6 +61,9 @@ export class PublishService implements OnApplicationBootstrap {
     private readonly projectConfigurationCarry: ProjectConfigurationCarry,
     private readonly projectEvents: ProjectEventsService,
     private readonly cancellations: PublishCancellations,
+    private readonly backups: PublishBackups,
+    private readonly backedUpConfigurations: ProjectConfigurationBackups,
+    @Inject(DIRECTORY_USAGE_STRATEGY) private readonly directoryUsage: DirectoryUsageStrategy,
     @InjectQueue(PROJECT_PUBLISH_QUEUE)
     private readonly queue: Queue<PublishJobData>
   ) {
@@ -65,7 +73,7 @@ export class PublishService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     const alreadyDeployed = await db
-      .select({ id: projectPublishJobs.id })
+      .select({ id: projectPublishJobs.id, projectEnvironmentId: projectPublishJobs.projectEnvironmentId })
       .from(projectPublishJobs)
       .innerJoin(projectEnvironments, eq(projectEnvironments.id, projectPublishJobs.projectEnvironmentId))
       .where(
@@ -99,15 +107,19 @@ export class PublishService implements OnApplicationBootstrap {
         updatedAt: new Date(),
       })
       .where(inArray(projectPublishJobs.status, ACTIVE_PUBLISH_STATUSES))
-      .returning({ id: projectPublishJobs.id });
+      .returning({ id: projectPublishJobs.id, projectEnvironmentId: projectPublishJobs.projectEnvironmentId });
     if (stranded.length > 0) {
       this.logger.warn(`Marked ${stranded.length} interrupted publish job(s) as failed on startup`);
+    }
+    for (const { projectEnvironmentId } of [...alreadyDeployed, ...stranded]) {
+      await this.backups.discardPending(projectEnvironmentId).catch(() => undefined);
     }
   }
 
   async listTargets(projectId: string, tenantId: string): Promise<PublishTarget[]> {
     const registry = (await this.environmentService.listForTenant(tenantId)).filter((env) => !env.isDefault);
     const instances = await this.projectEnvironmentService.listByProjectId(projectId);
+    const backups = await this.backups.viewsOf(instances.map((instance) => instance.id));
 
     return registry.map((env) => {
       const instance = instances.find((i) => i.environmentId === env.id);
@@ -119,6 +131,7 @@ export class PublishService implements OnApplicationBootstrap {
         projectEnvironmentId: instance?.id ?? null,
         status: instance ? instance.status : null,
         deployedCommitSha: instance?.deployedCommitSha ?? null,
+        backup: (instance && backups.get(instance.id)) ?? null,
       };
     });
   }
@@ -166,6 +179,7 @@ export class PublishService implements OnApplicationBootstrap {
       environmentName: registryEnv.name,
       isFirstPublish,
       developmentHasData: await holdsAppData(this.workspacePath(devEnv.directory)),
+      targetDataBytes: instance && !isFirstPublish ? await this.appDataBytes(instance.directory) : null,
       variables,
       schedules,
       services,
@@ -201,6 +215,7 @@ export class PublishService implements OnApplicationBootstrap {
     const existing = instances.find((i) => i.environmentId === dto.environmentId);
     const isFirstPublish = !existing || existing.deployedCommitSha === null;
     const projectEnvironmentId = existing?.id ?? crypto.randomUUID();
+    const takesBackup = !isFirstPublish && (dto.backup === true || dto.withData === true);
     const devEnv = await this.projectEnvironmentService.findDefaultByProjectId(projectId);
 
     if (!existing) {
@@ -259,6 +274,7 @@ export class PublishService implements OnApplicationBootstrap {
           environmentId: dto.environmentId,
           tenantId,
           status: PublishStatus.Queued,
+          takesBackup,
         });
       });
     } catch (err) {
@@ -272,6 +288,7 @@ export class PublishService implements OnApplicationBootstrap {
       await this.queue.add(
         'publish',
         {
+          takesBackup,
           publishJobId,
           projectId,
           projectEnvironmentId,
@@ -293,6 +310,101 @@ export class PublishService implements OnApplicationBootstrap {
     }
 
     return this.toJobResponse(publishJobId);
+  }
+
+  async restoreBackup(
+    projectId: string,
+    tenantId: string,
+    environmentId: string,
+    restorerId: string
+  ): Promise<PublishJobResponse> {
+    const target = await this.publishedTarget(projectId, tenantId, environmentId);
+    const records = await this.backups.recordsOf(target.id);
+    if (records === undefined) {
+      throw new NotFoundException('This environment has no backup');
+    }
+    const { slug } = await this.environmentService.findForTenant(tenantId, environmentId);
+    await this.backedUpConfigurations.assertRestorable(
+      { tenantId, userId: restorerId },
+      { projectId, projectEnvironmentId: target.id, environment: slug },
+      (records as unknown as TargetRecordsSnapshot).configurations
+    );
+    if (await this.hasActiveJob(projectId, environmentId)) {
+      throw new ConflictException(PUBLISH_IN_PROGRESS);
+    }
+
+    const publishJobId = crypto.randomUUID();
+    try {
+      await db.transaction(async (tx) => {
+        await lockProjectGit(tx, projectId);
+        if (await this.hasActiveDuplicate(projectId, tx)) {
+          throw new ConflictException('Cannot restore a backup while a duplicate is in progress for this project');
+        }
+        await tx.insert(projectPublishJobs).values({
+          id: publishJobId,
+          kind: PublishJobKind.Restore,
+          projectId,
+          projectEnvironmentId: target.id,
+          environmentId,
+          tenantId,
+          status: PublishStatus.Queued,
+        });
+      });
+    } catch (err) {
+      if (isActivePublishConflict(err)) {
+        throw new ConflictException(PUBLISH_IN_PROGRESS);
+      }
+      throw err;
+    }
+
+    try {
+      await this.queue.add(
+        'restore',
+        {
+          kind: PublishJobKind.Restore,
+          publishJobId,
+          projectId,
+          projectEnvironmentId: target.id,
+          environmentId,
+          tenantId,
+          isFirstPublish: false,
+          variables: {},
+          scheduleIds: [],
+          serviceIds: null,
+          withData: false,
+        },
+        { jobId: publishJobId, attempts: 1, removeOnComplete: true, removeOnFail: 1000 }
+      );
+    } catch (err) {
+      await this.abandonJob(publishJobId, null);
+      throw err;
+    }
+
+    return this.toJobResponse(publishJobId);
+  }
+
+  async deleteBackup(projectId: string, tenantId: string, environmentId: string): Promise<void> {
+    const target = await this.publishedTarget(projectId, tenantId, environmentId);
+    if (await this.hasActiveJob(projectId, environmentId)) {
+      throw new ConflictException('Cannot delete the backup while a publish or restore is in progress');
+    }
+    await this.backups.remove(target.id);
+    await this.projectEvents.publish(projectId);
+  }
+
+  private async publishedTarget(projectId: string, tenantId: string, environmentId: string) {
+    await this.environmentService.findForTenant(tenantId, environmentId);
+    const instances = await this.projectEnvironmentService.listByProjectId(projectId);
+    const target = instances.find((instance) => instance.environmentId === environmentId && !instance.isDefault);
+    if (!target || target.deployedCommitSha === null) {
+      throw new NotFoundException('Nothing is published to this environment');
+    }
+    return target;
+  }
+
+  private async appDataBytes(directory: string): Promise<number | null> {
+    const appData = path.posix.join(directory, 'app', 'data');
+    return (await this.directoryUsage.measure([appData])).get(appData)?.bytes ?? null;
   }
 
   private async assertDataCanMove(projectId: string): Promise<void> {
@@ -347,6 +459,7 @@ export class PublishService implements OnApplicationBootstrap {
   async cancel(projectId: string, environmentId: string): Promise<PublishJobResponse> {
     const job = await this.activeJob(projectId, environmentId);
     if (!job) throw new ConflictException('No publish is in progress for this environment');
+    if (job.kind === PublishJobKind.Restore) throw new ConflictException("A restore can't be cancelled");
     if (job.status === PublishStatus.Queued) {
       const [dropped] = await db
         .update(projectPublishJobs)
@@ -378,6 +491,7 @@ export class PublishService implements OnApplicationBootstrap {
     const [row] = await db
       .select({
         id: projectPublishJobs.id,
+        kind: projectPublishJobs.kind,
         status: projectPublishJobs.status,
         projectEnvironmentId: projectPublishJobs.projectEnvironmentId,
       })
@@ -439,7 +553,10 @@ export class PublishService implements OnApplicationBootstrap {
       id: row.id,
       projectEnvironmentId: row.projectEnvironmentId,
       environmentId: row.environmentId,
+      kind: row.kind,
       status: row.status as PublishStatus,
+      takesBackup: row.takesBackup,
+      backedUpAt: row.backedUpAt,
       commitSha: row.commitSha,
       error: row.error,
       report: row.report as PublishReportLine[],

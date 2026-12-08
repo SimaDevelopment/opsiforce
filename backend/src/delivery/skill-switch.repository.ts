@@ -51,27 +51,19 @@ export class SkillSwitchRepository {
     return deleted.length > 0;
   }
 
-  async replace(sourceProjectEnvironmentId: string, targetProjectEnvironmentId: string): Promise<SwitchedOffSetChange> {
+  async set(projectEnvironmentId: string, switchedOff: readonly SwitchedOffSkill[]): Promise<SwitchedOffSetChange> {
     return db.transaction(async (tx) => {
-      const source = await tx
-        .select({
-          skillName: projectEnvironmentSkillsOff.skillName,
-          switchedOffBy: projectEnvironmentSkillsOff.switchedOffBy,
-          switchedOffAt: projectEnvironmentSkillsOff.switchedOffAt,
-        })
-        .from(projectEnvironmentSkillsOff)
-        .where(eq(projectEnvironmentSkillsOff.projectEnvironmentId, sourceProjectEnvironmentId));
       const previous = await tx
         .delete(projectEnvironmentSkillsOff)
-        .where(eq(projectEnvironmentSkillsOff.projectEnvironmentId, targetProjectEnvironmentId))
+        .where(eq(projectEnvironmentSkillsOff.projectEnvironmentId, projectEnvironmentId))
         .returning({ skillName: projectEnvironmentSkillsOff.skillName });
-      if (source.length > 0) {
+      if (switchedOff.length > 0) {
         await tx
           .insert(projectEnvironmentSkillsOff)
-          .values(source.map((row) => ({ ...row, projectEnvironmentId: targetProjectEnvironmentId })));
+          .values(switchedOff.map((row) => ({ ...row, projectEnvironmentId })));
       }
       const before = new Set(previous.map((row) => row.skillName));
-      const after = new Set(source.map((row) => row.skillName));
+      const after = new Set(switchedOff.map((row) => row.skillName));
       return {
         switchedOff: [...after].filter((name) => !before.has(name)).toSorted(),
         switchedOn: [...before].filter((name) => !after.has(name)).toSorted(),

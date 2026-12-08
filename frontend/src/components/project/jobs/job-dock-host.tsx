@@ -127,6 +127,7 @@ export function JobDockHost(props: ParentProps) {
         id: input.environmentId,
         projectId: input.projectId,
         title: input.environmentName,
+        restores: input.restores === true,
         job: null,
         lastStep: 'queued',
       });

@@ -23,6 +23,7 @@ import { PublicApiSettings } from './configuration/public-api-settings';
 import { PendingHooks } from './configuration/pending-hooks';
 import { ServiceConfigurationSaveHooks } from './configuration/service-configuration-save-hooks';
 import { PublishedDefaults } from './configuration/published-defaults';
+import { ProjectConfigurationBackups } from './configuration/project-configuration-backups';
 import { ProjectConfigurationCarry } from './configuration/project-configuration-carry';
 import { ProjectConfigurationSaveHooks } from './configuration/project-configuration-save-hooks';
 import { ProjectConfigurationStore } from './configuration/project-configuration.store';
@@ -144,6 +145,7 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
     ServiceConfigurationSaveHooks,
     PendingHooks,
     HookCalls,
+    ProjectConfigurationBackups,
     ProjectConfigurationCarry,
     ConfigurationSaves,
     ServiceConsumers,
@@ -177,6 +179,7 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
     Doorbell,
     ServiceRegistry,
     ExternalServiceStore,
+    ProjectConfigurationBackups,
     ProjectConfigurationCarry,
     ConfigurationSaves,
     ServiceConfigurationStore,

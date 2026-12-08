@@ -54,6 +54,8 @@ import { PROJECT_IMPORT_QUEUE } from '../../src/project/project-import.types';
 import { ProjectEnvironmentService } from '../../src/project-environment/project-environment.service';
 import { EnvironmentVariablesService } from '../../src/project-environment/environment-variables.service';
 import { PublicUrlService } from '../../src/project-environment/public-url.service';
+import { PublishBackups } from '../../src/publish-backup/publish-backups';
+import { DIRECTORY_USAGE_STRATEGY } from '../../src/storage/directory-usage.strategy';
 import { ProjectPoolService } from '../../src/pool/project-pool.service';
 import { PROJECT_POOL_QUEUE, PROJECT_POOL_TEARDOWN_QUEUE } from '../../src/pool/project-pool.types';
 import { ModelProvidersService } from '../../src/model-provider/model-provider.service';
@@ -129,6 +131,7 @@ const REAL_SERVICES = [
   ProjectService,
   ProxyService,
   PublicUrlService,
+  PublishBackups,
   SecretSealer,
   SkillAvailability,
   SkillDeliveryRepository,
@@ -169,11 +172,17 @@ export const DOMAIN_TEST_PROVIDERS: Provider[] = [
   ...REAL_SERVICES,
   ...FAKED_SERVICES,
   { provide: AGENT_STATUS_TIMER, useFactory: fakeTimer },
+  { provide: DIRECTORY_USAGE_STRATEGY, useValue: { measure: async () => new Map() } },
 ];
 
 @Global()
 @Module({
   providers: DOMAIN_TEST_PROVIDERS,
-  exports: [...REAL_SERVICES, ...FAKED_SERVICES.map(({ provide }) => provide), AGENT_STATUS_TIMER],
+  exports: [
+    ...REAL_SERVICES,
+    ...FAKED_SERVICES.map(({ provide }) => provide),
+    AGENT_STATUS_TIMER,
+    DIRECTORY_USAGE_STRATEGY,
+  ],
 })
 export class DomainTestModule {}

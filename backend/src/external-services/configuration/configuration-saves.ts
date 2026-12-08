@@ -88,6 +88,23 @@ export class ConfigurationSaves {
     return carried;
   }
 
+  async putBack(
+    service: RegisteredService,
+    projectEnvironmentId: string,
+    putBack: () => Promise<ProjectConfigurationChange>
+  ): Promise<{ serviceNotified: boolean }> {
+    const change = await putBack();
+    await this.deliverOnFirstSave(projectEnvironmentId, change.previous);
+    try {
+      return { serviceNotified: (await this.projectHooks.saved(service, projectEnvironmentId, change)) === null };
+    } catch (err) {
+      this.logger.warn(
+        `The ${service.slug} save hook for ${projectEnvironmentId} failed after a Restore backup: ${errorMessage(err)}`
+      );
+      return { serviceNotified: false };
+    }
+  }
+
   private async deliverOnFirstSave(projectEnvironmentId: string, previous: ProjectConfiguration | null): Promise<void> {
     if (previous === null) await this.skillDeliveries.enqueueEnvironments([projectEnvironmentId]);
   }

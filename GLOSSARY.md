@@ -175,6 +175,14 @@ _Avoid_: Deploy, Release, Promote, Redeploy; conflating with Publish (Skill) or 
 A Publish that also replaces the target ProjectEnvironment's App data — the databases and files the App keeps as its state — with Development's, so the target ends holding exactly Development's data and none of its own. Chosen for one Publish at a time; it never carries the platform's own per-environment records, the Environment Variables, or the agent conversation.
 _Avoid_: Copy as-is, Full copy, Clone, Sync (non-canonical); Data migration (a schema change, a different thing); conflating with Duplicate, which copies a whole Project, conversation included, into a new Project
 
+**Publish backup**:
+The saved state a published ProjectEnvironment held just before a Publish update — its App source, Environment Variables, App data, Schedules, switched-off Skills and Project configurations — kept so that state can be brought back after the Publish has succeeded. Asked for one Publish update at a time, and always taken by a Publish with data. A ProjectEnvironment holds at most one: a newer Publish backup replaces it, and otherwise it stays until someone deletes it or its ProjectEnvironment is removed. It never leaves its ProjectEnvironment: Duplicate, Export and Import do not carry it.
+_Avoid_: Snapshot, Version, Checkpoint, Restore point (non-canonical); Rollback (the platform's own undo of a Publish that failed, which needs no Publish backup)
+
+**Restore backup**:
+Returning a published ProjectEnvironment to its Publish backup, so its App runs as it did before that Publish update. Everything the ProjectEnvironment gained since — newer App source and whatever the App stored in the meantime — is given up. The Publish backup stays afterwards and can be restored again.
+_Avoid_: Rollback, Undo, Revert (non-canonical); Restart (environment), which starts the same App again and changes nothing it holds
+
 **Duplicate**:
 Creating a new Project in the same tenant and workspace from an existing one, preserving its working state in full — App source and history, the agent conversation, the App's databases, Environment Variables, settings, Resources, and App Details. The duplicate is independent: it gets its own keys, and its Schedules arrive **paused** so no automation fires twice. Only the Development ProjectEnvironment is duplicated — published environments are re-created by publishing from the duplicate.
 _Avoid_: Copy, Clone, Fork (non-canonical); conflating with Publish (which transports App source, and App data only as a Publish with data, never the conversation or the rest of the working state); Duplicate (Agent) (the Agent sense)

@@ -644,7 +644,10 @@ export const projectPublishJobs = pgTable(
       .references(() => environments.id)
       .notNull(),
     tenantId: text("tenant_id").notNull(),
+    kind: text("kind").$type<"publish" | "restore">().notNull().default("publish"),
     status: projectPublishStatusEnum("status").notNull().default("queued"),
+    takesBackup: boolean("takes_backup").notNull().default(false),
+    backedUpAt: timestamp("backed_up_at"),
     commitSha: text("commit_sha"),
     previousCommitSha: text("previous_commit_sha"),
     error: text("error"),
@@ -661,6 +664,25 @@ export const projectPublishJobs = pgTable(
     uniqueIndex("uq_project_publish_jobs_one_active")
       .on(table.projectId, table.environmentId)
       .where(sql`${table.status} in ('queued', 'committing', 'swapping', 'building', 'migrating')`),
+  ],
+)
+
+export const projectEnvironmentBackups = pgTable(
+  "project_environment_backups",
+  {
+    id: text("id").primaryKey(),
+    projectEnvironmentId: text("project_environment_id")
+      .references(() => projectEnvironments.id, { onDelete: "cascade" })
+      .notNull(),
+    publishJobId: text("publish_job_id").notNull(),
+    commitSha: text("commit_sha").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    state: jsonb("state").$type<JsonValue>().notNull(),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_project_environment_backups_environment").on(table.projectEnvironmentId),
   ],
 )
 

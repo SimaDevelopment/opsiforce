@@ -1,7 +1,17 @@
 import { createSignal, type Component } from 'solid-js';
 import { toast } from '~/lib/toast';
 import type { QueryClient } from '@tanstack/solid-query';
-import { Ban, Copy, Download, ExternalLink, Layers, Package, Rocket, RotateCcw } from '~/components/icons';
+import {
+  ArchiveRestore,
+  Ban,
+  Copy,
+  Download,
+  ExternalLink,
+  Layers,
+  Package,
+  Rocket,
+  RotateCcw,
+} from '~/components/icons';
 import { environmentKeys } from '~/api/environments';
 import {
   cancelPublish,
@@ -15,7 +25,7 @@ import { duplicateEventsUrl, type DuplicateJob, type DuplicateJobStatus } from '
 import { exportEventsUrl, triggerExportDownload, type ExportJob, type ExportJobStatus } from '~/api/export';
 import { importEventsUrl, type ImportJob } from '~/api/import';
 import type { ProgressStep } from '~/components/project/step-progress';
-import { PUBLISH_STEPS, publishStepIndex } from '~/components/project/environments/publish-steps';
+import { publishProgress } from '~/components/project/environments/publish-steps';
 import { DUPLICATE_STEPS, duplicateStepIndex } from '~/components/project/duplicate-steps';
 import { EXPORT_STEPS, exportStepIndex } from '~/components/project/export-steps';
 import { IMPORT_STEPS, importStepIndex, type ImportPhase } from '~/components/project/import-steps';
@@ -109,7 +119,12 @@ function runningStepLabel(steps: { label: string }[], index: number): string {
   return `${steps[index]?.label ?? 'Working'} · step ${index + 1} of ${steps.length}`;
 }
 
-function publishReportText(line: PublishReportLine, environmentName: string): string {
+function publishReportText(line: PublishReportLine, environmentName: string, restores: boolean): string {
+  if (line.kind === 'backup') {
+    return line.outcome === 'kept'
+      ? `A backup of ${environmentName} from before this publish is kept. Restore it from the environment's menu.`
+      : `The backup of ${environmentName} couldn't be kept, so this publish has no backup to restore.`;
+  }
   if (line.kind === 'app-data') {
     return `Replaced ${environmentName}'s data with Development's.`;
   }
@@ -118,7 +133,15 @@ function publishReportText(line: PublishReportLine, environmentName: string): st
       line.switchedOff.length > 0 ? `switched off ${line.switchedOff.join(', ')}` : '',
       line.switchedOn.length > 0 ? `switched back on ${line.switchedOn.join(', ')}` : '',
     ].filter(Boolean);
-    return `Skills in ${environmentName} now match Development: ${changes.join('; ')}.`;
+    return `Skills in ${environmentName} now match ${restores ? 'the backup' : 'Development'}: ${changes.join('; ')}.`;
+  }
+  if (line.outcome === 'restored') {
+    return line.serviceNotified
+      ? `${line.displayName}: configuration restored.`
+      : `${line.displayName}: configuration restored, but the service didn't confirm it. Save it again in ${environmentName} if it misbehaves.`;
+  }
+  if (line.outcome === 'disconnected') {
+    return `${line.displayName}: disconnected from ${environmentName}, as it was when the backup was taken.`;
   }
   if (line.outcome === 'failed') {
     return `${line.displayName}: its configuration couldn't be copied to ${environmentName} (${line.code}); Development keeps receiving.`;
@@ -146,6 +169,21 @@ function requestPublishCancel(entry: TrackedPublish, jobId: string) {
   });
 }
 
+function restoreTitle(phase: JobPhase, environmentName: string): string {
+  if (phase === 'done') return `${environmentName} restored`;
+  if (phase === 'failed') return `Restore of ${environmentName} failed`;
+  return `Restoring ${environmentName}`;
+}
+
+function publishNotice(phase: JobPhase, restores: boolean, cancelled: boolean, environmentName: string): string | null {
+  if (restores) {
+    return phase === 'done' ? 'Development still holds the newer version. Publishing again brings it back.' : null;
+  }
+  return phase === 'running' && cancelled
+    ? `Cancelling. ${environmentName} goes back to how it was before this publish.`
+    : null;
+}
+
 const publishAdapter: JobKindAdapter<TrackedPublish> = {
   describe(entry) {
     const job = entry.job;
@@ -156,37 +194,44 @@ const publishAdapter: JobKindAdapter<TrackedPublish> = {
         : job.status === 'failed'
           ? 'failed'
           : 'running';
-    const runningIndex = job ? publishStepIndex(job.status) : 0;
+    const restores = job ? job.kind === 'restore' : entry.restores;
+    const progress = publishProgress({
+      status: phase === 'failed' ? (entry.lastStep as PublishJobStatus) : (job?.status ?? 'queued'),
+      restores,
+      takesBackup: job?.takesBackup ?? false,
+      backedUp: !!job?.backedUpAt,
+      environmentName: entry.title,
+    });
     const cancelled = !!job && cancelledPublishJobs().has(job.id);
-    const title =
-      phase === 'done'
+    const title = restores
+      ? restoreTitle(phase, entry.title)
+      : phase === 'done'
         ? `${entry.title} is live`
         : phase === 'failed'
           ? `Publish to ${entry.title} ${cancelled ? 'cancelled' : 'failed'}`
           : `Publishing to ${entry.title}`;
     return {
       phase,
-      headerIcon: Rocket,
+      headerIcon: restores ? ArchiveRestore : Rocket,
       cardTitle: title,
       dialogTitle: title,
-      dialogNote: 'Closing this keeps the publish running; a progress card stays in the corner.',
-      steps: PUBLISH_STEPS.map((step) => ({ label: step.label, detail: step.detail })),
-      currentIndex: phase === 'failed' ? publishStepIndex(entry.lastStep as PublishJobStatus) : runningIndex,
-      totalSteps: PUBLISH_STEPS.length,
-      stepLabel: job ? runningStepLabel(PUBLISH_STEPS, runningIndex) : 'Starting',
-      progressPercent: ((runningIndex + 1) / PUBLISH_STEPS.length) * 100,
+      dialogNote: restores
+        ? 'Closing this keeps the restore running; a progress card stays in the corner.'
+        : 'Closing this keeps the publish running; a progress card stays in the corner.',
+      steps: progress.steps,
+      currentIndex: progress.index,
+      totalSteps: progress.steps.length,
+      stepLabel: job ? runningStepLabel(progress.steps, progress.index) : 'Starting',
+      progressPercent: ((progress.index + 1) / progress.steps.length) * 100,
       error: cancelled ? null : (job?.error ?? null),
-      notice:
-        phase === 'running' && cancelled
-          ? `Cancelling. ${entry.title} goes back to how it was before this publish.`
-          : null,
-      report: (job?.report ?? []).map((line) => publishReportText(line, entry.title)),
+      notice: publishNotice(phase, restores, cancelled, entry.title),
+      report: (job?.report ?? []).map((line) => publishReportText(line, entry.title, restores)),
       accentPulse: true,
     };
   },
   actions(entry, host) {
     const job = entry.job;
-    if (job && CANCELLABLE_PUBLISH_STATUSES.has(job.status)) {
+    if (job && job.kind !== 'restore' && CANCELLABLE_PUBLISH_STATUSES.has(job.status)) {
       const cancelling = cancelledPublishJobs().has(job.id);
       return [
         {

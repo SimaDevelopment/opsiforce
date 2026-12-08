@@ -9,6 +9,7 @@ import { EnvironmentService } from '../../src/environment/environment.service';
 import { ProjectAuthService } from '../../src/project/project-auth.service';
 import { ProjectEnvironmentService } from '../../src/project-environment/project-environment.service';
 import { PublishService } from '../../src/publish/publish.service';
+import { PublishBackups } from '../../src/publish-backup/publish-backups';
 import { PublishCancellations } from '../../src/publish/publish-cancellations';
 import { ProjectEventsService } from '../../src/project/project-events.service';
 import { PublicUrlService } from '../../src/project-environment/public-url.service';
@@ -349,6 +350,9 @@ describe('Organization sign-in providers', () => {
       { assertCarriable: async () => undefined } as never,
       app.get(ProjectEventsService),
       new PublishCancellations(),
+      app.get(PublishBackups),
+      { assertRestorable: async () => undefined } as never,
+      { measure: async () => new Map() } as never,
       new FakeQueue() as never
     );
 

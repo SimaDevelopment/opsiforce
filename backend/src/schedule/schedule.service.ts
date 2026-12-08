@@ -15,19 +15,27 @@ import {
 import type { CreateScheduleDto, UpdateScheduleDto, ScheduleJobData, ScheduleTrigger } from './schedule.types';
 import { SCHEDULE_QUEUE_NAME } from './schedule.types';
 
+export type StoredSchedule = CreateScheduleDto & { timeZone?: string };
+
 @Injectable()
 export class ScheduleService {
   private readonly logger = new Logger(ScheduleService.name);
 
   constructor(@InjectQueue(SCHEDULE_QUEUE_NAME) private readonly queue: Queue<ScheduleJobData>) {}
 
-  async upsert(projectId: string, projectEnvironmentId: string, tenantId: string, dto: CreateScheduleDto) {
+  async upsert(
+    projectId: string,
+    projectEnvironmentId: string,
+    tenantId: string,
+    dto: CreateScheduleDto,
+    storedTimeZone?: string
+  ) {
     const [settings] = await db
       .select({ timezone: projectSettings.timezone })
       .from(projectSettings)
       .where(eq(projectSettings.projectId, projectId));
 
-    const tz = settings?.timezone || 'UTC';
+    const tz = storedTimeZone ?? (settings?.timezone || 'UTC');
 
     const [row] = await db
       .insert(projectSchedules)
@@ -64,6 +72,21 @@ export class ScheduleService {
 
     this.logger.log(`Upserted schedule "${dto.name}" for environment ${projectEnvironmentId}`);
     return row;
+  }
+
+  async setForEnvironment(
+    projectId: string,
+    projectEnvironmentId: string,
+    tenantId: string,
+    schedules: readonly StoredSchedule[]
+  ): Promise<void> {
+    for (const { timeZone, ...schedule } of schedules) {
+      await this.upsert(projectId, projectEnvironmentId, tenantId, schedule, timeZone);
+    }
+    const kept = new Set(schedules.map((schedule) => schedule.name));
+    for (const current of await this.findByEnvironment(projectEnvironmentId)) {
+      if (!kept.has(current.name)) await this.removeByEnvironment(projectEnvironmentId, current.id);
+    }
   }
 
   async findByEnvironment(projectEnvironmentId: string) {

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ProjectConfigurationBackups } from '../../src/external-services';
 import { shippedBuiltInServicesDir } from '../../src/external-services/registry/built-in-services';
 import { SecretSealer } from '../../src/sealing/secret-sealer';
 import { createExternalServicesTestApp, type ExternalServicesTestApp } from '../support/external-services-app';
@@ -177,6 +178,27 @@ describe('receiving email at a Project environment address, through the built-in
     const localPart = saved.json().projectConfiguration.values.localPart as string;
     expect(localPart).toMatch(/^[a-z0-9]{16}$/);
     expect(await (await addressOf(project)).json()).toEqual({ address: `${localPart}@${RECEIVING_DOMAIN}` });
+  });
+
+  it('refuses to put back a backed-up address another environment has claimed since', async () => {
+    const restored = await configuringProject(app);
+    const claimer = await configuringProject(app);
+    const address = `orders-${crypto.randomUUID().slice(0, 8)}`;
+    const backups = app.get(ProjectConfigurationBackups);
+    await saveProjectService(app, restored, serviceId, { localPart: address });
+    const backedUp = await backups.storedIn(restored.projectEnvironmentId);
+    await saveProjectService(app, restored, serviceId, { localPart: `moved-${crypto.randomUUID().slice(0, 8)}` });
+
+    await backups.putBack(restored.projectEnvironmentId, backedUp);
+    expect(await (await addressOf(restored)).json()).toEqual({ address: `${address}@${RECEIVING_DOMAIN}` });
+
+    await saveProjectService(app, restored, serviceId, { localPart: `moved-${crypto.randomUUID().slice(0, 8)}` });
+    const claimed = await saveProjectService(app, claimer, serviceId, { localPart: address });
+    expect(claimed.statusCode, claimed.body).toBe(200);
+
+    await expect(backups.putBack(restored.projectEnvironmentId, backedUp)).rejects.toThrow();
+    expect(await (await addressOf(claimer)).json()).toEqual({ address: `${address}@${RECEIVING_DOMAIN}` });
+    expect(await (await addressOf(restored)).json()).not.toEqual({ address: `${address}@${RECEIVING_DOMAIN}` });
   });
 
   it('gives the configuration dialog the receiving domain its address template needs, and no secret', async () => {

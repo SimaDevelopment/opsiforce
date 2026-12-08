@@ -52,6 +52,7 @@ import { ModelProvidersService } from '../model-provider/model-provider.service'
 import { appSlugBrokenRule, toAppSlug } from '../common/app-slug';
 import { assertIdleTimeoutMs } from '../common/validation';
 import { restoreEnvJsonBackup } from '../common/env-file';
+import { PublishBackups } from '../publish-backup/publish-backups';
 import { settleReplacedAppData } from '../publish/app-data';
 import { publishJobDone } from '../publish/publish-job-done';
 import { keepingAppDetails } from '../publish/app-details-file';
@@ -349,7 +350,8 @@ export class ProjectService implements OnApplicationBootstrap {
     private readonly projectAccess: ProjectAccess,
     @InjectQueue(PROJECT_DUPLICATE_QUEUE)
     private readonly duplicateQueue: Queue<ProjectDuplicateJobData>,
-    @Inject(PROJECT_LIFECYCLE) private readonly lifecycle: ProjectLifecycle
+    @Inject(PROJECT_LIFECYCLE) private readonly lifecycle: ProjectLifecycle,
+    private readonly publishBackups: PublishBackups
   ) {}
 
   async onApplicationBootstrap() {
@@ -1495,6 +1497,7 @@ export class ProjectService implements OnApplicationBootstrap {
 
     for (const env of envs) {
       await this.customDomainCluster.removeEnvironment(env.id, (tx) => this.projectEnvironmentService.delete(env, tx));
+      await this.removePublishBackup(env.id);
     }
 
     await db.transaction(async (tx) => {
@@ -1703,8 +1706,17 @@ export class ProjectService implements OnApplicationBootstrap {
     this.agentStatusService.clear(projectId, env.id);
 
     await this.customDomainCluster.removeEnvironment(env.id, (tx) => this.projectEnvironmentService.delete(env, tx));
+    await this.removePublishBackup(env.id);
 
     await this.projectEventsService.publish(projectId);
+  }
+
+  private async removePublishBackup(projectEnvironmentId: string): Promise<void> {
+    await this.publishBackups.remove(projectEnvironmentId).catch((err) => {
+      this.logger.warn(
+        `Failed to remove the Publish backup of environment ${projectEnvironmentId}: ${(err as Error).message}`
+      );
+    });
   }
 
   async updateApp(
