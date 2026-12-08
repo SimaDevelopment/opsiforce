@@ -16,9 +16,10 @@ import { ProjectEnvironmentService } from '../../src/project-environment/project
 import { PublicUrlService } from '../../src/project-environment/public-url.service';
 import { ProjectEventsService } from '../../src/project/project-events.service';
 import { ProjectService } from '../../src/project/project.service';
-import { handOverReplacedAppData, replaceAppData } from '../../src/publish/app-data';
+import { copyReplacedAppData, replaceAppData, restoreReplacedAppData } from '../../src/publish/app-data';
 import { PublishCancellations } from '../../src/publish/publish-cancellations';
 import { PublishService } from '../../src/publish/publish.service';
+import { TargetRecords } from '../../src/publish/target-records';
 import { PublishJobKind, PublishStatus } from '../../src/publish/publish.types';
 import { PublishBackups } from '../../src/publish-backup/publish-backups';
 import { FakeQueue } from '../support/infra-fakes';
@@ -56,6 +57,39 @@ async function writeData(workspace: string, files: Record<string, string>): Prom
     await writeFile(target, content);
   }
 }
+
+describe('Putting backed-up records back', () => {
+  const target = { projectId: randomUUID(), projectEnvironmentId: randomUUID(), tenantId: 'local' };
+  const records = { schedules: [], switchedOffSkills: [], configurations: [] };
+  const working = {
+    setForEnvironment: async () => undefined,
+    switchedOffSetTo: async () => [],
+    putBack: async () => [],
+  };
+  const failing = async () => {
+    throw new Error('database is away');
+  };
+
+  it('fails when the Schedules cannot be written', async () => {
+    const targetRecords = new TargetRecords(
+      { ...working, setForEnvironment: failing } as never,
+      working as never,
+      working as never
+    );
+
+    await expect(targetRecords.putBack(target, records)).rejects.toThrow('database is away');
+  });
+
+  it('fails when the switched-off Skills cannot be written', async () => {
+    const targetRecords = new TargetRecords(
+      working as never,
+      { ...working, switchedOffSetTo: failing } as never,
+      working as never
+    );
+
+    await expect(targetRecords.putBack(target, records)).rejects.toThrow('database is away');
+  });
+});
 
 describe('Publish backup', () => {
   let harness: PublicApiTestApp;
@@ -177,19 +211,36 @@ describe('Publish backup', () => {
     expect(await backupFoldersOf(projectEnvironmentId)).toEqual([projectEnvironmentId]);
   });
 
-  it('takes the data a Publish with data moved aside instead of copying it', async () => {
+  it('takes the data a Publish with data moved aside and leaves it there to roll back to', async () => {
     const development = await mkdtemp(path.join(storage, 'development-'));
     await writeData(development, { 'app.db': 'development rows' });
     const publishJobId = randomUUID();
 
     await backUp('before', false);
     await replaceAppData(development, workspace, publishJobId, async () => false);
-    await handOverReplacedAppData(workspace, publishJobId, backups.pendingAppDataPath(projectEnvironmentId));
+    await copyReplacedAppData(workspace, publishJobId, backups.pendingAppDataPath(projectEnvironmentId));
     await keep('before');
 
     const backup = await backups.open(projectEnvironmentId);
     expect(await readFile(path.join(backup.directory, 'app', 'data', 'app.db'), 'utf8')).toBe('published rows');
     expect(await readFile(path.join(workspace, 'app', 'data', 'app.db'), 'utf8')).toBe('development rows');
+
+    await restoreReplacedAppData(workspace, publishJobId);
+
+    expect(await readFile(path.join(workspace, 'app', 'data', 'app.db'), 'utf8')).toBe('published rows');
+  });
+
+  it('refuses to open when its files are those of another Publish than its record', async () => {
+    await backUp('earlier');
+    await keep('earlier');
+    await db
+      .update(projectEnvironmentBackups)
+      .set({ publishJobId: randomUUID() })
+      .where(eq(projectEnvironmentBackups.projectEnvironmentId, projectEnvironmentId));
+
+    await expect(backups.open(projectEnvironmentId)).rejects.toMatchObject({
+      response: { code: 'backup-missing' },
+    });
   });
 
   it('refuses to open once a file it held is gone', async () => {

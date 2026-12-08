@@ -13,7 +13,7 @@ import {
   BACKED_UP_SOURCE_FILE,
   BACKED_UP_VARIABLES_FILE,
   discardPendingBackup,
-  isIntactBackup,
+  isBackupOf,
   keptBackupPath,
   pendingBackupPath,
   promotePendingBackup,
@@ -109,8 +109,7 @@ export class PublishBackups {
     createdBy: string | null;
   }): Promise<void> {
     const pending = pendingBackupPath(this.storageMountPath, backup.projectEnvironmentId);
-    const { bytes } = await sealBackup(pending, backup.commitSha);
-    await promotePendingBackup(this.storageMountPath, backup.projectEnvironmentId);
+    const { bytes } = await sealBackup(pending, backup);
     const kept = {
       publishJobId: backup.publishJobId,
       commitSha: backup.commitSha,
@@ -123,6 +122,7 @@ export class PublishBackups {
       .insert(projectEnvironmentBackups)
       .values({ id: crypto.randomUUID(), projectEnvironmentId: backup.projectEnvironmentId, ...kept })
       .onConflictDoUpdate({ target: projectEnvironmentBackups.projectEnvironmentId, set: kept });
+    await promotePendingBackup(this.storageMountPath, backup.projectEnvironmentId);
   }
 
   async discardPending(projectEnvironmentId: string): Promise<void> {
@@ -131,11 +131,15 @@ export class PublishBackups {
 
   async open(projectEnvironmentId: string): Promise<OpenedPublishBackup> {
     const [row] = await db
-      .select({ commitSha: projectEnvironmentBackups.commitSha, state: projectEnvironmentBackups.state })
+      .select({
+        publishJobId: projectEnvironmentBackups.publishJobId,
+        commitSha: projectEnvironmentBackups.commitSha,
+        state: projectEnvironmentBackups.state,
+      })
       .from(projectEnvironmentBackups)
       .where(eq(projectEnvironmentBackups.projectEnvironmentId, projectEnvironmentId));
     const directory = keptBackupPath(this.storageMountPath, projectEnvironmentId);
-    if (!row || !(await isIntactBackup(directory))) {
+    if (!row || !(await isBackupOf(directory, row.publishJobId))) {
       throw new ConflictException({ code: 'backup-missing', message: 'Backup is missing or incomplete' });
     }
     const variables = JSON.parse(await readFile(path.join(directory, BACKED_UP_VARIABLES_FILE), 'utf8')) as Record<

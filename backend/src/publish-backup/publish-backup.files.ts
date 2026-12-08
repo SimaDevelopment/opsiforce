@@ -8,6 +8,7 @@ export const BACKED_UP_VARIABLES_FILE = 'env.json';
 export const BACKED_UP_SOURCE_FILE = 'source.bundle';
 
 export interface PublishBackupManifest {
+  publishJobId: string;
   commitSha: string;
   files: number;
   bytes: number;
@@ -40,17 +41,20 @@ export async function discardPendingBackup(storageMountPath: string, projectEnvi
   await rm(pendingBackupPath(storageMountPath, projectEnvironmentId), { recursive: true, force: true });
 }
 
-export async function sealBackup(directory: string, commitSha: string): Promise<PublishBackupManifest> {
-  const manifest = { commitSha, ...(await contentsOf(directory)) };
+export async function sealBackup(
+  directory: string,
+  backup: { publishJobId: string; commitSha: string }
+): Promise<PublishBackupManifest> {
+  const manifest = { ...backup, ...(await contentsOf(directory)) };
   await writeJsonAtomic(path.join(directory, MANIFEST_FILE), manifest);
   return manifest;
 }
 
-export async function isIntactBackup(directory: string): Promise<boolean> {
+export async function isBackupOf(directory: string, publishJobId: string): Promise<boolean> {
   const manifest = await readFile(path.join(directory, MANIFEST_FILE), 'utf8')
     .then((raw) => JSON.parse(raw) as PublishBackupManifest)
     .catch(() => null);
-  if (!manifest) return false;
+  if (!manifest || manifest.publishJobId !== publishJobId) return false;
   const held = await contentsOf(directory);
   return held.files === manifest.files && held.bytes === manifest.bytes;
 }

@@ -52,13 +52,13 @@ export async function restoreReplacedAppData(targetWorkspace: string, publishJob
   await rename(replaced, target);
 }
 
-export async function handOverReplacedAppData(
+export async function copyReplacedAppData(
   targetWorkspace: string,
   publishJobId: string,
   destination: string
 ): Promise<void> {
-  await mkdir(path.dirname(destination), { recursive: true });
-  await rename(path.join(targetWorkspace, REPLACED_APP_DATA, publishJobId), destination);
+  await rm(destination, { recursive: true, force: true });
+  await copyTree(path.join(targetWorkspace, REPLACED_APP_DATA, publishJobId), destination);
 }
 
 export async function discardReplacedAppData(targetWorkspace: string, publishJobId: string): Promise<void> {

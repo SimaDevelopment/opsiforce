@@ -1,5 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { errorMessage } from '../common/error-message';
+import { Injectable } from '@nestjs/common';
 import { EnvironmentSkillsService } from '../delivery/environment-skills';
 import { ProjectConfigurationBackups, type StoredProjectConfiguration } from '../external-services';
 import { ScheduleService } from '../schedule/schedule.service';
@@ -20,8 +19,6 @@ export interface RecordsTarget {
 
 @Injectable()
 export class TargetRecords {
-  private readonly logger = new Logger(TargetRecords.name);
-
   constructor(
     private readonly schedules: ScheduleService,
     private readonly skills: EnvironmentSkillsService,
@@ -54,22 +51,11 @@ export class TargetRecords {
 
   async putBack(target: RecordsTarget, records: TargetRecordsSnapshot): Promise<PublishReportLine[]> {
     const { projectId, projectEnvironmentId, tenantId } = target;
-    await this.schedules
-      .setForEnvironment(projectId, projectEnvironmentId, tenantId, records.schedules)
-      .catch((err) =>
-        this.logger.warn(`Putting the Schedules of ${projectEnvironmentId} back failed: ${errorMessage(err)}`)
-      );
-    const skillLines = await this.skills
-      .switchedOffSetTo(
-        projectEnvironmentId,
-        records.switchedOffSkills.map((skill) => ({ ...skill, switchedOffAt: new Date(skill.switchedOffAt) }))
-      )
-      .catch((err) => {
-        this.logger.warn(
-          `Putting the switched-off Skills of ${projectEnvironmentId} back failed: ${errorMessage(err)}`
-        );
-        return [];
-      });
+    await this.schedules.setForEnvironment(projectId, projectEnvironmentId, tenantId, records.schedules);
+    const skillLines = await this.skills.switchedOffSetTo(
+      projectEnvironmentId,
+      records.switchedOffSkills.map((skill) => ({ ...skill, switchedOffAt: new Date(skill.switchedOffAt) }))
+    );
     return [...(await this.configurations.putBack(projectEnvironmentId, records.configurations)), ...skillLines];
   }
 }

@@ -33,7 +33,7 @@ import { WorkspaceWriter } from '../delivery/workspace-writer';
 import { CHAT_FILE_FOLDERS } from '../delivery/platform-ignores';
 import {
   discardReplacedAppData,
-  handOverReplacedAppData,
+  copyReplacedAppData,
   holdsAppData,
   holdsReplacedAppData,
   replaceAppData,
@@ -302,7 +302,7 @@ export class PublishProcessor extends WorkerHost {
   ): Promise<BackupLine> {
     try {
       if (appDataReplaced) {
-        await handOverReplacedAppData(
+        await copyReplacedAppData(
           workspace,
           data.publishJobId,
           this.backups.pendingAppDataPath(data.projectEnvironmentId)
