@@ -10,11 +10,6 @@ if [ -f "${package_dir}/.env" ]; then
   set +a
 fi
 
-if ! helm repo list | grep -q "^bifrost[[:space:]]"; then
-  helm repo add bifrost https://maximhq.github.io/bifrost/helm-charts
-fi
-helm repo update bifrost
-
 sh "${script_dir}/upsert-bifrost-secrets.sh" local
 
 set -- -f "${package_dir}/helm/bifrost/values.local.yaml"
@@ -28,8 +23,8 @@ for provider in custom-openai-1; do
 done
 
 helm upgrade --install --wait --namespace local --create-namespace \
-  opsiforce-bifrost bifrost/bifrost \
-  --version 2.1.45 \
+  opsiforce-bifrost \
+  https://github.com/maximhq/bifrost/releases/download/helm-chart-v2.1.45/bifrost-2.1.45.tgz \
   "$@"
 
 kubectl apply --namespace local -f "${package_dir}/helm/bifrost/networkpolicy.yaml"

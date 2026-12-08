@@ -4,9 +4,7 @@ import { join } from 'node:path';
 
 const NAMESPACE = 'local';
 const RELEASE = 'opsiforce-bifrost';
-const CHART = 'bifrost/bifrost';
-const REPO_NAME = 'bifrost';
-const REPO_URL = 'https://maximhq.github.io/bifrost/helm-charts';
+const CHART_RELEASES_URL = 'https://github.com/maximhq/bifrost/releases/download';
 const HELM_TIMEOUT = '5m';
 
 const ADMIN_USERNAME = 'opsiforce-admin';
@@ -33,13 +31,8 @@ function ensureCluster(ctx) {
   );
 }
 
-function ensureChartRepo(ctx) {
-  const repos = ctx.tryCapture('helm', ['repo', 'list', '-o', 'json']);
-  const known = repos ? JSON.parse(repos).some((entry) => entry.name === REPO_NAME) : false;
-  if (!known) {
-    ctx.run('helm', ['repo', 'add', REPO_NAME, REPO_URL]);
-  }
-  ctx.run('helm', ['repo', 'update', REPO_NAME]);
+function chartArchiveUrl(version) {
+  return `${CHART_RELEASES_URL}/helm-chart-v${version}/bifrost-${version}.tgz`;
 }
 
 function applySecret(ctx, name, literals) {
@@ -74,9 +67,7 @@ function installGateway(ctx) {
     'upgrade',
     '--install',
     RELEASE,
-    CHART,
-    '--version',
-    ctx.versions.exact.charts.bifrost,
+    chartArchiveUrl(ctx.versions.exact.charts.bifrost),
     '--namespace',
     NAMESPACE,
     '--create-namespace',
@@ -95,7 +86,6 @@ function applyNetworkPolicy(ctx) {
 
 export async function run(ctx) {
   ensureCluster(ctx);
-  ensureChartRepo(ctx);
   ensureSecrets(ctx);
   installGateway(ctx);
   applyNetworkPolicy(ctx);
