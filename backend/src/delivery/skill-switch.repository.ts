@@ -51,10 +51,6 @@ export class SkillSwitchRepository {
     return deleted.length > 0;
   }
 
-  async replace(sourceProjectEnvironmentId: string, targetProjectEnvironmentId: string): Promise<SwitchedOffSetChange> {
-    return this.set(targetProjectEnvironmentId, await this.switchedOff(sourceProjectEnvironmentId));
-  }
-
   async set(projectEnvironmentId: string, switchedOff: readonly SwitchedOffSkill[]): Promise<SwitchedOffSetChange> {
     return db.transaction(async (tx) => {
       const previous = await tx

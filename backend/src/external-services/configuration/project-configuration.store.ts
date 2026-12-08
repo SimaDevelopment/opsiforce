@@ -355,7 +355,14 @@ export class ProjectConfigurationStore {
   ): Promise<ProjectConfigurationChange> {
     return db.transaction(async (tx) => {
       const previous = await this.storedForUpdate(tx, service, projectEnvironmentId);
-      await this.write(tx, service, projectEnvironmentId, values as JsonObject);
+      await savedKeepingValuesUnique(tx, {
+        serviceId: service.id,
+        form: service.manifest.projectForm ?? [],
+        holder: 'project',
+        stored: previous ?? {},
+        prepare: () => ({ values, generated: [] }),
+        write: (saved) => this.write(tx, service, projectEnvironmentId, saved.values as JsonObject),
+      });
       return {
         previous: previous ? projectConfigurationFromStored(service, previous) : null,
         current: projectConfigurationFromStored(service, values),

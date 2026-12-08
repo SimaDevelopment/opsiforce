@@ -16,7 +16,7 @@ import { ProjectEnvironmentService } from '../../src/project-environment/project
 import { PublicUrlService } from '../../src/project-environment/public-url.service';
 import { ProjectEventsService } from '../../src/project/project-events.service';
 import { ProjectService } from '../../src/project/project.service';
-import { copyReplacedAppData, replaceAppData, restoreReplacedAppData } from '../../src/publish/app-data';
+import { replaceAppData, restoreReplacedAppData } from '../../src/publish/app-data';
 import { PublishCancellations } from '../../src/publish/publish-cancellations';
 import { PublishService } from '../../src/publish/publish.service';
 import { TargetRecords } from '../../src/publish/target-records';
@@ -101,13 +101,12 @@ describe('Publish backup', () => {
   let projectEnvironmentId: string;
   let publishedSha: string;
 
-  const backUp = async (state: string, copiesAppData = true) => {
+  const backUp = async (state: string) => {
     await backups.prepare({
       projectEnvironmentId,
       workspace,
       commitSha: publishedSha,
       variables: { GREETING: state },
-      copiesAppData,
     });
   };
   const keep = (state: string) =>
@@ -184,6 +183,17 @@ describe('Publish backup', () => {
     expect(view?.createdAt).toBeInstanceOf(Date);
   });
 
+  it('keeps the records it was given out of its files', async () => {
+    await backUp('before');
+    await keep('a-stored-configuration');
+
+    const backup = await backups.open(projectEnvironmentId);
+
+    expect(await readFile(path.join(backup.directory, 'manifest.json'), 'utf8')).not.toContain(
+      'a-stored-configuration'
+    );
+  });
+
   it('leaves the earlier backup in place when a later one is never kept', async () => {
     await backUp('earlier');
     await keep('earlier');
@@ -211,14 +221,13 @@ describe('Publish backup', () => {
     expect(await backupFoldersOf(projectEnvironmentId)).toEqual([projectEnvironmentId]);
   });
 
-  it('takes the data a Publish with data moved aside and leaves it there to roll back to', async () => {
+  it('holds the data a Publish with data replaces and leaves the moved-aside copy to roll back to', async () => {
     const development = await mkdtemp(path.join(storage, 'development-'));
     await writeData(development, { 'app.db': 'development rows' });
     const publishJobId = randomUUID();
 
-    await backUp('before', false);
+    await backUp('before');
     await replaceAppData(development, workspace, publishJobId, async () => false);
-    await copyReplacedAppData(workspace, publishJobId, backups.pendingAppDataPath(projectEnvironmentId));
     await keep('before');
 
     const backup = await backups.open(projectEnvironmentId);
@@ -297,6 +306,7 @@ describe('Asking for a Publish backup', () => {
       app.get(ProjectEventsService),
       new PublishCancellations(),
       app.get(PublishBackups),
+      { assertRestorable: async () => undefined } as never,
       { measure: async () => new Map() } as never,
       new FakeQueue() as never
     );
@@ -347,7 +357,7 @@ describe('Asking for a Publish backup', () => {
     const projectId = await createProject(app, tenant);
     await publishedTo(projectId);
 
-    await expect(publisher.restoreBackup(projectId, tenant.tenantId, production)).rejects.toMatchObject({
+    await expect(publisher.restoreBackup(projectId, tenant.tenantId, production, randomUUID())).rejects.toMatchObject({
       status: 404,
       message: 'This environment has no backup',
     });
@@ -358,7 +368,7 @@ describe('Asking for a Publish backup', () => {
     const projectEnvironmentId = await publishedTo(projectId);
     await seedBackupRow(projectEnvironmentId);
 
-    const restore = await publisher.restoreBackup(projectId, tenant.tenantId, production);
+    const restore = await publisher.restoreBackup(projectId, tenant.tenantId, production, randomUUID());
 
     expect(restore).toMatchObject({ kind: PublishJobKind.Restore, status: PublishStatus.Queued });
     await expect(publisher.cancel(projectId, production)).rejects.toMatchObject({

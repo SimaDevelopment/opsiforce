@@ -2,7 +2,7 @@ import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { copyTree } from '../common/copy-tree';
 
-export const APP_DATA = path.join('app', 'data');
+const APP_DATA = path.join('app', 'data');
 const REPLACED_APP_DATA = path.join('.opsiforce', 'replaced-app-data');
 
 export async function holdsAppData(workspace: string): Promise<boolean> {
@@ -50,15 +50,6 @@ export async function restoreReplacedAppData(targetWorkspace: string, publishJob
   if (!(await exists(replaced))) return;
   await rm(target, { recursive: true, force: true });
   await rename(replaced, target);
-}
-
-export async function copyReplacedAppData(
-  targetWorkspace: string,
-  publishJobId: string,
-  destination: string
-): Promise<void> {
-  await rm(destination, { recursive: true, force: true });
-  await copyTree(path.join(targetWorkspace, REPLACED_APP_DATA, publishJobId), destination);
 }
 
 export async function discardReplacedAppData(targetWorkspace: string, publishJobId: string): Promise<void> {

@@ -143,9 +143,6 @@ function publishReportText(line: PublishReportLine, environmentName: string): st
   if (line.outcome === 'disconnected') {
     return `${line.displayName}: disconnected from ${environmentName}, as it was when the backup was taken.`;
   }
-  if (line.outcome === 'failed' && line.code === 'restore-failed') {
-    return `${line.displayName}: its configuration couldn't be restored in ${environmentName}.`;
-  }
   if (line.outcome === 'failed') {
     return `${line.displayName}: its configuration couldn't be copied to ${environmentName} (${line.code}); Development keeps receiving.`;
   }

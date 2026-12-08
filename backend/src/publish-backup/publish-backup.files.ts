@@ -66,7 +66,10 @@ export async function promotePendingBackup(storageMountPath: string, projectEnvi
   await rename(kept, superseded).catch((err: NodeJS.ErrnoException) => {
     if (err.code !== 'ENOENT') throw err;
   });
-  await rename(pendingBackupPath(storageMountPath, projectEnvironmentId), kept);
+  await rename(pendingBackupPath(storageMountPath, projectEnvironmentId), kept).catch(async (err) => {
+    await rename(superseded, kept).catch(() => undefined);
+    throw err;
+  });
   await rm(superseded, { recursive: true, force: true });
 }
 

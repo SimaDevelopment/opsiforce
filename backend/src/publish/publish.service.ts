@@ -16,7 +16,8 @@ import path from 'node:path';
 import { db } from '../../db';
 import { projectDuplicateJobs, projectEnvironments, projectPublishJobs, projectSchedules } from '../../db/schema';
 import { readEnvJson } from '../common/env-file';
-import { ProjectConfigurationCarry } from '../external-services';
+import { ProjectConfigurationBackups, ProjectConfigurationCarry } from '../external-services';
+import type { TargetRecordsSnapshot } from './target-records';
 import { ProjectService } from '../project/project.service';
 import { lockProjectGit, type DbExecutor } from '../common/locks';
 import { EnvironmentService } from '../environment/environment.service';
@@ -61,6 +62,7 @@ export class PublishService implements OnApplicationBootstrap {
     private readonly projectEvents: ProjectEventsService,
     private readonly cancellations: PublishCancellations,
     private readonly backups: PublishBackups,
+    private readonly backedUpConfigurations: ProjectConfigurationBackups,
     @Inject(DIRECTORY_USAGE_STRATEGY) private readonly directoryUsage: DirectoryUsageStrategy,
     @InjectQueue(PROJECT_PUBLISH_QUEUE)
     private readonly queue: Queue<PublishJobData>
@@ -307,11 +309,23 @@ export class PublishService implements OnApplicationBootstrap {
     return this.toJobResponse(publishJobId);
   }
 
-  async restoreBackup(projectId: string, tenantId: string, environmentId: string): Promise<PublishJobResponse> {
+  async restoreBackup(
+    projectId: string,
+    tenantId: string,
+    environmentId: string,
+    restorerId: string
+  ): Promise<PublishJobResponse> {
     const target = await this.publishedTarget(projectId, tenantId, environmentId);
-    if (!(await this.backups.exists(target.id))) {
+    const records = await this.backups.recordsOf(target.id);
+    if (records === undefined) {
       throw new NotFoundException('This environment has no backup');
     }
+    const { slug } = await this.environmentService.findForTenant(tenantId, environmentId);
+    await this.backedUpConfigurations.assertRestorable(
+      { tenantId, userId: restorerId },
+      { projectId, projectEnvironmentId: target.id, environment: slug },
+      (records as unknown as TargetRecordsSnapshot).configurations
+    );
     if (await this.hasActiveJob(projectId, environmentId)) {
       throw new ConflictException(PUBLISH_IN_PROGRESS);
     }

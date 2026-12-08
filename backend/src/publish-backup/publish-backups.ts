@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import crypto from 'crypto';
 import { lstat, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { db } from '../../db';
 import { projectEnvironmentBackups, users, type JsonValue } from '../../db/schema';
 import { copyTree } from '../common/copy-tree';
@@ -50,27 +50,32 @@ export class PublishBackups {
   }
 
   async viewsOf(projectEnvironmentIds: readonly string[]): Promise<Map<string, PublishBackupView>> {
-    const views = new Map<string, PublishBackupView>();
-    for (const projectEnvironmentId of projectEnvironmentIds) {
-      const [row] = await db
-        .select({
-          createdAt: projectEnvironmentBackups.createdAt,
-          sizeBytes: projectEnvironmentBackups.sizeBytes,
-          displayName: users.displayName,
-          email: users.email,
-        })
-        .from(projectEnvironmentBackups)
-        .leftJoin(users, eq(users.id, projectEnvironmentBackups.createdBy))
-        .where(eq(projectEnvironmentBackups.projectEnvironmentId, projectEnvironmentId));
-      if (row) {
-        views.set(projectEnvironmentId, {
-          createdAt: row.createdAt,
-          createdBy: row.displayName ?? row.email,
-          sizeBytes: row.sizeBytes,
-        });
-      }
-    }
-    return views;
+    if (projectEnvironmentIds.length === 0) return new Map();
+    const rows = await db
+      .select({
+        projectEnvironmentId: projectEnvironmentBackups.projectEnvironmentId,
+        createdAt: projectEnvironmentBackups.createdAt,
+        sizeBytes: projectEnvironmentBackups.sizeBytes,
+        displayName: users.displayName,
+        email: users.email,
+      })
+      .from(projectEnvironmentBackups)
+      .leftJoin(users, eq(users.id, projectEnvironmentBackups.createdBy))
+      .where(inArray(projectEnvironmentBackups.projectEnvironmentId, [...projectEnvironmentIds]));
+    return new Map(
+      rows.map((row) => [
+        row.projectEnvironmentId,
+        { createdAt: row.createdAt, createdBy: row.displayName ?? row.email, sizeBytes: row.sizeBytes },
+      ])
+    );
+  }
+
+  async recordsOf(projectEnvironmentId: string): Promise<JsonValue | undefined> {
+    const [row] = await db
+      .select({ state: projectEnvironmentBackups.state })
+      .from(projectEnvironmentBackups)
+      .where(eq(projectEnvironmentBackups.projectEnvironmentId, projectEnvironmentId));
+    return row?.state;
   }
 
   async exists(projectEnvironmentId: string): Promise<boolean> {
@@ -86,19 +91,13 @@ export class PublishBackups {
     workspace: string;
     commitSha: string;
     variables: Record<string, string>;
-    copiesAppData: boolean;
   }): Promise<void> {
     const pending = await startPendingBackup(this.storageMountPath, backup.projectEnvironmentId);
     await writeJsonAtomic(path.join(pending, BACKED_UP_VARIABLES_FILE), backup.variables);
     await this.git.bundleCommit(backup.workspace, backup.commitSha, path.join(pending, BACKED_UP_SOURCE_FILE));
-    if (!backup.copiesAppData) return;
     const appData = path.join(backup.workspace, APP_DATA);
     if (await holds(appData)) await copyTree(appData, path.join(pending, APP_DATA));
     else await mkdir(path.join(pending, APP_DATA), { recursive: true });
-  }
-
-  pendingAppDataPath(projectEnvironmentId: string): string {
-    return path.join(pendingBackupPath(this.storageMountPath, projectEnvironmentId), APP_DATA);
   }
 
   async keep(backup: {
@@ -109,7 +108,7 @@ export class PublishBackups {
     createdBy: string | null;
   }): Promise<void> {
     const pending = pendingBackupPath(this.storageMountPath, backup.projectEnvironmentId);
-    const { bytes } = await sealBackup(pending, backup);
+    const { bytes } = await sealBackup(pending, { publishJobId: backup.publishJobId, commitSha: backup.commitSha });
     const kept = {
       publishJobId: backup.publishJobId,
       commitSha: backup.commitSha,
@@ -118,11 +117,13 @@ export class PublishBackups {
       createdBy: backup.createdBy,
       createdAt: new Date(),
     };
-    await db
-      .insert(projectEnvironmentBackups)
-      .values({ id: crypto.randomUUID(), projectEnvironmentId: backup.projectEnvironmentId, ...kept })
-      .onConflictDoUpdate({ target: projectEnvironmentBackups.projectEnvironmentId, set: kept });
-    await promotePendingBackup(this.storageMountPath, backup.projectEnvironmentId);
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(projectEnvironmentBackups)
+        .values({ id: crypto.randomUUID(), projectEnvironmentId: backup.projectEnvironmentId, ...kept })
+        .onConflictDoUpdate({ target: projectEnvironmentBackups.projectEnvironmentId, set: kept });
+      await promotePendingBackup(this.storageMountPath, backup.projectEnvironmentId);
+    });
   }
 
   async discardPending(projectEnvironmentId: string): Promise<void> {

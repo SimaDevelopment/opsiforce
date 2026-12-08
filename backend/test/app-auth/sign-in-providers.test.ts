@@ -351,6 +351,7 @@ describe('Organization sign-in providers', () => {
       app.get(ProjectEventsService),
       new PublishCancellations(),
       app.get(PublishBackups),
+      { assertRestorable: async () => undefined } as never,
       { measure: async () => new Map() } as never,
       new FakeQueue() as never
     );

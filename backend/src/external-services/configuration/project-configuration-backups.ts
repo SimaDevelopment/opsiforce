@@ -2,21 +2,22 @@ import { Injectable, Logger } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { db } from '../../../db';
 import { projectEnvironments, projects } from '../../../db/schema';
-import { errorMessage } from '../../common/error-message';
+import type { ProjectViewer } from '../../project/project-access';
+import { ConfigurationNotAllowed, ConfigurationWriteCheck } from '../access/configuration-write-check';
+import type { PlatformCallTarget } from '../gate/service-dispatcher';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
+import { ConfigurationDelivery } from './configuration-delivery';
 import { ConfigurationSaves } from './configuration-saves';
 import { ProjectConfigurationStore, type StoredProjectConfiguration } from './project-configuration.store';
 import { ServiceConsumers } from './service-consumers';
 
-export type ProjectConfigurationRestoreLine =
-  | {
-      kind: 'project-configuration';
-      service: string;
-      displayName: string;
-      outcome: 'restored' | 'disconnected';
-      serviceNotified: boolean;
-    }
-  | { kind: 'project-configuration'; service: string; displayName: string; outcome: 'failed'; code: string };
+export type ProjectConfigurationRestoreLine = {
+  kind: 'project-configuration';
+  service: string;
+  displayName: string;
+  outcome: 'restored' | 'disconnected';
+  serviceNotified: boolean;
+};
 
 @Injectable()
 export class ProjectConfigurationBackups {
@@ -26,8 +27,36 @@ export class ProjectConfigurationBackups {
     private readonly registry: ServiceRegistry,
     private readonly store: ProjectConfigurationStore,
     private readonly saves: ConfigurationSaves,
-    private readonly consumers: ServiceConsumers
+    private readonly consumers: ServiceConsumers,
+    private readonly writeCheck: ConfigurationWriteCheck,
+    private readonly delivery: ConfigurationDelivery
   ) {}
+
+  async assertRestorable(
+    restorer: ProjectViewer,
+    target: Omit<PlatformCallTarget, 'tenantId' | 'user'>,
+    backedUp: readonly StoredProjectConfiguration[]
+  ): Promise<void> {
+    const services = new Map(
+      (await this.servicesOf(target.projectEnvironmentId)).map((service) => [service.id, service])
+    );
+    for (const configuration of backedUp) {
+      const service = services.get(configuration.serviceId);
+      if (!service) continue;
+      const refusal = await this.writeCheck.refusalOf({
+        writer: restorer,
+        service,
+        caller: target,
+        projectConfiguration: this.delivery.openedStored(service, target.projectEnvironmentId, configuration.values),
+      });
+      if (refusal) {
+        throw new ConfigurationNotAllowed({
+          ...refusal,
+          message: `${service.manifest.displayName}: ${refusal.message}`,
+        });
+      }
+    }
+  }
 
   storedIn(projectEnvironmentId: string): Promise<StoredProjectConfiguration[]> {
     return this.store.storedIn(projectEnvironmentId);
@@ -67,17 +96,10 @@ export class ProjectConfigurationBackups {
     projectEnvironmentId: string,
     configuration: StoredProjectConfiguration
   ): Promise<ProjectConfigurationRestoreLine> {
-    try {
-      const { serviceNotified } = await this.saves.putBack(service, projectEnvironmentId, () =>
-        this.store.putBack(service, projectEnvironmentId, configuration.values)
-      );
-      return { ...named(service), outcome: 'restored', serviceNotified };
-    } catch (err) {
-      this.logger.warn(
-        `Putting the ${service.slug} Project configuration back in ${projectEnvironmentId} failed: ${errorMessage(err)}`
-      );
-      return { ...named(service), outcome: 'failed', code: 'restore-failed' };
-    }
+    const { serviceNotified } = await this.saves.putBack(service, projectEnvironmentId, () =>
+      this.store.putBack(service, projectEnvironmentId, configuration.values)
+    );
+    return { ...named(service), outcome: 'restored', serviceNotified };
   }
 
   private async servicesOf(projectEnvironmentId: string): Promise<readonly RegisteredService[]> {

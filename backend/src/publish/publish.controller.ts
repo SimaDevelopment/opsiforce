@@ -93,8 +93,8 @@ export class PublishController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ) {
-    await this.gate(projectId, tenant.tenantId, user);
-    return this.publishService.restoreBackup(projectId, tenant.tenantId, environmentId);
+    const { userId } = await this.gated(projectId, tenant.tenantId, user);
+    return this.publishService.restoreBackup(projectId, tenant.tenantId, environmentId, userId);
   }
 
   @Delete('environments/:environmentId/backup')

@@ -39,6 +39,7 @@ describe('Publish with data refusals', () => {
       app.get(ProjectEventsService),
       new PublishCancellations(),
       app.get(PublishBackups),
+      { assertRestorable: async () => undefined } as never,
       { measure: async () => new Map() } as never,
       new FakeQueue() as never
     );

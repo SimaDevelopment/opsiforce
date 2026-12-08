@@ -33,7 +33,6 @@ import { WorkspaceWriter } from '../delivery/workspace-writer';
 import { CHAT_FILE_FOLDERS } from '../delivery/platform-ignores';
 import {
   discardReplacedAppData,
-  copyReplacedAppData,
   holdsAppData,
   holdsReplacedAppData,
   replaceAppData,
@@ -244,9 +243,7 @@ export class PublishProcessor extends WorkerHost {
       });
       await clearEnvJsonBackup(this.storageMountPath, prodEnv.directory).catch(() => undefined);
       const backupLines =
-        backedUpRecords && previousSha
-          ? [await this.keepBackup(data, prodDir, previousSha, backedUpRecords, appDataReplaced)]
-          : [];
+        backedUpRecords && previousSha ? [await this.keepBackup(data, previousSha, backedUpRecords)] : [];
       await this.setStatus(data.publishJobId, PublishStatus.Done, {
         completedAt: new Date(),
         report: [...report, ...backupLines],
@@ -287,7 +284,6 @@ export class PublishProcessor extends WorkerHost {
       workspace,
       commitSha: deployedSha,
       variables: await this.publishService.readEnvFile(directory),
-      copiesAppData: !data.withData,
     });
     await this.setStatus(data.publishJobId, PublishStatus.Swapping, { backedUpAt: new Date() });
     return records;
@@ -295,19 +291,10 @@ export class PublishProcessor extends WorkerHost {
 
   private async keepBackup(
     data: PublishJobData,
-    workspace: string,
     backedUpSha: string,
-    records: TargetRecordsSnapshot,
-    appDataReplaced: boolean
+    records: TargetRecordsSnapshot
   ): Promise<BackupLine> {
     try {
-      if (appDataReplaced) {
-        await copyReplacedAppData(
-          workspace,
-          data.publishJobId,
-          this.backups.pendingAppDataPath(data.projectEnvironmentId)
-        );
-      }
       await this.backups.keep({
         projectEnvironmentId: data.projectEnvironmentId,
         publishJobId: data.publishJobId,

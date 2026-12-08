@@ -47,6 +47,7 @@ describe('Cancelling a publish', () => {
       app.get(ProjectEventsService),
       cancellations,
       app.get(PublishBackups),
+      { assertRestorable: async () => undefined } as never,
       { measure: async () => new Map() } as never,
       new FakeQueue() as never
     );
