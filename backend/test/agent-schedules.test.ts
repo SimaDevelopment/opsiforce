@@ -446,4 +446,21 @@ describe('an Agent Schedule on the Schedules page', () => {
     expect((await backend.manage(asAdmin, 'DELETE', schedule.id)).statusCode).toBe(200);
     await expect(backend.scheduleNamed(project, 'email-digest')).rejects.toThrow('is not listed');
   });
+
+  it('keeps both a pause and a Prompt edit saved at the same time', async () => {
+    const project = await backend.createRunningProject();
+    const { schedule } = await registeredInSession(project);
+
+    const saved = await Promise.all([
+      backend.manage(project, 'PATCH', schedule.id, { prompt: 'Read only the urgent emails.' }),
+      backend.manage(project, 'PATCH', schedule.id, { isActive: false }),
+    ]);
+
+    expect(saved.map((res) => res.statusCode)).toEqual([200, 200]);
+    expect(await backend.scheduleNamed(project, 'email-digest')).toMatchObject({
+      isActive: false,
+      prompt: 'Read only the urgent emails.',
+    });
+    expect(queue.clockEntriesOf(schedule.id)).toEqual([]);
+  });
 });

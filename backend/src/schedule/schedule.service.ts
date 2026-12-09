@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { db } from '../../db';
+import type { DbExecutor } from '../common/locks';
 import {
   projectSchedules,
   scheduleExecutions,
@@ -344,14 +345,27 @@ export class ScheduleService implements OnApplicationBootstrap {
   }
 
   async update(scheduleId: string, tenantId: string, edit: ScheduleEdit) {
-    const schedule = await this.findOne(scheduleId, tenantId);
+    const updated = await db.transaction(async (tx) => {
+      const [schedule] = await tx
+        .select()
+        .from(projectSchedules)
+        .where(and(eq(projectSchedules.id, scheduleId), eq(projectSchedules.tenantId, tenantId)))
+        .for('update');
+      if (!schedule) throw new NotFoundException(`Schedule ${scheduleId} not found`);
+      return this.applyEdit(tx, schedule, edit);
+    });
+    this.logger.log(`Updated schedule ${scheduleId}`);
+    return updated;
+  }
+
+  private async applyEdit(tx: DbExecutor, schedule: typeof projectSchedules.$inferSelect, edit: ScheduleEdit) {
     const dto = scheduleEditOf(scheduleDtoOf(schedule), edit);
     const time = scheduleTimeOf(dto, schedule.timeZone);
     const newTime = edit.cronPattern !== undefined || edit.runAt !== undefined;
     if (newTime) assertRunAtAhead(time, dto.runAt);
     const newSessionChoice = dto.kind === 'agent' && dto.session !== schedule.session;
 
-    const [updated] = await db
+    const [updated] = await tx
       .update(projectSchedules)
       .set({
         ...time,
@@ -362,12 +376,10 @@ export class ScheduleService implements OnApplicationBootstrap {
         isActive: dto.isActive ?? schedule.isActive,
         updatedAt: new Date(),
       })
-      .where(eq(projectSchedules.id, scheduleId))
+      .where(eq(projectSchedules.id, schedule.id))
       .returning();
 
     await this.syncClock(updated, schedule.runAt);
-
-    this.logger.log(`Updated schedule ${scheduleId}`);
     return updated;
   }
 
