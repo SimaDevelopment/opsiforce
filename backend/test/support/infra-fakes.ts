@@ -474,6 +474,10 @@ export class FakeQueue extends RecordingFake {
   async upsertJobScheduler(name: string): Promise<void> {
     this.record('upsertJobScheduler', { name });
   }
+
+  async getJobScheduler(): Promise<undefined> {
+    return undefined;
+  }
 }
 
 export interface QueuedJob {

@@ -81,7 +81,7 @@ export class ScheduleWorker extends WorkerHost {
     if (!isManual && (!schedule.isActive || schedule.doneAt)) {
       return;
     }
-    if (!isManual && job.data.runAt !== undefined && job.data.runAt !== schedule.runAt?.getTime()) {
+    if (!isManual && (job.data.runAt ?? null) !== (schedule.runAt?.getTime() ?? null)) {
       return;
     }
 

@@ -163,7 +163,10 @@ export class ScheduleService implements OnApplicationBootstrap {
     tenantId: string,
     schedules: readonly StoredSchedule[]
   ): Promise<void> {
+    const existing = await this.findByEnvironment(projectEnvironmentId);
     for (const { timeZone, doneAt, ...schedule } of schedules) {
+      const replaced = existing.find((row) => row.name === schedule.name && row.kind !== schedule.kind);
+      if (replaced) await this.removeByEnvironment(projectEnvironmentId, replaced.id);
       await this.upsert(projectId, projectEnvironmentId, tenantId, schedule, {
         storedTimeZone: timeZone,
         storedDoneAt: doneAt,
@@ -472,6 +475,8 @@ export class ScheduleService implements OnApplicationBootstrap {
       await this.removeJobScheduler(schedule.id);
       return;
     }
+    const current = await this.queue.getJobScheduler(`schedule:${schedule.id}`);
+    if (current?.pattern === schedule.cronPattern && current.tz === schedule.timeZone) return;
     await this.queue.upsertJobScheduler(
       `schedule:${schedule.id}`,
       { pattern: schedule.cronPattern, tz: schedule.timeZone },

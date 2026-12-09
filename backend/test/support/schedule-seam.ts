@@ -39,6 +39,7 @@ export interface ClockEntry {
 export class FakeScheduleQueue {
   private readonly entries = new Map<string, ClockEntry>();
   private readonly jobs = new Map<string, QueuedJob>();
+  private readonly schedulerWrites = new Map<string, number>();
   private nextId = 1;
 
   async upsertJobScheduler(
@@ -48,6 +49,16 @@ export class FakeScheduleQueue {
   ): Promise<void> {
     defaultRepeatStrategy(Date.now(), repeat);
     this.entries.set(id, { id, pattern: repeat.pattern, tz: repeat.tz, job });
+    this.schedulerWrites.set(id, (this.schedulerWrites.get(id) ?? 0) + 1);
+  }
+
+  async getJobScheduler(id: string): Promise<{ key: string; pattern?: string; tz?: string } | undefined> {
+    const entry = this.entries.get(id);
+    return entry && { key: id, pattern: entry.pattern, tz: entry.tz };
+  }
+
+  schedulerWritesOf(scheduleId: string): number {
+    return this.schedulerWrites.get(`schedule:${scheduleId}`) ?? 0;
   }
 
   async removeJobScheduler(id: string): Promise<boolean> {
@@ -195,6 +206,7 @@ export interface ScheduleBackend {
   ) => ReturnType<ObservationSeam['app']['inject']>;
   fireClock: (scheduleId: string, slot?: number) => Promise<void>;
   fireClockWhile: (scheduleId: string, change: () => Promise<void>) => Promise<void>;
+  fireRecurringJobAfter: (scheduleId: string, change: () => Promise<void>) => Promise<void>;
   runWaitingJobs: () => Promise<void>;
   suspend: (project: ScheduledProject) => Promise<void>;
   wakeWhenAsked: (project: ScheduledProject, options?: { app: boolean }) => Promise<void>;
@@ -298,6 +310,14 @@ export async function startScheduleBackend(queue: FakeScheduleQueue, app: FakeAp
     queue.complete(started);
   }
 
+  async function fireRecurringJobAfter(scheduleId: string, change: () => Promise<void>): Promise<void> {
+    const waiting = queue.clockEntriesOf(scheduleId).filter((clock) => clock.pattern !== undefined);
+    await change();
+    for (const entry of waiting) {
+      await worker.process({ ...entry.job, opts: { prevMillis: (lastSlot += 60_000) } } as Job<ScheduleJobData>);
+    }
+  }
+
   async function runWaitingJobs(): Promise<void> {
     for (const job of queue.takeWaitingJobs()) await worker.process(job as unknown as Job<ScheduleJobData>);
   }
@@ -330,6 +350,7 @@ export async function startScheduleBackend(queue: FakeScheduleQueue, app: FakeAp
     manage,
     fireClock,
     fireClockWhile,
+    fireRecurringJobAfter,
     runWaitingJobs,
     suspend,
     wakeWhenAsked,

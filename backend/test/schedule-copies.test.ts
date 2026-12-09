@@ -203,6 +203,19 @@ describe('publishing Schedules', () => {
     ]);
   });
 
+  it('replaces a target Schedule whose kind changed in Development under the same name', async () => {
+    const report = await registered(project, nightlyReport);
+    await publish(report);
+    await backend.manage(project, 'DELETE', report.id);
+    const replacement = await registered(project, { ...emailDigest, name: nightlyReport.name });
+
+    await publish(replacement);
+
+    expect(await schedulesIn(project, live.environmentId)).toMatchObject([
+      { name: nightlyReport.name, kind: 'agent', prompt: emailDigest.prompt },
+    ]);
+  });
+
   it('never copies a Done Schedule, even when asked to', async () => {
     const launch = await registered(project, {
       name: 'launch-mail',

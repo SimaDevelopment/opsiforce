@@ -342,6 +342,17 @@ describe('the clock after the backend starts', () => {
     expect(queue.clockEntriesOf(paused.id)).toEqual([]);
   });
 
+  it('leaves a recurring Schedule’s clock untouched on restart, so a run that is already due still runs', async () => {
+    const project = await backend.createRunningProject();
+    await backend.register(project, nightlyReport);
+    const schedule = await backend.scheduleNamed(project, 'nightly-report');
+    const writes = queue.schedulerWritesOf(schedule.id);
+
+    await bootBackends(1);
+
+    expect(queue.schedulerWritesOf(schedule.id)).toBe(writes);
+  });
+
   it('leaves exactly one clock entry per active Schedule when two replicas start at once and one starts again', async () => {
     const project = await backend.createRunningProject();
     await backend.register(project, nightlyReport);

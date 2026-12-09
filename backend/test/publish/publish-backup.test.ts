@@ -292,6 +292,7 @@ describe('Publish backup', () => {
       upsertJobScheduler: async () => undefined,
       removeJobScheduler: async () => undefined,
       getJob: async () => undefined,
+      getJobScheduler: async () => undefined,
     } as never);
     const targetRecords = new TargetRecords(schedules, unused as never, unused as never);
     await schedules.upsert(
@@ -325,6 +326,7 @@ describe('Publish backup', () => {
       upsertJobScheduler: async () => undefined,
       removeJobScheduler: async () => undefined,
       getJob: async () => undefined,
+      getJobScheduler: async () => undefined,
       add: async () => undefined,
     } as never);
     const targetRecords = new TargetRecords(schedules, unused as never, unused as never);
@@ -365,6 +367,7 @@ describe('Publish backup', () => {
       upsertJobScheduler: async () => undefined,
       removeJobScheduler: async () => undefined,
       getJob: async () => undefined,
+      getJobScheduler: async () => undefined,
     } as never);
     const targetRecords = new TargetRecords(schedules, unused as never, unused as never);
     const oldRecords = {

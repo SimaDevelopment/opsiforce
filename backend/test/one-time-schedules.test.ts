@@ -294,6 +294,21 @@ describe('a one-time Schedule changed while its run is in progress', () => {
     expect((await backend.scheduleNamed(project, 'launch-mail')).status).toBe('done');
   });
 
+  it('does not run early from a recurring run that was waiting when it became a one-time Schedule', async () => {
+    const project = await backend.createRunningProject();
+    await backend.register(project, { name: 'launch-mail', cronPattern: '0 9 * * *', targetPath: '/api/launch' });
+    const schedule = await backend.scheduleNamed(project, 'launch-mail');
+    const runAt = inAnHour();
+
+    await backend.fireRecurringJobAfter(schedule.id, async () => {
+      const res = await backend.manage(project, 'PATCH', schedule.id, { runAt, cronPattern: null });
+      expect(res.statusCode).toBe(200);
+    });
+
+    expect(app.requests).toEqual([]);
+    expect(await backend.scheduleNamed(project, 'launch-mail')).toMatchObject({ runAt, status: 'active' });
+  });
+
   it('keeps a clock entry for a new run time the Agent registers', async () => {
     const project = await backend.createRunningProject();
     const schedule = await registeredOnce(project);
