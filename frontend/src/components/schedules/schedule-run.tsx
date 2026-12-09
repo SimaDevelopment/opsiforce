@@ -29,7 +29,9 @@ export function runGroupsOf(runs: ScheduleExecution[], schedule: Schedule): RunG
     else groups.push({ story, runs: [run] });
   }
   return groups.flatMap((group) =>
-    group.runs.length >= REPEATS_FOLDED_FROM ? [group] : group.runs.map((run) => ({ story: group.story, runs: [run] }))
+    group.runs.length >= REPEATS_FOLDED_FROM
+      ? [group]
+      : group.runs.map((run) => ({ story: runStoryOf(run, schedule), runs: [run] }))
   );
 }
 
@@ -179,7 +181,11 @@ export function RepeatedRuns(props: { group: RunGroup; schedule: Schedule }) {
           <ol class="divide-y divide-border border-l border-border pl-3">
             <For each={props.group.runs}>
               {(run) => (
-                <RunEntry run={run} story={{ ...props.group.story, summary: null }} schedule={props.schedule} />
+                <RunEntry
+                  run={run}
+                  story={{ ...runStoryOf(run, props.schedule), summary: null }}
+                  schedule={props.schedule}
+                />
               )}
             </For>
           </ol>
