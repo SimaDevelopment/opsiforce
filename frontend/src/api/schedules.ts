@@ -2,6 +2,8 @@ import { createMutation, useQueryClient } from '@tanstack/solid-query';
 import { createAppQuery } from '~/lib/create-app-query';
 import { scheduleApi, type Schedule, type UpdateScheduleDto } from './client';
 
+const CLOCK_REFRESH_MS = 30_000;
+
 export const scheduleKeys = {
   all: ['schedules'] as const,
   list: () => [...scheduleKeys.all, 'list'] as const,
@@ -16,6 +18,7 @@ export function useAllSchedules(options?: { enabled?: () => boolean }) {
   return createAppQuery(() => ({
     queryKey: scheduleKeys.list(),
     queryFn: () => scheduleApi.list(),
+    refetchInterval: CLOCK_REFRESH_MS,
     enabled: options?.enabled ? options.enabled() : true,
   }));
 }
@@ -27,6 +30,7 @@ export function useProjectEnvironmentSchedules(
   return createAppQuery(() => ({
     queryKey: scheduleKeys.forProjectEnvironment(projectEnvironmentId()),
     queryFn: () => scheduleApi.list({ projectEnvironmentId: projectEnvironmentId() }),
+    refetchInterval: CLOCK_REFRESH_MS,
     enabled: options?.enabled ? options.enabled() : true,
   }));
 }
@@ -35,6 +39,7 @@ export function useSchedule(scheduleId: () => string) {
   return createAppQuery(() => ({
     queryKey: scheduleKeys.detail(scheduleId()),
     queryFn: () => scheduleApi.get(scheduleId()),
+    refetchInterval: CLOCK_REFRESH_MS,
   }));
 }
 
@@ -42,6 +47,7 @@ export function useScheduleProjects(options?: { enabled?: () => boolean }) {
   return createAppQuery(() => ({
     queryKey: scheduleKeys.projects(),
     queryFn: () => scheduleApi.projects(),
+    refetchInterval: CLOCK_REFRESH_MS,
     enabled: options?.enabled ? options.enabled() : true,
   }));
 }
@@ -55,6 +61,7 @@ export function useScheduleRuns(schedule: () => Schedule | undefined, limit: () 
     },
     enabled: !!schedule(),
     placeholderData: (previous) => previous,
+    refetchInterval: CLOCK_REFRESH_MS,
   }));
 }
 
