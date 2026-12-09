@@ -14,6 +14,7 @@ import {
 import { PlatformPromptService } from '../agent-session/platform-prompt.service';
 import { Deadline } from '../common/deadline';
 import { lockScheduleDelivery, tryLockScheduleDelivery } from '../common/locks';
+import type { ProjectEnvironmentContext } from '../project-environment/project-environment.types';
 import { ScheduleService } from './schedule.service';
 import { ProjectService } from '../project/project.service';
 import { AppReadinessService } from '../project/app-readiness.service';
@@ -30,7 +31,6 @@ import {
 const APP_ANSWER_TIMEOUT_MS = 5 * 60 * 1000;
 const APP_STARTUP_TIMEOUT_MS = 120_000;
 const WOKEN_APP_RETRY_PAUSE_MS = 3_000;
-const APP_NOT_READY_STATUSES = new Set([502, 503]);
 const AGENT_WAKE_DEADLINE_MS = 120_000;
 const LATE_AFTER_MS = 60_000;
 const NOT_RUNNING_RUNS: Record<EnvironmentNotRunningState, ScheduleRun> = {
@@ -138,19 +138,20 @@ export class ScheduleWorker extends WorkerHost {
     const { schedule, trigger } = firing;
     const sameSession = schedule.session !== 'new';
     try {
-      const waiting = trigger === 'cron' ? await this.waitingFromLastRun(schedule) : null;
+      const deadline = Deadline.in(AGENT_WAKE_DEADLINE_MS);
+      const ready = await this.platformPrompts.wake(schedule.projectEnvironmentId, deadline);
+      const waiting = trigger === 'cron' ? await this.waitingFromLastRun(schedule, ready) : null;
       if (waiting) {
         await this.record(firing, { outcome: 'skipped', ...waiting });
         return;
       }
-      const delivered = await this.platformPrompts.send({
-        environmentId: schedule.projectEnvironmentId,
+      const delivered = await this.platformPrompts.send(ready, {
         text: schedule.prompt ?? '',
         sessionId: sameSession ? schedule.sessionId : null,
         newSessionTitle: schedule.name,
         sender: { kind: 'schedule', id: schedule.id, name: schedule.name },
         occurrence: { key: `schedule:${schedule.id}`, at: firing.slot },
-        deadline: Deadline.in(AGENT_WAKE_DEADLINE_MS),
+        deadline,
       });
       const replacedSession = sameSession && delivered.startedSession;
       if (replacedSession) await this.scheduleService.keepSession(schedule.id, delivered.sessionId);
@@ -173,19 +174,16 @@ export class ScheduleWorker extends WorkerHost {
   }
 
   private async waitingFromLastRun(
-    schedule: ScheduleRow
+    schedule: ScheduleRow,
+    ready: ProjectEnvironmentContext
   ): Promise<{ reason: ScheduleSkipReason; sessionId: string } | null> {
     const last = await this.scheduleService.lastDelivery(schedule.id);
     if (!last) return null;
     if (schedule.session === 'new') {
-      const active = await this.platformPrompts.isSessionActive(schedule.projectEnvironmentId, last.sessionId);
+      const active = await this.platformPrompts.isSessionActive(ready, last.sessionId);
       return active ? { reason: 'session-still-busy', sessionId: last.sessionId } : null;
     }
-    const waiting = await this.platformPrompts.isWaitingInInbox(
-      schedule.projectEnvironmentId,
-      last.sessionId,
-      last.messageId
-    );
+    const waiting = await this.platformPrompts.isWaitingInInbox(ready, last.sessionId, last.messageId);
     return waiting ? { reason: 'prompt-still-waiting', sessionId: last.sessionId } : null;
   }
 
@@ -223,9 +221,7 @@ export class ScheduleWorker extends WorkerHost {
 
   private async callWokenApp(routingId: string, schedule: ScheduleRow): Promise<Response> {
     try {
-      const response = await this.callApp(routingId, schedule);
-      if (!APP_NOT_READY_STATUSES.has(response.status)) return response;
-      await response.body?.cancel();
+      return await this.callApp(routingId, schedule);
     } catch (error) {
       if (!isConnectionRefused(error)) throw error;
     }

@@ -364,9 +364,9 @@ describe('at most one Prompt of a Schedule waits', () => {
     ]);
   });
 
-  it('wakes a suspended ProjectEnvironment once for the run, with no wake for the check', async () => {
+  it('wakes a suspended ProjectEnvironment once, then skips the run while the Prompt from before the stop still waits', async () => {
     const project = await backend.createRunningProject();
-    const { schedule } = await registeredInSession(project);
+    const { session, schedule } = await registeredInSession(project);
     await backend.fireClock(schedule.id);
     await backend.suspend(project);
     const wakesBefore = backend.pods.callsTo('waitForReady').length;
@@ -374,7 +374,11 @@ describe('at most one Prompt of a Schedule waits', () => {
     await Promise.all([backend.fireClock(schedule.id), backend.wakeWhenAsked(project, { app: false })]);
 
     expect(backend.pods.callsTo('waitForReady').length - wakesBefore).toBe(1);
-    expect((await backend.runsOf(project, schedule.id)).map((run) => run.outcome)).toEqual(['delivered', 'delivered']);
+    expect(await inboxOf(session.id)).toHaveLength(1);
+    expect(await backend.runsOf(project, schedule.id)).toMatchObject([
+      { outcome: 'skipped', reason: 'prompt-still-waiting', sessionId: session.id },
+      { outcome: 'delivered' },
+    ]);
   });
 
   it('sends on "Run now" even while the previous Prompt waits', async () => {

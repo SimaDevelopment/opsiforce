@@ -5,7 +5,6 @@ import type { ProjectEnvironmentContext } from '../project-environment/project-e
 import { ProjectEnvironmentService } from '../project-environment/project-environment.service';
 import { AgentSessionGateway } from './agent-session.gateway';
 import { EnvironmentNotRunning, PodTimeout } from './agent-session.errors';
-import { hasRunningPod } from '../project-environment/running-pod';
 import { PodOpencodeClient } from './pod-opencode.client';
 import { stableOpencodeId } from './stable-id';
 
@@ -16,7 +15,6 @@ export interface PromptSender {
 }
 
 export interface PlatformPrompt {
-  environmentId: string;
   text: string;
   sessionId: string | null;
   newSessionTitle: string;
@@ -44,11 +42,13 @@ export class PlatformPromptService {
     private readonly deliveryService: DeliveryService
   ) {}
 
-  async send(prompt: PlatformPrompt): Promise<DeliveredPrompt> {
-    const env = await this.projectEnvironments.findByIdOrNull(prompt.environmentId);
+  async wake(environmentId: string, deadline: Deadline): Promise<ProjectEnvironmentContext> {
+    const env = await this.projectEnvironments.findByIdOrNull(environmentId);
     if (!env) throw new EnvironmentNotRunning('not-found');
-    const ready = await this.gateway.wakeForConnection(env, prompt.deadline);
+    return this.gateway.wakeForConnection(env, deadline);
+  }
 
+  async send(ready: ProjectEnvironmentContext, prompt: PlatformPrompt): Promise<DeliveredPrompt> {
     const { sessionId, startedSession } = await this.sessionFor(ready, prompt);
     prompt.deadline.assertUnspent(budgetSpent);
     const sent = await this.pod.sendPrompt(
@@ -71,19 +71,12 @@ export class PlatformPromptService {
     return { sessionId, messageId: sent.id, startedSession };
   }
 
-  async isWaitingInInbox(environmentId: string, sessionId: string, messageId: string): Promise<boolean> {
-    if (!(await this.hasRunningPod(environmentId))) return false;
-    return (await this.pod.inboxIds(environmentId, sessionId, { timeoutMs: READ_TIMEOUT_MS })).includes(messageId);
+  async isWaitingInInbox(ready: ProjectEnvironmentContext, sessionId: string, messageId: string): Promise<boolean> {
+    return (await this.pod.inboxIds(ready.id, sessionId, { timeoutMs: READ_TIMEOUT_MS })).includes(messageId);
   }
 
-  async isSessionActive(environmentId: string, sessionId: string): Promise<boolean> {
-    if (!(await this.hasRunningPod(environmentId))) return false;
-    return (await this.pod.activeSessions(environmentId, READ_TIMEOUT_MS)).includes(sessionId);
-  }
-
-  private async hasRunningPod(environmentId: string): Promise<boolean> {
-    const env = await this.projectEnvironments.findByIdOrNull(environmentId);
-    return env !== null && hasRunningPod(env);
+  async isSessionActive(ready: ProjectEnvironmentContext, sessionId: string): Promise<boolean> {
+    return (await this.pod.activeSessions(ready.id, READ_TIMEOUT_MS)).includes(sessionId);
   }
 
   private async sessionFor(

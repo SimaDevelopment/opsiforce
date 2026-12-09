@@ -30,7 +30,7 @@ adrs: [0115]
 ### App Schedule run
 
 - An App Schedule's run happens inside the cluster: the worker wakes a suspended pod through the same path as a user opening the [Project](../../GLOSSARY.md), waits for readiness ([App Readiness](app-readiness.md)), calls the App's endpoint and records an execution with the App's status and latency. A call that gets no answer is recorded as failed with a reason code (`app-unreachable`, or `app-timeout` after five minutes) and the raw error.
-- When the run had to wake the environment and the call fails before the App answers (connection refused, or 502 or 503 from the pod), the worker pauses three seconds and calls once more, recording the second call's answer. The pod reports readiness only when it changes, so no second readiness wait is possible, and a run against an environment that was already running is called once.
+- When the run had to wake the environment and the connection is refused, so the request never reached the App, the worker pauses three seconds and calls once more, recording the second call's answer. Any HTTP answer, a 502 or 503 included, is recorded as it is and never called again, because the App may already have done the endpoint's work. The pod reports readiness only when it changes, so no second readiness wait is possible, and a run against an environment that was already running is called once.
 
 ### Managing
 

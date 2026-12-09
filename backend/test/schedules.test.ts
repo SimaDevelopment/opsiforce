@@ -256,13 +256,9 @@ describe('a run that wakes the ProjectEnvironment', () => {
     return { project, schedule };
   }
 
-  it.each([
-    ['a refused connection', () => backend.pods.refuseConnections(appPort(), 1)],
-    ['a 502', () => app.answerNext(502)],
-    ['a 503', () => app.answerNext(503)],
-  ])('calls the App again after %s and records the App’s answer once', async (_, failFirstCall) => {
+  it('calls the App again after a refused connection and records the App’s answer once', async () => {
     const { project, schedule } = await registeredOnSuspended();
-    failFirstCall();
+    backend.pods.refuseConnections(appPort(), 1);
 
     await Promise.all([backend.fireClock(schedule.id), backend.wakeWhenAsked(project)]);
 
@@ -272,13 +268,13 @@ describe('a run that wakes the ProjectEnvironment', () => {
     ]);
   });
 
-  it('records the failure once when the second call fails too', async () => {
+  it('calls the App once when it answers 503 after a wake, so the endpoint’s work is never repeated', async () => {
     const { project, schedule } = await registeredOnSuspended();
-    app.answerNext(503, 503);
+    app.answerNext(503);
 
     await Promise.all([backend.fireClock(schedule.id), backend.wakeWhenAsked(project)]);
 
-    expect(app.requests).toHaveLength(2);
+    expect(app.requests).toEqual([{ method: 'POST', path: '/api/report', body: '' }]);
     expect(await backend.runsOf(project, schedule.id)).toMatchObject([{ trigger: 'cron', statusCode: 503 }]);
   });
 
