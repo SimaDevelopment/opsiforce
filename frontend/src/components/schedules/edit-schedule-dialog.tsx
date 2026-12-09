@@ -123,7 +123,7 @@ export function EditScheduleDialog(props: {
     ...(isAgent() && prompt() !== s.prompt ? { prompt: prompt() } : {}),
     ...(isAgent() && session() !== s.session ? { session: session() } : {}),
     ...(timeForm() === 'repeats' && (s.runAt !== null || cron() !== s.cronPattern) ? { cronPattern: cron() } : {}),
-    ...(timeForm() === 'once' && runAt() !== storedRunAt() ? { runAt: runAt() } : {}),
+    ...(timeForm() === 'once' && (s.runAt === null || runAt() !== storedRunAt()) ? { runAt: runAt() } : {}),
   });
 
   return (

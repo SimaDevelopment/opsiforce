@@ -16,6 +16,7 @@ type Reason =
   | 'project-disabled'
   | 'prompt-still-waiting'
   | 'session-still-busy'
+  | 'previous-run-sending'
   | 'environment-failed'
   | 'environment-start-timeout'
   | 'project-missing'
@@ -26,7 +27,7 @@ type Reason =
   | 'session-started'
   | 'session-replaced';
 
-const SKIP_REASONS = new Set<string>(['project-disabled', 'prompt-still-waiting', 'session-still-busy']);
+const SKIP_REASONS = new Set<string>(['project-disabled', 'prompt-still-waiting', 'session-still-busy', 'previous-run-sending']);
 
 const LEGACY_REASONS: Record<string, Reason> = {
   'project disabled': 'project-disabled',
@@ -64,6 +65,11 @@ function reasonSentences(reason: Reason, schedule: RunSchedule): Sentences {
       return {
         summary: 'Skipped because the Session the last run started is still working or waiting for input.',
         advice: 'Open that Session to answer the Agent or let it finish.',
+      };
+    case 'previous-run-sending':
+      return {
+        summary: 'Skipped because the run before it was still sending its Prompt.',
+        advice: 'This happens when the Agent takes long to start. The next run sends again.',
       };
     case 'environment-failed':
       return {

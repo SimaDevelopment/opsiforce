@@ -312,6 +312,22 @@ describe('at most one Prompt of a Schedule waits', () => {
     ]);
   });
 
+  it('skips a run that starts while the run before it is still sending, so both never start a Session', async () => {
+    const project = await backend.createRunningProject();
+    await backend.register(project, emailDigest);
+    const schedule = await backend.scheduleNamed(project, 'email-digest');
+
+    await Promise.all([backend.fireClock(schedule.id, 60_000), backend.fireClock(schedule.id, 120_000)]);
+
+    expect(backend.seam.pod.requestsTo('session.prompt')).toHaveLength(1);
+    expect(
+      (await backend.runsOf(project, schedule.id)).map((run) => [run.outcome, run.reason]).sort()
+    ).toEqual([
+      ['delivered', 'session-started'],
+      ['skipped', 'previous-run-sending'],
+    ]);
+  });
+
   it('sends the next run once the previous Prompt has left the inbox, also while the Agent is still working on it', async () => {
     const project = await backend.createRunningProject();
     const { session, schedule } = await registeredInSession(project);

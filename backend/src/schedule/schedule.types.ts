@@ -30,7 +30,11 @@ export type ScheduleEdit = Record<string, unknown>;
 
 export type ScheduleTrigger = 'cron' | 'manual';
 
-export type ScheduleSkipReason = 'project-disabled' | 'prompt-still-waiting' | 'session-still-busy';
+export type ScheduleSkipReason =
+  | 'project-disabled'
+  | 'prompt-still-waiting'
+  | 'session-still-busy'
+  | 'previous-run-sending';
 
 export type ScheduleFailureReason =
   | 'environment-failed'

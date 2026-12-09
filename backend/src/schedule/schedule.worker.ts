@@ -13,6 +13,7 @@ import {
 } from '../agent-session/agent-session.errors';
 import { PlatformPromptService } from '../agent-session/platform-prompt.service';
 import { Deadline } from '../common/deadline';
+import { lockScheduleDelivery, tryLockScheduleDelivery } from '../common/locks';
 import { ScheduleService } from './schedule.service';
 import { ProjectService } from '../project/project.service';
 import { AppReadinessService } from '../project/app-readiness.service';
@@ -121,6 +122,19 @@ export class ScheduleWorker extends WorkerHost {
   }
 
   private async sendPrompt(firing: Firing): Promise<void> {
+    await db.transaction(async (tx) => {
+      if (firing.trigger === 'manual') {
+        await lockScheduleDelivery(tx, firing.schedule.id);
+      } else if (!(await tryLockScheduleDelivery(tx, firing.schedule.id))) {
+        await this.record(firing, { outcome: 'skipped', reason: 'previous-run-sending' });
+        return;
+      }
+      const schedule = await this.scheduleService.findOneRaw(firing.schedule.id);
+      if (schedule) await this.deliverPrompt({ ...firing, schedule });
+    });
+  }
+
+  private async deliverPrompt(firing: Firing): Promise<void> {
     const { schedule, trigger } = firing;
     const sameSession = schedule.session !== 'new';
     try {

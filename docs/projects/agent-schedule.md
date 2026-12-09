@@ -17,6 +17,7 @@ terms: [Agent Schedule]
 - With the choice "new", every run starts a new Session titled with the Schedule's name and sends there; the Schedule keeps no Session.
 - An edit on the Schedules page covers the Prompt, the time and the Session choice ([Schedule](schedule.md)). Changing the Session choice either way leaves the Schedule with no Session: "same" then starts one at its next run and keeps it, and "new" stops using the stored one.
 - At most one Prompt of an Agent Schedule waits: before a clock run sends, the worker asks the agent-session module about the last delivered run, and skips the run while that Prompt is still in the Session's inbox ("same") or while the Session that run started is still working or waiting for input ("new"). A skipped run sends nothing and is recorded as "Skipped" with its reason (`prompt-still-waiting` or `session-still-busy`) and the Session it waits on, so its history row opens that Session; "Run now" is never skipped.
+- One run of an Agent Schedule sends at a time, across every backend replica: the worker holds a per-Schedule Postgres advisory lock from a fresh read of the Schedule through the check, the send and storing the Session. A clock run that finds the lock taken is "Skipped" (`previous-run-sending`), so two overlapping runs never start two Sessions or queue two Prompts; "Run now" waits for the lock instead.
 - The check never wakes the pod: a suspended or starting environment has nothing waiting, so the run goes on to the send, which wakes it once.
 
 ## Edge cases
