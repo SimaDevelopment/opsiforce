@@ -79,6 +79,35 @@ describe('the Prompt stamp from prompted observations', () => {
     expect(await lastPromptAtOf(project)).toBeNull();
   });
 
+  it('leaves the sidebar order alone for a Prompt a Schedule sent', async () => {
+    const project = await seam.createRunningProject();
+    const newer = await createProject(seam.app, project.tenant, { title: 'Newer' });
+
+    const res = await seam.observe(project.gatewayKey, {
+      kind: 'prompted',
+      sessionId: 'ses_prompted',
+      root: true,
+      senderKind: 'schedule',
+    });
+
+    expect(res.statusCode).toBe(204);
+    expect(await lastPromptAtOf(project)).toBeNull();
+    expect(await sidebarOrderOf(project)).toEqual([newer, project.projectId]);
+  });
+
+  it('stamps a Prompt whose sender kind is not a Schedule', async () => {
+    const project = await seam.createRunningProject();
+
+    await seam.observe(project.gatewayKey, {
+      kind: 'prompted',
+      sessionId: 'ses_prompted',
+      root: true,
+      senderKind: 'person',
+    });
+
+    expect(await lastPromptAtOf(project)).not.toBeNull();
+  });
+
   it('turns a Builder chat started once its root session is prompted', async () => {
     const { tenant, member } = await seam.createRunningProject();
     await ensureBuiltInAgent(BUILDER_AGENT_SLUG);

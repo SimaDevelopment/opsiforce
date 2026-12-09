@@ -62,8 +62,8 @@ export function MultiSelect(props: Props) {
         {props.options.name}(s)
       </div>
       <DropdownMenu>
-        <DropdownMenuTrigger class="flex h-8 w-full items-center justify-between rounded-md border border-input bg-background px-2 py-1 text-xs transition-colors hover:bg-accent/50">
-          <div class="flex items-center gap-1 flex-wrap overflow-hidden min-w-0">
+        <DropdownMenuTrigger class="flex min-h-8 w-full items-center justify-between rounded-md border border-input bg-background px-2 py-1 text-xs transition-colors hover:bg-accent/50">
+          <div class="flex flex-1 items-center gap-1 flex-wrap min-w-0">
             <Show when={badges()} fallback={<span class="text-xs text-muted-foreground">All</span>}>
               {(items) => (
                 <For each={items()}>

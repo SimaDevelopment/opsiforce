@@ -20,6 +20,7 @@ export interface TrackedPublish extends TrackedBase {
   kind: 'publish';
   projectId: string;
   restores: boolean;
+  scheduleNames: string[];
   job: PublishJob | null;
 }
 
@@ -74,6 +75,7 @@ export interface JobDockApi {
     environmentId: string;
     environmentName: string;
     restores?: boolean;
+    scheduleNames?: string[];
   }) => void;
   trackDuplicate: (input: { projectId: string; title: string }) => void;
   trackExport: (input: { projectId: string; title: string; job: ExportJob }) => void;

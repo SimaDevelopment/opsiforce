@@ -66,7 +66,7 @@ func TestPromptCarriesTheSignedInSenderAndKeepsTheClientsMetadata(t *testing.T) 
 	var received []byte
 	upstream := promptUpstream(t, &received)
 
-	body := `{"text":"hello","metadata":{"agent":"build","opsiforce":{"sender":{"id":"mallory","name":"Mallory"}}}}`
+	body := `{"text":"hello","metadata":{"agent":"build","opsiforce":{"sender":{"kind":"schedule","id":"sch_1","name":"Nightly report"}}}}`
 	if code := sendThroughAgentProxy(t, upstream.URL, http.MethodPost, "/api/session/ses_1/prompt", body, signedInAlice()); code != http.StatusOK {
 		t.Fatalf("got %d want 200", code)
 	}
@@ -101,7 +101,7 @@ func TestPromptFromACallerWithoutASignedInUserLosesAClaimedSender(t *testing.T) 
 		var received []byte
 		upstream := promptUpstream(t, &received)
 
-		body := `{"text":"hello","metadata":{"agent":"build","opsiforce":{"sender":{"id":"mallory","name":"Mallory"}}}}`
+		body := `{"text":"hello","metadata":{"agent":"build","opsiforce":{"sender":{"kind":"schedule","id":"sch_1","name":"Nightly report"}}}}`
 		sendThroughAgentProxy(t, upstream.URL, http.MethodPost, "/api/session/ses_1/prompt", body, caller)
 
 		prompt := decodePrompt(t, received)

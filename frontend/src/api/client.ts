@@ -306,18 +306,47 @@ export interface Schedule {
   projectEnvironmentId: string;
   tenantId: string;
   name: string;
-  cronPattern: string;
+  kind: 'app' | 'agent';
+  cronPattern: string | null;
+  runAt: string | null;
+  doneAt: string | null;
+  status: 'active' | 'paused' | 'done';
   timeZone: string;
-  targetPath: string;
-  method: string;
+  targetPath: string | null;
+  method: string | null;
   body: unknown;
   headers: unknown;
+  prompt: string | null;
+  session: 'same' | 'new' | null;
+  sessionId: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  projectTitle?: string | null;
-  environmentName?: string | null;
-  isDefault?: boolean;
+  projectTitle: string | null;
+  environmentName: string | null;
+  isDefault: boolean | null;
+  nextRunAt: string | null;
+  lastRun: ScheduleLastRun | null;
+}
+
+export type ScheduleRunOutcome = 'delivered' | 'skipped' | 'failed';
+
+export interface ScheduleLastRun {
+  firedAt: string;
+  outcome: ScheduleRunOutcome | null;
+  reason: string | null;
+  statusCode: number | null;
+  late: boolean;
+  note: string | null;
+  error: string | null;
+}
+
+export interface ScheduleProject {
+  id: string;
+  title: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  environments: { id: string; name: string; isDefault: boolean }[];
 }
 
 export interface ScheduleExecution {
@@ -325,13 +354,22 @@ export interface ScheduleExecution {
   scheduleId: string;
   trigger: string;
   firedAt: string;
+  late: boolean;
+  outcome: ScheduleRunOutcome | null;
+  reason: string | null;
   statusCode: number | null;
   latencyMs: number | null;
+  sessionId: string | null;
+  messageId: string | null;
+  note: string | null;
   error: string | null;
 }
 
 export interface UpdateScheduleDto {
   cronPattern?: string;
+  runAt?: string;
+  prompt?: string;
+  session?: 'same' | 'new';
   targetPath?: string;
   method?: string;
   body?: unknown;
@@ -352,6 +390,8 @@ export const scheduleApi = {
     const qs = params.toString();
     return api.get<Schedule[]>(qs ? `/schedules?${qs}` : '/schedules');
   },
+  get: (scheduleId: string) => api.get<Schedule>(`/schedules/${scheduleId}`),
+  projects: () => api.get<ScheduleProject[]>('/schedules/projects'),
   update: (projectId: string, scheduleId: string, dto: UpdateScheduleDto) =>
     api.patch<Schedule>(`/projects/${projectId}/schedules/${scheduleId}`, dto),
   remove: (projectId: string, scheduleId: string) => api.delete<void>(`/projects/${projectId}/schedules/${scheduleId}`),

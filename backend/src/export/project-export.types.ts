@@ -1,4 +1,5 @@
 import type { RequestLogMode } from '../project/project.types';
+import type { ScheduleKind, SessionChoice } from '../schedule/schedule.types';
 
 export const PROJECT_EXPORT_QUEUE = 'project-export';
 
@@ -74,12 +75,18 @@ export interface ExportManifestAppDetails {
 
 export interface ExportManifestSchedule {
   name: string;
-  cronPattern: string;
+  kind?: ScheduleKind;
+  cronPattern: string | null;
+  runAt?: string | null;
+  doneAt?: string | null;
   timeZone: string;
-  targetPath: string;
-  method: string;
+  targetPath: string | null;
+  method: string | null;
   body: JsonValue;
   headers: Record<string, string> | null;
+  prompt?: string | null;
+  session?: SessionChoice | null;
+  sessionId?: string | null;
 }
 
 export interface ExportManifestAgent {

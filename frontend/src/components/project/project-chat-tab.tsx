@@ -10,6 +10,7 @@ import { DictationButton } from '~/components/dictation-button';
 import { WorkspaceFileLinks } from './workspace-file-links';
 import { OpencodeOverrides } from './opencode-overrides';
 import { MessageLabels } from './message-labels';
+import { ScheduleSenderLinks } from './schedule-sender-links';
 import { ProjectConnecting } from './project-states';
 import { createProxyPlatform } from './platform';
 
@@ -108,6 +109,7 @@ export function ProjectChatTab(props: ProjectChatTabProps) {
           </>
         }
       />
+      <ScheduleSenderLinks host={host} />
       <WorkspaceFileLinks
         projectId={props.projectId}
         environmentId={props.environmentId}

@@ -65,6 +65,8 @@ export function EnvManageRow(props: EnvManageRowProps) {
   const canEditUrl = () => props.canEditAppDetails && env().hasApp;
   const showDomains = () => props.customDomainsOffered && env().hasApp && env().publicUrl !== null;
 
+  const publishLabel = () => (env().deployedCommitSha !== null ? 'Publish update' : 'Publish');
+
   const manageableBackup = () => (props.canPublish ? props.backup : null);
 
   const appRunning = () => (isDevelopment() ? props.hasApp : env().deployedCommitSha !== null);
@@ -85,7 +87,7 @@ export function EnvManageRow(props: EnvManageRowProps) {
     >
       <span class="flex min-w-0 items-center gap-1.5">
         <Check class={cn('h-3.5 w-3.5 shrink-0 text-primary', !props.active && 'invisible')} />
-        <span class="truncate text-xs font-semibold text-foreground" title={env().name}>
+        <span class="min-w-0 break-words text-xs font-semibold text-foreground" title={env().name}>
           {env().name}
         </span>
       </span>
@@ -117,9 +119,15 @@ export function EnvManageRow(props: EnvManageRowProps) {
       </div>
       <div class="flex shrink-0 items-center gap-1.5 justify-self-end" onClick={(e) => e.stopPropagation()}>
         <Show when={showPublish()}>
-          <Button size="sm" variant="outline" class="h-7 px-2.5" onClick={() => props.onPublish()}>
+          <Button
+            size="sm"
+            variant="outline"
+            class="h-7 px-2.5"
+            aria-label={publishLabel()}
+            onClick={() => props.onPublish()}
+          >
             <Rocket class="h-3.5 w-3.5" />
-            {env().deployedCommitSha !== null ? 'Publish update' : 'Publish'}
+            <span class="max-sm:hidden">{publishLabel()}</span>
           </Button>
         </Show>
         <DropdownMenu>

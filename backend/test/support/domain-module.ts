@@ -16,6 +16,7 @@ import { SkillRepository } from '../../src/store/skill.repository';
 import { SkillService } from '../../src/store/skill.service';
 import { AgentConnectionService } from '../../src/agent-session/agent-connection.service';
 import { AgentSessionGateway } from '../../src/agent-session/agent-session.gateway';
+import { PlatformPromptService } from '../../src/agent-session/platform-prompt.service';
 import { PodOpencodeClient } from '../../src/agent-session/pod-opencode.client';
 import { AgentUpdateK8sService } from '../../src/agent-update/agent-update.k8s.service';
 import { AgentUpdateService } from '../../src/agent-update/agent-update.service';
@@ -121,6 +122,7 @@ const REAL_SERVICES = [
   Mailer,
   ModelProvidersService,
   PermissionGuard,
+  PlatformPromptService,
   PodOpencodeClient,
   PodReloadClient,
   ProjectEnvironmentService,

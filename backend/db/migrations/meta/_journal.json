@@ -694,6 +694,34 @@
       "when": 1792200005005,
       "tag": "0098_publish-backups",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1792200006005,
+      "tag": "0099_agent-schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1792200007005,
+      "tag": "0100_one-time-schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1792200008005,
+      "tag": "0101_schedule-run-reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1792200009005,
+      "tag": "0102_project-schedules-tenant-index",
+      "breakpoints": true
     }
   ]
 }

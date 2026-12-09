@@ -1,0 +1,1 @@
+CREATE INDEX "project_schedules_tenant_id_created_at_idx" ON "project_schedules" USING btree ("tenant_id","created_at");

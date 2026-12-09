@@ -14,7 +14,7 @@ import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import crypto from 'crypto';
 import path from 'node:path';
 import { db } from '../../db';
-import { projectDuplicateJobs, projectEnvironments, projectPublishJobs, projectSchedules } from '../../db/schema';
+import { projectDuplicateJobs, projectEnvironments, projectPublishJobs } from '../../db/schema';
 import { readEnvJson } from '../common/env-file';
 import { ProjectConfigurationBackups, ProjectConfigurationCarry } from '../external-services';
 import type { TargetRecordsSnapshot } from './target-records';
@@ -38,6 +38,7 @@ import {
   PublishTarget,
 } from './publish.types';
 import { holdsAppData } from './app-data';
+import { scheduleChoices } from './published-schedules';
 import { PublishCancellations } from './publish-cancellations';
 import { ProjectEventsService } from '../project/project-events.service';
 import { PublishBackups } from '../publish-backup/publish-backups';
@@ -160,12 +161,7 @@ export class PublishService implements OnApplicationBootstrap {
       };
     });
 
-    const devSchedules = await db
-      .select({ id: projectSchedules.id, name: projectSchedules.name })
-      .from(projectSchedules)
-      .where(eq(projectSchedules.projectEnvironmentId, this.projectEnvironmentService.defaultEnvironmentId(projectId)));
-
-    const schedules = devSchedules.map((s) => ({ id: s.id, name: s.name, selected: true }));
+    const schedules = await scheduleChoices(devEnv.id, instance?.id ?? null);
 
     const services = (await this.projectConfigurationCarry.choices(devEnv.id, instance?.id ?? null)).map((choice) => ({
       id: choice.id,

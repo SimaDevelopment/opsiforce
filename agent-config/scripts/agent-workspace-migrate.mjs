@@ -450,6 +450,14 @@ async function loadMigrations(context) {
   return migrations.sort((a, b) => a.migration.id.localeCompare(b.migration.id))
 }
 
+async function lacksCommandFolder(context, operations) {
+  for (const operation of operations) {
+    if (operation?.type !== "command") continue
+    if (!(await exists(path.join(context.workspace, operation.cwd || ".")))) return true
+  }
+  return false
+}
+
 async function applyWorkspaceMigrations(context, summary, alreadyApplied) {
   for (const item of await loadMigrations(context)) {
     const migration = item.migration
@@ -458,6 +466,10 @@ async function applyWorkspaceMigrations(context, summary, alreadyApplied) {
       continue
     }
     const operations = Array.isArray(migration.operations) ? migration.operations : []
+    if (await lacksCommandFolder(context, operations)) {
+      summary.skippedMigrations.push(migration.id)
+      continue
+    }
     const conflictsBefore = summary.conflicts.length
     try {
       for (const operation of operations) {

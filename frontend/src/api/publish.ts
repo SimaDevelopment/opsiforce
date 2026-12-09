@@ -36,6 +36,7 @@ export interface PublishFormVariable {
 export interface PublishFormSchedule {
   id: string;
   name: string;
+  kind: 'app' | 'agent';
   selected: boolean;
 }
 

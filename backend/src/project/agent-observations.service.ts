@@ -30,7 +30,8 @@ export class AgentObservationsService {
         if (typeof requestId === 'string') this.agentStatus.inputResolved(env.projectId, env.environmentId, requestId);
         return;
       case 'prompted':
-        if (root === true) await this.projects.stampLastPromptByEnvId(env.environmentId);
+        if (root === true && observation.senderKind !== 'schedule')
+          await this.projects.stampLastPromptByEnvId(env.environmentId);
         return;
       case 'titled': {
         const title = meaningfulTitle(observation.title);

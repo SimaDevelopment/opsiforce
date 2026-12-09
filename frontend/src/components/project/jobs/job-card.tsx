@@ -21,17 +21,11 @@ export function JobCard(props: JobCardProps) {
 
   return (
     <div
-      class={cn(
-        'of-job pointer-events-auto relative w-72 cursor-pointer animate-in fade-in-0 slide-in-from-bottom-2'
-      )}
+      class={cn('of-job pointer-events-auto relative w-72 cursor-pointer animate-in fade-in-0 slide-in-from-bottom-2')}
       style={{
         // the phase is carried by a rail at the top edge, so a glance down the
         // dock reads as a list of states rather than a list of cards
-        '--job-color': isFailed()
-          ? 'var(--job-failed)'
-          : isDone()
-            ? 'var(--job-done)'
-            : 'var(--job-running)',
+        '--job-color': isFailed() ? 'var(--job-failed)' : isDone() ? 'var(--job-done)' : 'var(--job-running)',
       }}
       role="button"
       tabIndex={0}
@@ -74,6 +68,10 @@ export function JobCard(props: JobCardProps) {
 
           <Show when={!isTerminal()}>
             <p class="mt-0.5 text-xs text-muted-foreground">{display().stepLabel}</p>
+          </Show>
+
+          <Show when={isDone() && display().summary}>
+            {(summary) => <p class="mt-0.5 line-clamp-3 break-words text-xs text-muted-foreground">{summary()}</p>}
           </Show>
 
           <Show when={isFailed() && display().error}>

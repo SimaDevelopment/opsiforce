@@ -3,9 +3,13 @@
 .oc-chat-only [data-slot='home-panel'] > div:last-child,
 .oc-chat-only [data-component='home-session-project-name'],
 .oc-chat-only [data-component='new-session-wordmark'],
-.oc-chat-only [data-component='new-session'] [data-action='prompt-project'],
-.oc-chat-only [data-component='new-session'] div:has(> [data-action='prompt-project']):not(:has([data-component='composer-editor'])),
+.oc-chat-only [data-slot='new-session-composer'] > div:has([data-action='prompt-project']),
 .oc-chat-only [data-component='new-session-tip'],
+.oc-chat-only [data-component='tooltip-v2-trigger']:has(> button[aria-label='Automations']),
+.oc-chat-only button[aria-label='Automations'],
+.oc-chat-only [data-action='vertical-tabs-automations'],
+.oc-chat-only [data-action='home-automations'],
+.oc-chat-only [data-component='composer-suggestions'] [data-suggestion-id='automations.open'],
 .oc-chat-only button[aria-label='More options'],
 .oc-chat-only button[aria-label='Session details'],
 .oc-chat-only div[data-session-title] h1,
@@ -153,6 +157,43 @@
   font: var(--text-ui-med);
   font-size: 9px;
   line-height: 1;
+}
+
+.oc-chat-only [data-component='user-message'][data-message-sender][data-message-sender-kind='schedule']::after {
+  content: '';
+  border-radius: 0;
+  background: var(--ink-accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.2'/%3E%3Cpath d='M8 4.6V8l2.4 1.6'/%3E%3C/svg%3E")
+    center / 14px no-repeat;
+}
+
+.oc-chat-only [data-component='user-message'] > a[data-message-sender-link] {
+  position: absolute;
+  position-anchor: --message-sender;
+  left: anchor(left);
+  top: anchor(top);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  overflow: hidden;
+  color: transparent;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+
+.oc-chat-only [data-component='user-message'] > a[data-message-sender-link]:focus-visible {
+  outline: 2px solid var(--border-focus, currentColor);
+  outline-offset: 1px;
+}
+
+.oc-chat-only [data-component='user-message'][data-message-sender]:has(> a[data-message-sender-link])::before {
+  color: var(--v2-text-text-base, inherit);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 2px;
+}
+
+.oc-chat-only [data-component='user-message'][data-message-sender]:has(> a[data-message-sender-link]:hover)::before {
+  text-decoration-color: currentColor;
 }
 
 .oc-chat-only [data-component='user-message'] [data-slot='user-message-copy-wrapper'] {

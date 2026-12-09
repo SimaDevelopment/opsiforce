@@ -41,6 +41,7 @@ export default defineConfig(({ mode }) => ({
     // `@import` itself rather than going through the plugin above, so the
     // stylesheet patterns from each package's exports map are mirrored here.
     alias: [
+      { find: "@/index.css", replacement: path.join(OC_PACKAGES_ROOT, "app/src/index.css") + "?inline" },
       { find: "@/", replacement: path.join(OC_PACKAGES_ROOT, "app/src") + "/" },
       { find: "~/", replacement: path.resolve(import.meta.dirname, "src") + "/" },
       {

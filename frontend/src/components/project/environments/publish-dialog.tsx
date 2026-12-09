@@ -1,7 +1,8 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, type JSX } from 'solid-js';
 import { toast } from '~/lib/toast';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Badge } from '~/components/ui/badge';
+import { ScheduleKindBadge } from '~/components/schedule-badge';
 import { Button } from '~/components/ui/button';
 import { ConfirmDialog } from '~/components/ui/confirm-dialog';
 import { Skeleton } from '~/components/ui/skeleton';
@@ -25,7 +26,13 @@ type VariableGroupId = 'fresh' | 'custom' | 'same';
 
 const DEFAULT_OPEN_GROUPS: Record<VariableGroupId, boolean> = { fresh: true, custom: true, same: false };
 
-function ChoiceRow(props: { label: string; hint?: string; checked: boolean; onChange: (checked: boolean) => void }) {
+function ChoiceRow(props: {
+  label: string;
+  mark?: JSX.Element;
+  hint?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
   return (
     <label class="flex cursor-pointer items-center gap-2.5 rounded-md border border-border px-2.5 py-2 transition-colors hover:bg-accent/50">
       <input
@@ -34,9 +41,12 @@ function ChoiceRow(props: { label: string; hint?: string; checked: boolean; onCh
         onChange={(e) => props.onChange(e.currentTarget.checked)}
         class="h-3.5 w-3.5 shrink-0 rounded border-input text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       />
-      <span class="min-w-0 flex-1 truncate text-xs text-foreground">{props.label}</span>
+      <span class="min-w-0 truncate text-xs text-foreground">{props.label}</span>
+      {props.mark}
       <Show when={props.hint}>
-        <span class="min-w-0 max-w-[55%] truncate text-right text-[0.6875rem] text-muted-foreground">{props.hint}</span>
+        <span class="ml-auto min-w-0 max-w-[55%] truncate text-right text-[0.6875rem] text-muted-foreground">
+          {props.hint}
+        </span>
       </Show>
     </label>
   );
@@ -208,6 +218,9 @@ export function PublishDialog(props: PublishDialogProps) {
         projectId: projectId(),
         environmentId: id,
         environmentName: target.name,
+        scheduleNames: formSchedules()
+          .filter((schedule) => scheduleSelection()[schedule.id])
+          .map((schedule) => schedule.name),
       });
       close();
     } catch (err) {
@@ -277,12 +290,16 @@ export function PublishDialog(props: PublishDialogProps) {
 
   const schedulesPanel = () => (
     <div class="space-y-2">
-      <p class="text-xs text-muted-foreground">Choose which schedules run in this environment.</p>
+      <p class="text-xs text-muted-foreground">
+        Choose which Schedules run in this Environment. Agent Schedules start unchecked unless this Environment already
+        has them.
+      </p>
       <div class="space-y-1">
         <For each={formSchedules()}>
           {(schedule) => (
             <ChoiceRow
               label={schedule.name}
+              mark={<ScheduleKindBadge kind={schedule.kind} />}
               checked={scheduleSelection()[schedule.id] ?? false}
               onChange={(checked) => setScheduleSelection((prev) => ({ ...prev, [schedule.id]: checked }))}
             />
@@ -406,7 +423,7 @@ export function PublishDialog(props: PublishDialogProps) {
 
                     <Show when={formVariables().length === 0 && formSchedules().length === 0}>
                       <p class="rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
-                        No variables or schedules to configure.{' '}
+                        No variables or Schedules to configure.{' '}
                         {data().isFirstPublish
                           ? 'This is the first publish to this environment.'
                           : 'Publishing again updates the running app.'}

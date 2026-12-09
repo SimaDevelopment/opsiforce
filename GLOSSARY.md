@@ -322,7 +322,7 @@ Whether a chat in a ProjectEnvironment is held on its user — the Agent asked f
 _Avoid_: Blocked, Paused (suggest the run stopped; it is still Working)
 
 **Prompt**:
-The single chat input a user composes and sends to the Agent — one turn's worth of instruction. Sending a Prompt is the canonical act of interacting with a Project's Agent, distinct from merely viewing or navigating the Project. A Prompt sent while the Agent is already working is either _steered_ (folded into the running turn) or _queued_ (starts the next turn once the Agent is idle); a queued Prompt waits until a new turn begins.
+The single chat input a user composes and sends to the Agent — one turn's worth of instruction. Sending a Prompt is the canonical act of interacting with a Project's Agent, distinct from merely viewing or navigating the Project. A Prompt sent while the Agent is already working is either _steered_ (folded into the running turn) or _queued_ (starts the next turn once the Agent is idle); a queued Prompt waits until a new turn begins. An **Agent Schedule** sends the Prompt a user or the Agent stored in it, always queued.
 _Avoid_: Message (ambiguous — also covers the Agent's reply); Query, Command
 
 **Dictation**:
@@ -330,7 +330,7 @@ Speaking into the chat instead of typing — a recording made from the prompt's 
 _Avoid_: Voice message (implies the audio itself is attached or kept); Voice chat, Speech-to-text (the mechanism, not the feature); Transcription (the backend step, not the user-facing act)
 
 **Session**:
-An OpenCode conversation in a ProjectEnvironment — a durable thread of Prompts and Agent replies. Each environment has one primary Session, the thread every surface shares: "prompting a Project" means prompting it, a program connecting through the public API and any channel wired to the Project read and write it, and an untitled Project takes its name from it. The platform resolves and remembers the binding during a Connection; a caller never has to pick it. A user may open more Sessions beside it from the chat, and a native client can create them; they share the environment's workspace, start on the Project's Agent, and nothing the platform sends is routed to them.
+An OpenCode conversation in a ProjectEnvironment — a durable thread of Prompts and Agent replies. Each environment has one primary Session, the thread every surface shares: "prompting a Project" means prompting it, a program connecting through the public API and any channel wired to the Project read and write it, and an untitled Project takes its name from it. The platform resolves and remembers the binding during a Connection; a caller never has to pick it. A user may open more Sessions beside it from the chat, and a native client can create them; they share the environment's workspace and start on the Project's Agent. The only thing the platform sends to them is the Prompt of an **Agent Schedule**, which can also open a new Session for each run.
 _Avoid_: Chat, Conversation, Thread (non-canonical); Run (Trello shorthand for a Project)
 
 **Connection**:
@@ -570,8 +570,16 @@ _Avoid_: Service bundle, Service package; service.json (the Service manifest alo
 ### Schedules
 
 **Schedule**:
-A recurring cron job an agent registers against an endpoint in the App, owned by **one ProjectEnvironment** — it fires only against that environment's running App. Publishing copies Development's chosen schedules into the target environment, so a same-named schedule can exist and fire **independently** in several environments (the copies are intentional, not duplicates).
-_Avoid_: Cron job (the mechanism, not the domain concept); Job (collides with BullMQ jobs and publish jobs)
+Work an Agent registers to run on a clock, owned by **one ProjectEnvironment** — recurring, or one-time, which runs once and then stays listed as Done. Every Schedule is an **App Schedule** or an **Agent Schedule**. Publishing copies Development's chosen Schedules into the target environment, so a same-named Schedule can exist and run **independently** in several environments (the copies are intentional, not duplicates).
+_Avoid_: Cron job (the mechanism, not the domain concept); Job (collides with BullMQ jobs and publish jobs); Automation (OpenCode's own scheduler, which the platform keeps off); Task, Scheduled task, Routine
+
+**App Schedule**:
+A **Schedule** that calls an endpoint in the App — it runs only against its ProjectEnvironment's running App, and no model takes part.
+_Avoid_: API schedule, Endpoint schedule, Cron schedule
+
+**Agent Schedule**:
+A **Schedule** that sends a stored **Prompt** to its ProjectEnvironment's Agent, either into the same **Session** each run, so the runs share one history, or into a new Session each run. The Prompt names the Schedule as its sender, not a user.
+_Avoid_: Session schedule, Prompt schedule (they name the delivery, not who does the work); Scheduled session, Agent automation
 
 ### Public API
 

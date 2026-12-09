@@ -3,7 +3,7 @@ import { Public } from '../tenant/tenant.decorator';
 import { GatewayAuthGuard } from '../gateway/gateway-auth.guard';
 import { ScheduleService } from './schedule.service';
 import type { GatewayRequest } from '../gateway/gateway-key.service';
-import type { CreateScheduleDto } from './schedule.types';
+import { scheduleRequestOf } from './schedule-request';
 
 @Public()
 @UseGuards(GatewayAuthGuard)
@@ -12,18 +12,15 @@ export class ScheduleAgentController {
   constructor(private readonly scheduleService: ScheduleService) {}
 
   @Post()
-  async upsert(@Body() dto: CreateScheduleDto, @Req() req: GatewayRequest) {
+  async upsert(@Body() body: unknown, @Req() req: GatewayRequest) {
     const { projectId, projectEnvironmentId, tenantId } = req.gatewayContext;
-
-    if (!dto.name || !dto.cronPattern || !dto.targetPath) {
-      throw new BadRequestException('Missing required fields: name, cronPattern, targetPath');
-    }
+    const dto = scheduleRequestOf(body);
 
     if (!tenantId) {
-      throw new BadRequestException('Schedules require a claimed project');
+      throw new BadRequestException('Schedules can be registered only for a claimed Project.');
     }
 
-    return this.scheduleService.upsert(projectId, projectEnvironmentId ?? projectId, tenantId, dto);
+    return this.scheduleService.register(projectId, projectEnvironmentId ?? projectId, tenantId, dto);
   }
 
   @Get()

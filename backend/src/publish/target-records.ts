@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { EnvironmentSkillsService } from '../delivery/environment-skills';
 import { ProjectConfigurationBackups, type StoredProjectConfiguration } from '../external-services';
 import { ScheduleService, type StoredSchedule } from '../schedule/schedule.service';
+import type { AppScheduleDto } from '../schedule/schedule.types';
+import { scheduleDtoOf, type ScheduleRow } from '../schedule/stored-schedule';
 import type { PublishReportLine } from './publish.types';
 
 export interface TargetRecordsSnapshot {
@@ -31,16 +33,7 @@ export class TargetRecords {
       this.configurations.storedIn(projectEnvironmentId),
     ]);
     return {
-      schedules: schedules.map((schedule) => ({
-        name: schedule.name,
-        cronPattern: schedule.cronPattern,
-        targetPath: schedule.targetPath,
-        method: schedule.method,
-        body: schedule.body ?? undefined,
-        headers: isStringRecord(schedule.headers) ? schedule.headers : undefined,
-        isActive: schedule.isActive,
-        timeZone: schedule.timeZone,
-      })),
+      schedules: schedules.map(storedAsIs),
       switchedOffSkills: switchedOffSkills.map((skill) => ({
         ...skill,
         switchedOffAt: skill.switchedOffAt.toISOString(),
@@ -51,7 +44,7 @@ export class TargetRecords {
 
   async putBack(target: RecordsTarget, records: TargetRecordsSnapshot): Promise<PublishReportLine[]> {
     const { projectId, projectEnvironmentId, tenantId } = target;
-    await this.schedules.setForEnvironment(projectId, projectEnvironmentId, tenantId, records.schedules);
+    await this.schedules.setForEnvironment(projectId, projectEnvironmentId, tenantId, records.schedules.map(withKind));
     const skillLines = await this.skills.switchedOffSetTo(
       projectEnvironmentId,
       records.switchedOffSkills.map((skill) => ({ ...skill, switchedOffAt: new Date(skill.switchedOffAt) }))
@@ -60,7 +53,12 @@ export class TargetRecords {
   }
 }
 
-export function isStringRecord(value: unknown): value is Record<string, string> {
-  if (!value || typeof value !== 'object') return false;
-  return Object.values(value).every((entry) => typeof entry === 'string');
+function storedAsIs(row: ScheduleRow): StoredSchedule {
+  const dto = scheduleDtoOf(row);
+  const asStored = { timeZone: row.timeZone, doneAt: row.doneAt?.toISOString() ?? null };
+  return dto.kind === 'agent' ? { ...dto, sessionId: row.sessionId, ...asStored } : { ...dto, ...asStored };
+}
+
+function withKind(schedule: StoredSchedule): StoredSchedule {
+  return 'kind' in schedule ? schedule : { ...(schedule as Omit<AppScheduleDto, 'kind'>), kind: 'app' };
 }

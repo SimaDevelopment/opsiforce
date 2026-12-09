@@ -17,7 +17,7 @@ Watches opencode and tells the backend what it saw. It registers **no hooks**, o
 | `session.execution.succeeded` / `interrupted` (any reason) | `{ kind: "run.ended", sessionId }` |
 | `session.execution.failed` | `{ kind: "run.ended", sessionId, error: { type, status } }`, copied from opencode's `SessionError`; `status` only when the error has one |
 | `session.renamed` | `{ kind: "titled", sessionId, root, title }` |
-| `session.inbox.enqueued` with `item.type === "user"` | `{ kind: "prompted", sessionId, root }` |
+| `session.inbox.enqueued` with `item.type === "user"` | `{ kind: "prompted", sessionId, root, senderKind? }` (`senderKind` is the Prompt's `metadata.opsiforce.sender.kind`, when it names one) |
 | `permission.asked` | `{ kind: "input.requested", sessionId, requestId: id, input: "permission" }` |
 | `form.created` | `{ kind: "input.requested", sessionId: form.sessionID, requestId: form.id, input: "question" }` |
 | `permission.replied` | `{ kind: "input.resolved", sessionId, requestId: requestID }` |

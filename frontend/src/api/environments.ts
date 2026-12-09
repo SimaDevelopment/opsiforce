@@ -2,6 +2,7 @@ import { createMutation, useQueryClient } from '@tanstack/solid-query';
 import { createAppQuery } from '~/lib/create-app-query';
 import { api } from './client';
 import { projectKeys } from './projects';
+import { scheduleKeys } from './schedules';
 
 export type ProjectEnvironmentStatus =
   | 'starting'
@@ -166,6 +167,7 @@ export function useDeleteProjectEnvironment() {
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: environmentKeys.forProject(vars.projectId) });
       qc.invalidateQueries({ queryKey: projectKeys.all });
+      qc.invalidateQueries({ queryKey: scheduleKeys.all });
     },
   }));
 }
