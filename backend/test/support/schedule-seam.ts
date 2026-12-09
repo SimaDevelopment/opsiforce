@@ -41,6 +41,7 @@ export class FakeScheduleQueue {
   private readonly jobs = new Map<string, QueuedJob>();
   private readonly schedulerWrites = new Map<string, number>();
   private nextId = 1;
+  claimWaitingJob: ((job: QueuedJob) => Promise<void>) | null = null;
 
   async upsertJobScheduler(
     id: string,
@@ -82,6 +83,11 @@ export class FakeScheduleQueue {
         timestamp: Date.now(),
         state: delay > 0 ? 'delayed' : 'waiting',
       });
+      const added = this.jobs.get(id);
+      if (added?.state === 'waiting' && this.claimWaitingJob) {
+        added.state = 'completed';
+        await this.claimWaitingJob(added);
+      }
     }
     return { id };
   }
@@ -208,6 +214,7 @@ export interface ScheduleBackend {
   fireClockWhile: (scheduleId: string, change: () => Promise<void>) => Promise<void>;
   fireRecurringJobAfter: (scheduleId: string, change: () => Promise<void>) => Promise<void>;
   runWaitingJobs: () => Promise<void>;
+  runJobsAsSoonAsQueued: <T>(during: () => Promise<T>) => Promise<T>;
   suspend: (project: ScheduledProject) => Promise<void>;
   wakeWhenAsked: (project: ScheduledProject, options?: { app: boolean }) => Promise<void>;
   close: () => Promise<void>;
@@ -322,6 +329,15 @@ export async function startScheduleBackend(queue: FakeScheduleQueue, app: FakeAp
     for (const job of queue.takeWaitingJobs()) await worker.process(job as unknown as Job<ScheduleJobData>);
   }
 
+  async function runJobsAsSoonAsQueued<T>(during: () => Promise<T>): Promise<T> {
+    queue.claimWaitingJob = (job) => worker.process(job as unknown as Job<ScheduleJobData>);
+    try {
+      return await during();
+    } finally {
+      queue.claimWaitingJob = null;
+    }
+  }
+
   async function suspend(project: ScheduledProject): Promise<void> {
     await pods.deletePod(pods.assignedPodName(project.environmentId));
     await seam.app.get(ProjectEnvironmentService).patch(project.environmentId, { status: ProjectStatus.Suspended });
@@ -352,6 +368,7 @@ export async function startScheduleBackend(queue: FakeScheduleQueue, app: FakeAp
     fireClockWhile,
     fireRecurringJobAfter,
     runWaitingJobs,
+    runJobsAsSoonAsQueued,
     suspend,
     wakeWhenAsked,
     close: () => seam.close(),

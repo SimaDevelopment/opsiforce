@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { db } from '../../db';
-import type { DbExecutor } from '../common/locks';
+import { lockScheduleClock, type DbExecutor } from '../common/locks';
 import {
   projectSchedules,
   scheduleExecutions,
@@ -345,15 +345,16 @@ export class ScheduleService implements OnApplicationBootstrap {
   }
 
   async update(scheduleId: string, tenantId: string, edit: ScheduleEdit) {
-    const updated = await db.transaction(async (tx) => {
+    const { updated, previousRunAt } = await db.transaction(async (tx) => {
       const [schedule] = await tx
         .select()
         .from(projectSchedules)
         .where(and(eq(projectSchedules.id, scheduleId), eq(projectSchedules.tenantId, tenantId)))
         .for('update');
       if (!schedule) throw new NotFoundException(`Schedule ${scheduleId} not found`);
-      return this.applyEdit(tx, schedule, edit);
+      return { updated: await this.applyEdit(tx, schedule, edit), previousRunAt: schedule.runAt };
     });
+    await this.syncSavedClock(scheduleId, previousRunAt);
     this.logger.log(`Updated schedule ${scheduleId}`);
     return updated;
   }
@@ -378,9 +379,15 @@ export class ScheduleService implements OnApplicationBootstrap {
       })
       .where(eq(projectSchedules.id, schedule.id))
       .returning();
-
-    await this.syncClock(updated, schedule.runAt);
     return updated;
+  }
+
+  private async syncSavedClock(scheduleId: string, previousRunAt: Date | null): Promise<void> {
+    await db.transaction(async (tx) => {
+      await lockScheduleClock(tx, scheduleId);
+      const [saved] = await tx.select(CLOCK_FIELDS).from(projectSchedules).where(eq(projectSchedules.id, scheduleId));
+      if (saved) await this.syncClock(saved, previousRunAt);
+    });
   }
 
   async remove(scheduleId: string, tenantId: string) {

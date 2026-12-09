@@ -274,6 +274,18 @@ describe('pausing and resuming a one-time Schedule', () => {
     expect((await backend.scheduleNamed(project, 'launch-mail')).status).toBe('done');
     expect(await backend.runsOf(project, schedule.id)).toMatchObject([{ trigger: 'cron', late: true }]);
   });
+
+  it('runs when resumed after its time, also when a worker takes the run the moment it is queued', async () => {
+    const project = await backend.createRunningProject();
+    const schedule = await registeredOnce(project);
+    await backend.manage(project, 'PATCH', schedule.id, { isActive: false });
+    timePasses(2 * HOUR);
+
+    await backend.runJobsAsSoonAsQueued(() => backend.manage(project, 'PATCH', schedule.id, { isActive: true }));
+
+    expect(app.requests).toHaveLength(1);
+    expect((await backend.scheduleNamed(project, 'launch-mail')).status).toBe('done');
+  });
 });
 
 describe('a one-time Schedule changed while its run is in progress', () => {
