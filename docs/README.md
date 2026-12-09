@@ -28,7 +28,8 @@
 - [App](projects/app.md) — per-environment App Details and runtime identity
 - [App User](projects/app-user.md) — the Project's own sign-in accounts for its Apps and the provider behind them
 - [App Readiness](projects/app-readiness.md) — how Go-live and serving are pushed from the pod
-- [Schedule](projects/schedule.md) — agent-registered cron jobs owned by one environment
+- [Schedule](projects/schedule.md) — agent-registered recurring or one-time work owned by one environment
+- [Agent Schedule](projects/agent-schedule.md) — how a Schedule's run sends its Prompt into a Session, and when it skips
 - [Files](projects/files.md) — the curated view of an environment's workspace files, uploads and deletes
 - [File preview](projects/file-preview.md) — reading a deliverable in the side panel and the inline content endpoint
 - [Desktop](projects/desktops.md) — the pod's one GUI display, how it streams to the preview panel and how the Agent hands it over

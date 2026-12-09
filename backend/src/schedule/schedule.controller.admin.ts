@@ -2,7 +2,7 @@ import { Controller, Get, Patch, Post, Delete, Param, Query, Body } from '@nestj
 import { CurrentTenant, type TenantContext } from '../tenant/tenant.decorator';
 import { RequirePermission } from '../permission/permission.guard';
 import { ScheduleService } from './schedule.service';
-import type { UpdateScheduleDto } from './schedule.types';
+import type { ScheduleEdit } from './schedule.types';
 
 @Controller()
 @RequirePermission('can_manage_schedules')
@@ -18,13 +18,19 @@ export class ScheduleAdminController {
     return this.scheduleService.findByTenant(tenant.tenantId, { environmentId, projectEnvironmentId });
   }
 
+  @Get('schedules/projects')
+  findProjects(@CurrentTenant() tenant: TenantContext) {
+    return this.scheduleService.projectsOf(tenant.tenantId);
+  }
+
+  @Get('schedules/:scheduleId')
+  findOne(@Param('scheduleId') scheduleId: string, @CurrentTenant() tenant: TenantContext) {
+    return this.scheduleService.findSummary(scheduleId, tenant.tenantId);
+  }
+
   @Patch('projects/:projectId/schedules/:scheduleId')
-  update(
-    @Param('scheduleId') scheduleId: string,
-    @Body() dto: UpdateScheduleDto,
-    @CurrentTenant() tenant: TenantContext
-  ) {
-    return this.scheduleService.update(scheduleId, tenant.tenantId, dto);
+  update(@Param('scheduleId') scheduleId: string, @Body() edit: ScheduleEdit, @CurrentTenant() tenant: TenantContext) {
+    return this.scheduleService.update(scheduleId, tenant.tenantId, edit);
   }
 
   @Post('projects/:projectId/schedules/:scheduleId/run')

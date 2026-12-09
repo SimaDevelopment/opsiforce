@@ -43,7 +43,7 @@ Gone with the container, every time:
 
 - `apt-get install`, `pip install` into the system site-packages, `npm install -g`
 - files you wrote outside `/workspace` — in `/root`, `/tmp`, `/opt`, `/usr/local`. What the image itself ships there (Node, Yarn, Python, `guard`, its CLIs) is back on every boot; never reinstall or re-enable it from `startup.sh`
-- exported environment variables, shell aliases, cron entries — recurring work is a platform schedule, not a crontab
+- exported environment variables, shell aliases, cron entries — work that runs on a clock is a platform Schedule, not a crontab
 - every process you started by hand
 
 `startup.sh` is the only thing that runs again: on every fresh container, again in the same container whenever it exits, and in every published Environment from a fresh checkout. It is therefore the complete, repeatable recipe for bringing the App up from nothing, and everything in it follows from that.
@@ -325,6 +325,6 @@ These capabilities exist and are delivered as skills that can be added to an age
 
 - **AI gateway recipes** — worked examples for text generation, structured output, streaming, multi-turn conversations, tool calling, vision, image generation, transcription and text-to-speech against `APP_LLM_BASE_URL`.
 - **External Services** — the outside systems this platform and this Organization connect: what may arrive into the App and what an agent or App may call. An Agent knows a service through its `service-<slug>` skill: one the Agent carries, or one this project gets once the service is configured here. When a task needs an outside system none of them reaches, say so and offer an in-app alternative instead of installing a client library and asking for its credentials.
-- **Schedules** — recurring background work, run on a cron schedule by the platform.
+- **Schedules** — work the platform runs on a clock, recurring or once at a set time: a call to an endpoint of the App, or a Prompt the Agent receives in a Session.
 - **Browser testing** — a browser in the pod for walking the real user flow and seeing what the user sees, headless or shown on the user's screen.
 - **Document generation** — Word, PowerPoint, Excel and PDF deliverables, with the libraries already installed in the container.

@@ -6,6 +6,7 @@ import { ScheduleService } from './schedule.service';
 import { ScheduleWorker } from './schedule.worker';
 import { ScheduleAgentController } from './schedule.controller.agent';
 import { ScheduleAdminController } from './schedule.controller.admin';
+import { AgentSessionModule } from '../agent-session/agent-session.module';
 import { GatewayModule } from '../gateway/gateway.module';
 import { PodModule } from '../pod/pod.module';
 import { ProjectModule } from '../project/project.module';
@@ -16,6 +17,7 @@ import { SCHEDULE_QUEUE_NAME } from './schedule.types';
   imports: [
     BullModule.registerQueue({ name: SCHEDULE_QUEUE_NAME }),
     BullBoardModule.forFeature({ name: SCHEDULE_QUEUE_NAME, adapter: BullMQAdapter }),
+    forwardRef(() => AgentSessionModule),
     GatewayModule,
     PodModule,
     forwardRef(() => ProjectModule),

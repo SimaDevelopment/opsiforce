@@ -23,7 +23,7 @@ type Observation =
   | { kind: 'input.requested'; sessionId: string; requestId: string; input: 'permission' | 'question' }
   | { kind: 'input.resolved'; sessionId: string; requestId: string }
   | { kind: 'titled'; sessionId: string; root: boolean; title: string }
-  | { kind: 'prompted'; sessionId: string; root: boolean };
+  | { kind: 'prompted'; sessionId: string; root: boolean; senderKind?: string };
 
 type GetSession = (sessionID: string) => Promise<{ parentID?: string }>;
 
@@ -95,7 +95,7 @@ export function startObserver(host: ObserverHost): () => void {
 type EventData = {
   sessionID?: unknown;
   title?: unknown;
-  item?: { type?: unknown };
+  item?: { type?: unknown; payload?: { metadata?: { opsiforce?: { sender?: { kind?: unknown } } } } };
   id?: unknown;
   requestID?: unknown;
   form?: { id?: unknown; sessionID?: unknown };
@@ -119,7 +119,8 @@ async function observationFor(event: OpencodeEvent, getSession: GetSession): Pro
     return { kind: 'titled', sessionId, root: await isRoot(), title };
   }
   if (event.type === 'session.inbox.enqueued' && item?.type === 'user') {
-    return { kind: 'prompted', sessionId, root: await isRoot() };
+    const senderKind = item.payload?.metadata?.opsiforce?.sender?.kind;
+    return { kind: 'prompted', sessionId, root: await isRoot(), ...(typeof senderKind === 'string' && { senderKind }) };
   }
   return undefined;
 }

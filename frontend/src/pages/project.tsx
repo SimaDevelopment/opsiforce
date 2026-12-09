@@ -15,6 +15,7 @@ import {
   type ProjectTab,
 } from '~/components/project/project-header';
 import { ProjectChatTab } from '~/components/project/project-chat-tab';
+import { useOpencodeStylesheet } from '~/components/project/use-opencode-stylesheet';
 import { ProjectCodeTab } from '~/components/project/project-code-tab';
 import { ProjectDbTab } from '~/components/project/project-db-tab';
 import { ProjectFilesTab } from '~/components/project/files';
@@ -42,6 +43,7 @@ import { cn } from '~/lib/cn';
 
 export interface ProjectViewProps extends ProjectSurfaceSlots {
   projectId: string;
+  initialEnvironmentId?: string;
   initialPrompt: () => InitialPrompt | undefined;
   onInitialPromptAdmitted: () => void;
   onGone?: () => void;
@@ -52,6 +54,7 @@ export interface ProjectViewProps extends ProjectSurfaceSlots {
 }
 
 export function ProjectView(props: ProjectViewProps) {
+  useOpencodeStylesheet();
   const qc = useQueryClient();
   const project = useProject(() => props.projectId);
   const refusals = () => accessRefusalsOf(project.error);
@@ -97,7 +100,9 @@ function OpenProjectView(props: ProjectViewProps) {
 
   const [activeTab, setActiveTab] = createSignal<ProjectTab>('chat');
   const [visitedTabs, setVisitedTabs] = createSignal<Set<ProjectTab>>(new Set<ProjectTab>(['chat']));
-  const [activeEnvironmentId, setActiveEnvironmentId] = createSignal(props.projectId);
+  const [activeEnvironmentId, setActiveEnvironmentId] = createSignal(
+    untrack(() => props.initialEnvironmentId ?? props.projectId)
+  );
   const [previewRequest, setPreviewRequest] = createSignal<FilePreviewRequest | null>(null);
 
   const previewFile = (path: string) => setPreviewRequest({ path });
@@ -146,7 +151,7 @@ function OpenProjectView(props: ProjectViewProps) {
 
   createEffect(() => {
     if (props.projectId) {
-      untrack(() => setActiveEnvironmentId(props.projectId));
+      untrack(() => setActiveEnvironmentId(props.initialEnvironmentId ?? props.projectId));
     }
   });
 

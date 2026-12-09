@@ -76,6 +76,7 @@ export interface JobDisplay {
   progressPercent: number;
   error: string | null;
   notice: string | null;
+  summary?: string | null;
   report?: string[];
   accentPulse: boolean;
   dismissLabel?: string;
@@ -147,6 +148,16 @@ function publishReportText(line: PublishReportLine, environmentName: string, res
     return `${line.displayName}: its configuration couldn't be copied to ${environmentName} (${line.code}); Development keeps receiving.`;
   }
   return `${line.displayName}: configuration copied to ${environmentName}.`;
+}
+
+const NAMED_SCHEDULES_LIMIT = 3;
+
+function publishedSchedulesSummary(environmentName: string, names: string[]): string | null {
+  if (names.length === 0) return null;
+  const count = `${names.length} ${names.length === 1 ? 'Schedule' : 'Schedules'}`;
+  const named = names.slice(0, NAMED_SCHEDULES_LIMIT).join(', ');
+  const more = names.length > NAMED_SCHEDULES_LIMIT ? ` and ${names.length - NAMED_SCHEDULES_LIMIT} more` : '';
+  return `Published to ${environmentName} with ${count}: ${named}${more}.`;
 }
 
 const CANCELLABLE_PUBLISH_STATUSES: ReadonlySet<PublishJobStatus> = new Set(['queued', 'building', 'migrating']);
@@ -225,6 +236,7 @@ const publishAdapter: JobKindAdapter<TrackedPublish> = {
       progressPercent: ((progress.index + 1) / progress.steps.length) * 100,
       error: cancelled ? null : (job?.error ?? null),
       notice: publishNotice(phase, restores, cancelled, entry.title),
+      summary: phase === 'done' && !restores ? publishedSchedulesSummary(entry.title, entry.scheduleNames) : null,
       report: (job?.report ?? []).map((line) => publishReportText(line, entry.title, restores)),
       accentPulse: true,
     };

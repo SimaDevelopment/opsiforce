@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { useNavigate } from '@tanstack/solid-router';
 import { toast } from '~/lib/toast';
+import { onEnvironmentIdle } from '~/api/agent-status';
 import { usePermissions } from '~/api/permissions';
 import { useProjects } from '~/api/projects';
 import {
@@ -82,6 +83,12 @@ export function EnvironmentsPopover(props: EnvironmentsPopoverProps) {
   // hasApp gates every Publish action, so the band button needs it too
   const projects = useProjects({ enabled: () => open() || props.showPublishButton === true });
   const hasApp = () => projects.data?.find((p) => p.id === props.projectId)?.hasApp === true;
+  onEnvironmentIdle(
+    () => props.activeEnvironmentId,
+    () => {
+      if (!hasApp()) void projects.refetch();
+    }
+  );
 
   const restart = useRestartProjectEnvironment();
   const remove = useDeleteProjectEnvironment();

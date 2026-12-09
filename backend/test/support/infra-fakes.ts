@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createServer, type AddressInfo } from 'node:net';
 import type { V1Pod } from '@kubernetes/client-node';
 import { fetchAsLocalhost, type PodRequestInit } from '../../src/pod/pod-fetch';
 import type { StartTimer } from '../../src/project/agent-status.service';
@@ -24,20 +25,45 @@ class RecordingFake {
   }
 }
 
+function closedPort(): Promise<number> {
+  const server = createServer();
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    })
+  );
+}
+
 export class FakePodService extends RecordingFake {
   private readonly readiness = new Map<string, { resolve: () => void; reject: (err: Error) => void }>();
   private readonly pods = new Map<string, V1Pod>();
+  private readonly routedPorts = new Map<number, number>();
+  private readonly refusals = new Map<number, number>();
 
   assignedPodName(environmentId: string): string {
     return `opsiforce-agent-${environmentId}`;
   }
 
   podAddress(_environmentId: string, port: number): string {
-    return `http://127.0.0.1:${port}`;
+    return `http://127.0.0.1:${this.routedPorts.get(port) ?? port}`;
   }
 
-  podFetch(environmentId: string, port: number, path: string, init?: PodRequestInit): Promise<Response> {
+  async podFetch(environmentId: string, port: number, path: string, init?: PodRequestInit): Promise<Response> {
+    const refusals = this.refusals.get(port) ?? 0;
+    if (refusals > 0) {
+      this.refusals.set(port, refusals - 1);
+      return fetchAsLocalhost(new URL(`http://127.0.0.1:${await closedPort()}${path}`), init);
+    }
     return fetchAsLocalhost(new URL(`${this.podAddress(environmentId, port)}${path}`), init);
+  }
+
+  routePort(port: number, to: number): void {
+    this.routedPorts.set(port, to);
+  }
+
+  refuseConnections(port: number, count: number): void {
+    this.refusals.set(port, count);
   }
 
   isAssignedPodReady(environmentId: string): boolean {
@@ -448,6 +474,10 @@ export class FakeQueue extends RecordingFake {
   async upsertJobScheduler(name: string): Promise<void> {
     this.record('upsertJobScheduler', { name });
   }
+
+  async getJobScheduler(): Promise<undefined> {
+    return undefined;
+  }
 }
 
 export interface QueuedJob {
@@ -483,7 +513,7 @@ export type JobProcessor = (job: FakeJob, token: string) => Promise<unknown>;
 
 const MAX_DRAIN_RUNS = 200;
 
-function assertBullMqJobId(jobId: string): void {
+export function assertBullMqJobId(jobId: string): void {
   if (`${parseInt(jobId, 10)}` === jobId) throw new Error('Custom Id cannot be integers');
   if (jobId.includes(':') && jobId.split(':').length !== 3) throw new Error('Custom Id cannot contain :');
 }

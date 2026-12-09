@@ -2,7 +2,7 @@ import { createEffect, createSignal, onCleanup, type Accessor, type Component } 
 import type { BaseRouterProps } from '@solidjs/router';
 import { api, apiRelative, ApiError, type ProjectStatus } from '~/api/client';
 import { useConnectEnvironment, type ProjectEnvironmentStatus } from '~/api/environments';
-import { createPersistedSignal } from '~/lib/persisted-signal';
+import { createPersistedSignal, updatePersisted } from '~/lib/persisted-signal';
 import { createSessionRouter } from './platform';
 
 type ConnectionStatus = ProjectStatus | ProjectEnvironmentStatus;
@@ -15,6 +15,10 @@ const OPEN_CHATS_KEY = 'opsiforce:project-chat:open-session';
 
 interface RuntimeSession {
   data: { id: string; time: { archived?: number } };
+}
+
+export function openChatNextTime(environmentId: string, sessionId: string): void {
+  updatePersisted<Record<string, string>>(OPEN_CHATS_KEY, {}, (chats) => ({ ...chats, [environmentId]: sessionId }));
 }
 
 export interface InitialPrompt {

@@ -4,9 +4,9 @@ import { ConfigService } from '@nestjs/config';
 import { DelayedError, Job } from 'bullmq';
 import path from 'node:path';
 import { mkdir, rename, rm } from 'node:fs/promises';
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db } from '../../db';
-import { projectPublishJobs, projectSchedules, type JsonValue } from '../../db/schema';
+import { projectPublishJobs, type JsonValue } from '../../db/schema';
 import { GitService } from '../git/git.service';
 import { PublishService } from './publish.service';
 import { ProjectEventsService } from '../project/project-events.service';
@@ -43,7 +43,8 @@ import { publishJobDone } from './publish-job-done';
 import { keepingAppDetails } from './app-details-file';
 import { PublishCancellations, PublishCancelledError, unlessCancelled } from './publish-cancellations';
 import { PublishBackups } from '../publish-backup/publish-backups';
-import { isStringRecord, TargetRecords, type TargetRecordsSnapshot } from './target-records';
+import { TargetRecords, type TargetRecordsSnapshot } from './target-records';
+import { copyChosenSchedules } from './published-schedules';
 
 const POD_READY_TIMEOUT_MS = 180 * 1000;
 const APP_READY_TIMEOUT_MS = 10 * 60 * 1000;
@@ -228,7 +229,12 @@ export class PublishProcessor extends WorkerHost {
       await this.setStatus(data.publishJobId, PublishStatus.Migrating, { report });
 
       try {
-        await this.reconcileSchedules(data.projectId, data.projectEnvironmentId, data.tenantId, data.scheduleIds);
+        await copyChosenSchedules(
+          this.scheduleService,
+          devEnv.id,
+          { projectId: data.projectId, projectEnvironmentId: data.projectEnvironmentId, tenantId: data.tenantId },
+          data.scheduleIds
+        );
       } catch (scheduleErr) {
         this.logger.warn(
           `Schedule reconcile for ${data.projectEnvironmentId} failed after a healthy publish: ${(scheduleErr as Error).message}`
@@ -456,44 +462,6 @@ export class PublishProcessor extends WorkerHost {
     await mkdir(prodDir, { recursive: true });
     await rename(path.join(cloneDir, '.git'), path.join(prodDir, '.git'));
     await rm(cloneDir, { recursive: true, force: true });
-  }
-
-  private async reconcileSchedules(
-    projectId: string,
-    projectEnvironmentId: string,
-    tenantId: string,
-    scheduleIds: string[]
-  ): Promise<void> {
-    const devSchedules =
-      scheduleIds.length === 0
-        ? []
-        : await db
-            .select()
-            .from(projectSchedules)
-            .where(
-              and(
-                eq(
-                  projectSchedules.projectEnvironmentId,
-                  this.projectEnvironmentService.defaultEnvironmentId(projectId)
-                ),
-                inArray(projectSchedules.id, scheduleIds)
-              )
-            );
-
-    await this.scheduleService.setForEnvironment(
-      projectId,
-      projectEnvironmentId,
-      tenantId,
-      devSchedules.map((schedule) => ({
-        name: schedule.name,
-        cronPattern: schedule.cronPattern,
-        targetPath: schedule.targetPath,
-        method: schedule.method,
-        body: schedule.body ?? undefined,
-        headers: isStringRecord(schedule.headers) ? schedule.headers : undefined,
-        isActive: schedule.isActive,
-      }))
-    );
   }
 
   private async writeEnvFile(

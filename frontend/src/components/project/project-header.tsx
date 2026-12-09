@@ -15,6 +15,7 @@ import { Tabs, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { ProjectActionsMenu } from '~/components/project-actions-menu';
 import { CreatorLabel } from '~/components/project/creation-fact';
 import { EnvironmentsPopover } from '~/components/project/environments/environments-popover';
+import { ProjectSchedulesButton } from '~/components/project/project-schedules-button';
 import type { ProjectStatus } from '~/api/client';
 import type { ProjectEnvironment } from '~/api/environments';
 
@@ -107,6 +108,7 @@ export function ProjectHeader(props: ProjectHeaderProps) {
           do with it. */}
       <div class="flex items-center gap-1.5 shrink-0">
         <Show when={project()?.kind === null}>
+          <ProjectSchedulesButton projectId={props.projectId} projectEnvironmentId={props.activeEnvironmentId} />
           <EnvironmentsPopover
             projectId={props.projectId}
             showPublishButton

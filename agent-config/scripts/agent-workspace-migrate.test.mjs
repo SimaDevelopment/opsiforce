@@ -482,6 +482,37 @@ test("full mode applies the migration and takes requiresPodRecreate only from it
   assert.deepEqual((await readLedger(context)).appliedMigrations, ["0001-quiet", "0002-loud"])
 })
 
+test("a migration whose command runs in a folder the workspace lacks is skipped until that folder exists", async (t) => {
+  const roots = await makeRoots()
+  t.after(() => rm(roots.root, { recursive: true, force: true }))
+  const context = contextFor(roots, "app-builder")
+  await writeMigration(roots, "app-builder", "0001-app-command", {
+    requiresPodRecreate: true,
+    operations: [
+      {
+        type: "command",
+        command: process.execPath,
+        args: ["-e", "require('node:fs').writeFileSync('migrated.txt', 'yes')"],
+        cwd: "app",
+      },
+    ],
+  })
+
+  const without = await reconcileContent(context, summaryFor(context), { withMigrations: true })
+  assert.equal(without.status, "applied")
+  assert.deepEqual(without.failedMigrations, [])
+  assert.deepEqual(without.appliedMigrations, [])
+  assert.deepEqual(without.skippedMigrations, ["0001-app-command"])
+  assert.equal(without.requiresPodRecreate, false)
+  assert.deepEqual((await readLedger(context)).appliedMigrations, [])
+
+  await mkdir(path.join(roots.workspace, "app"), { recursive: true })
+  const withApp = await reconcileContent(context, summaryFor(context), { withMigrations: true })
+  assert.deepEqual(withApp.appliedMigrations, ["0001-app-command"])
+  assert.equal(withApp.requiresPodRecreate, true)
+  assert.equal(await readFile(path.join(roots.workspace, "app", "migrated.txt"), "utf8"), "yes")
+})
+
 test("the result reports the owned skills written and removed and whether the config changed", async (t) => {
   const roots = await makeRoots()
   t.after(() => rm(roots.root, { recursive: true, force: true }))

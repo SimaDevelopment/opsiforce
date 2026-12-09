@@ -14,7 +14,7 @@ adrs: [0044]
 - The endpoint is public to the cluster and authenticates on the token alone, because pods call it without the edge's identity headers; the gateway path is meant to be cluster-internal, so a leaked token is useless from the internet.
 - Outside systems are reached as [External Services](../../GLOSSARY.md) on their Service hosts, `https://<slug>.$EXTERNAL_SERVICES_HOST`, through the [Gate](../external-services/gate.md), which takes the same token in any request header.
 - The `service` token is created with the Project, injected as `SERVICE_GATEWAY_API_KEY` next to `SERVICE_GATEWAY_URL`, and revoked by status on Project deletion; gateway keys live in their own table, never among the LLM virtual keys.
-- The same token resolves the calling environment for [Schedule](../projects/schedule.md) registration, the [App Readiness](../projects/app-readiness.md) and [Agent Status](../agent-system/agent-status.md) pushes, and the [Gate](../external-services/gate.md)'s resolve, which the Gate's proxy asks with the token it found.
+- The same token resolves the calling environment for [Schedule](../projects/schedule.md) registration, the call that creates or updates by name an App Schedule (`targetPath`) or an Agent Schedule (`prompt`, `session`, `sessionId`), recurring (`cronPattern`) or one-time (`runAt`) ([ADR-0115](../adr/0115-a-schedule-is-the-platforms-only-clock-an-agent-schedule-sends-a-prompt-to-a-session-and-opencodes-automations-stay-off.md)); the [App Readiness](../projects/app-readiness.md) and [Agent Status](../agent-system/agent-status.md) pushes, and the [Gate](../external-services/gate.md)'s resolve, which the Gate's proxy asks with the token it found.
 - An External Service's own pod reads its configurations over the same token at `/api/gateway/configuration` and delivers Events at `/api/gateway/events` ([Configuration](../external-services/configuration.md)).
 - Bifrost and the Service Gateway are separate channels: Bifrost carries LLM calls with two keys per Project, the `service` key carries every other call a pod makes to the platform, External Services included ([LLM Gateway](llm-gateway.md)).
 
@@ -34,7 +34,7 @@ pod ──Bearer gw-… (SERVICE_GATEWAY_API_KEY)──┬─▶ /api/gateway/{s
 ## Related
 
 - [LLM Gateway](llm-gateway.md) — the LLM channel and its virtual keys.
-- [Schedule](../projects/schedule.md) — registers cron jobs over the token.
+- [Schedule](../projects/schedule.md) — registers App Schedules and Agent Schedules over the token.
 - [App Readiness](../projects/app-readiness.md) — pushes Go-live over the token.
 - [Gate](../external-services/gate.md) — the External Service calls that reuse the token.
 - [API Token](../public-api/api-token.md) — how a pod's key reaches the public API through the Gate.

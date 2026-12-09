@@ -114,6 +114,33 @@ test('a user item entering an inbox is posted as prompted with whether the sessi
   ]);
 });
 
+const promptFrom = (sender?: Record<string, unknown>) => ({
+  ...userItem,
+  payload: { text: 'hi', ...(sender && { metadata: { opsiforce: { sender } } }) },
+});
+
+test('a prompted carries the sender kind the Prompt names, and none for a person or no sender', async () => {
+  const host = fakeHost({ sessions });
+  const stop = startObserver(host);
+
+  const items = [
+    promptFrom({ kind: 'schedule', id: 'sch_1', name: 'Morning report' }),
+    promptFrom({ id: 'alice', name: 'Alice Example' }),
+    promptFrom(),
+  ];
+  for (const [index, item] of items.entries()) {
+    host.emit({ type: 'session.inbox.enqueued', data: { sessionID: 'ses_root', inboxID: `msg_${index}`, item } });
+    await settle();
+  }
+  stop();
+
+  assert.deepEqual(bodies(host), [
+    { kind: 'prompted', sessionId: 'ses_root', root: true, senderKind: 'schedule' },
+    { kind: 'prompted', sessionId: 'ses_root', root: true },
+    { kind: 'prompted', sessionId: 'ses_root', root: true },
+  ]);
+});
+
 for (const type of ['synthetic', 'compaction', 'move']) {
   test(`a ${type} inbox item is not posted`, async () => {
     const host = fakeHost({ sessions });

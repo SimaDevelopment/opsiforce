@@ -1,0 +1,1 @@
+ALTER TABLE "schedule_executions" ADD COLUMN "reason" text;

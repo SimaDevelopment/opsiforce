@@ -59,6 +59,8 @@ export function JobDialog(props: JobDialogProps) {
           )}
         </Show>
 
+        <Show when={display().summary}>{(summary) => <p class="mt-3 text-xs text-foreground">{summary()}</p>}</Show>
+
         <Show when={(display().report ?? []).length > 0}>
           <ul class="mt-3 space-y-1 text-xs text-muted-foreground">
             <For each={display().report}>{(line) => <li>{line}</li>}</For>

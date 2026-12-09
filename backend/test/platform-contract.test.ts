@@ -262,6 +262,13 @@ describe('the entrypoint', () => {
     expect(entrypoint).toContain('while [ ! -x /workspace/app/startup.sh ]');
     expect(entrypoint).toContain('exec /workspace/app/startup.sh');
   });
+
+  it('starts opencode with automations off above every workspace config file', () => {
+    const [, content] = /^OPENCODE_CONFIG_CONTENT='([^']*)' guard opencode /m.exec(entrypoint) ?? [];
+
+    expect(content).toBeDefined();
+    expect(JSON.parse(content)).toEqual({ automations: false });
+  });
 });
 
 describe('the app port', () => {

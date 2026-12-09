@@ -797,12 +797,18 @@ export class ProjectService implements OnApplicationBootstrap {
             projectEnvironmentId: id,
             tenantId,
             name: schedule.name,
+            kind: schedule.kind,
             cronPattern: schedule.cronPattern,
+            runAt: schedule.runAt,
+            doneAt: schedule.doneAt,
             timeZone: schedule.timeZone,
             targetPath: schedule.targetPath,
             method: schedule.method,
             body: schedule.body,
             headers: schedule.headers,
+            prompt: schedule.prompt,
+            session: schedule.session,
+            sessionId: schedule.sessionId,
             isActive: false,
           }))
         );
@@ -939,12 +945,18 @@ export class ProjectService implements OnApplicationBootstrap {
             projectEnvironmentId: id,
             tenantId,
             name: schedule.name,
+            kind: schedule.kind ?? 'app',
             cronPattern: schedule.cronPattern,
+            runAt: schedule.runAt ? new Date(schedule.runAt) : null,
+            doneAt: schedule.doneAt ? new Date(schedule.doneAt) : null,
             timeZone: tz,
             targetPath: schedule.targetPath,
             method: schedule.method,
             body: schedule.body,
             headers: schedule.headers,
+            prompt: schedule.prompt ?? null,
+            session: schedule.session ?? null,
+            sessionId: schedule.sessionId ?? null,
             isActive: false,
           }))
         );
@@ -971,26 +983,24 @@ export class ProjectService implements OnApplicationBootstrap {
 
   async getSchedulesForExport(projectEnvironmentId: string): Promise<ExportManifestSchedule[]> {
     const rows = await db
-      .select({
-        name: projectSchedules.name,
-        cronPattern: projectSchedules.cronPattern,
-        timeZone: projectSchedules.timeZone,
-        targetPath: projectSchedules.targetPath,
-        method: projectSchedules.method,
-        body: projectSchedules.body,
-        headers: projectSchedules.headers,
-      })
+      .select()
       .from(projectSchedules)
       .where(eq(projectSchedules.projectEnvironmentId, projectEnvironmentId));
 
     return rows.map((row) => ({
       name: row.name,
+      kind: row.kind,
       cronPattern: row.cronPattern,
+      runAt: row.runAt?.toISOString() ?? null,
+      doneAt: row.doneAt?.toISOString() ?? null,
       timeZone: row.timeZone,
       targetPath: row.targetPath,
       method: row.method,
       body: (row.body ?? null) as JsonValue,
       headers: (row.headers ?? null) as Record<string, string> | null,
+      prompt: row.prompt,
+      session: row.session,
+      sessionId: row.sessionId,
     }));
   }
 

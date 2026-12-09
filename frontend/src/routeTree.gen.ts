@@ -9,7 +9,6 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as SchedulesRouteImport } from './routes/schedules'
 import { Route as PermissionDeniedRouteImport } from './routes/permission-denied'
 import { Route as StoreRouteRouteImport } from './routes/store/route'
 import { Route as SettingsRouteRouteImport } from './routes/settings/route'
@@ -17,6 +16,7 @@ import { Route as AdminRouteRouteImport } from './routes/admin/route'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as StoreIndexRouteImport } from './routes/store/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
+import { Route as SchedulesIndexRouteImport } from './routes/schedules/index'
 import { Route as SettingsWorkspacesRouteImport } from './routes/settings/workspaces'
 import { Route as SettingsUsersRouteImport } from './routes/settings/users'
 import { Route as SettingsSignInProvidersRouteImport } from './routes/settings/sign-in-providers'
@@ -27,6 +27,7 @@ import { Route as SettingsEnvironmentsRouteImport } from './routes/settings/envi
 import { Route as SettingsDefaultsRouteImport } from './routes/settings/defaults'
 import { Route as SettingsBillingRouteImport } from './routes/settings/billing'
 import { Route as SettingsAppearanceRouteImport } from './routes/settings/appearance'
+import { Route as SchedulesScheduleIdRouteImport } from './routes/schedules/$scheduleId'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects/$projectId'
 import { Route as AdminStorageRouteImport } from './routes/admin/storage'
 import { Route as AdminPodsRouteImport } from './routes/admin/pods'
@@ -40,11 +41,6 @@ import { Route as StoreSkillsIdBuilderRouteImport } from './routes/store/skills/
 import { Route as StoreExternalServicesIdBuilderRouteImport } from './routes/store/external-services/$id/builder'
 import { Route as StoreAgentsIdBuilderRouteImport } from './routes/store/agents/$id/builder'
 
-const SchedulesRoute = SchedulesRouteImport.update({
-  id: '/schedules',
-  path: '/schedules',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const PermissionDeniedRoute = PermissionDeniedRouteImport.update({
   id: '/permission-denied',
   path: '/permission-denied',
@@ -79,6 +75,11 @@ const SettingsIndexRoute = SettingsIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => SettingsRouteRoute,
+} as any)
+const SchedulesIndexRoute = SchedulesIndexRouteImport.update({
+  id: '/schedules/',
+  path: '/schedules/',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsWorkspacesRoute = SettingsWorkspacesRouteImport.update({
   id: '/workspaces',
@@ -129,6 +130,11 @@ const SettingsAppearanceRoute = SettingsAppearanceRouteImport.update({
   id: '/appearance',
   path: '/appearance',
   getParentRoute: () => SettingsRouteRoute,
+} as any)
+const SchedulesScheduleIdRoute = SchedulesScheduleIdRouteImport.update({
+  id: '/schedules/$scheduleId',
+  path: '/schedules/$scheduleId',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ProjectsProjectIdRoute = ProjectsProjectIdRouteImport.update({
   id: '/projects/$projectId',
@@ -200,10 +206,10 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRouteRouteWithChildren
   '/store': typeof StoreRouteRouteWithChildren
   '/permission-denied': typeof PermissionDeniedRoute
-  '/schedules': typeof SchedulesRoute
   '/admin/pods': typeof AdminPodsRoute
   '/admin/storage': typeof AdminStorageRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/schedules/$scheduleId': typeof SchedulesScheduleIdRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/billing': typeof SettingsBillingRoute
   '/settings/defaults': typeof SettingsDefaultsRoute
@@ -214,6 +220,7 @@ export interface FileRoutesByFullPath {
   '/settings/sign-in-providers': typeof SettingsSignInProvidersRoute
   '/settings/users': typeof SettingsUsersRoute
   '/settings/workspaces': typeof SettingsWorkspacesRoute
+  '/schedules/': typeof SchedulesIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/store/': typeof StoreIndexRoute
   '/store/agents/': typeof StoreAgentsIndexRoute
@@ -230,10 +237,10 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteRouteWithChildren
   '/permission-denied': typeof PermissionDeniedRoute
-  '/schedules': typeof SchedulesRoute
   '/admin/pods': typeof AdminPodsRoute
   '/admin/storage': typeof AdminStorageRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/schedules/$scheduleId': typeof SchedulesScheduleIdRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/billing': typeof SettingsBillingRoute
   '/settings/defaults': typeof SettingsDefaultsRoute
@@ -244,6 +251,7 @@ export interface FileRoutesByTo {
   '/settings/sign-in-providers': typeof SettingsSignInProvidersRoute
   '/settings/users': typeof SettingsUsersRoute
   '/settings/workspaces': typeof SettingsWorkspacesRoute
+  '/schedules': typeof SchedulesIndexRoute
   '/settings': typeof SettingsIndexRoute
   '/store': typeof StoreIndexRoute
   '/store/agents': typeof StoreAgentsIndexRoute
@@ -263,10 +271,10 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRouteRouteWithChildren
   '/store': typeof StoreRouteRouteWithChildren
   '/permission-denied': typeof PermissionDeniedRoute
-  '/schedules': typeof SchedulesRoute
   '/admin/pods': typeof AdminPodsRoute
   '/admin/storage': typeof AdminStorageRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/schedules/$scheduleId': typeof SchedulesScheduleIdRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/billing': typeof SettingsBillingRoute
   '/settings/defaults': typeof SettingsDefaultsRoute
@@ -277,6 +285,7 @@ export interface FileRoutesById {
   '/settings/sign-in-providers': typeof SettingsSignInProvidersRoute
   '/settings/users': typeof SettingsUsersRoute
   '/settings/workspaces': typeof SettingsWorkspacesRoute
+  '/schedules/': typeof SchedulesIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/store/': typeof StoreIndexRoute
   '/store/agents/': typeof StoreAgentsIndexRoute
@@ -297,10 +306,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/store'
     | '/permission-denied'
-    | '/schedules'
     | '/admin/pods'
     | '/admin/storage'
     | '/projects/$projectId'
+    | '/schedules/$scheduleId'
     | '/settings/appearance'
     | '/settings/billing'
     | '/settings/defaults'
@@ -311,6 +320,7 @@ export interface FileRouteTypes {
     | '/settings/sign-in-providers'
     | '/settings/users'
     | '/settings/workspaces'
+    | '/schedules/'
     | '/settings/'
     | '/store/'
     | '/store/agents/'
@@ -327,10 +337,10 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/permission-denied'
-    | '/schedules'
     | '/admin/pods'
     | '/admin/storage'
     | '/projects/$projectId'
+    | '/schedules/$scheduleId'
     | '/settings/appearance'
     | '/settings/billing'
     | '/settings/defaults'
@@ -341,6 +351,7 @@ export interface FileRouteTypes {
     | '/settings/sign-in-providers'
     | '/settings/users'
     | '/settings/workspaces'
+    | '/schedules'
     | '/settings'
     | '/store'
     | '/store/agents'
@@ -359,10 +370,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/store'
     | '/permission-denied'
-    | '/schedules'
     | '/admin/pods'
     | '/admin/storage'
     | '/projects/$projectId'
+    | '/schedules/$scheduleId'
     | '/settings/appearance'
     | '/settings/billing'
     | '/settings/defaults'
@@ -373,6 +384,7 @@ export interface FileRouteTypes {
     | '/settings/sign-in-providers'
     | '/settings/users'
     | '/settings/workspaces'
+    | '/schedules/'
     | '/settings/'
     | '/store/'
     | '/store/agents/'
@@ -392,19 +404,13 @@ export interface RootRouteChildren {
   SettingsRouteRoute: typeof SettingsRouteRouteWithChildren
   StoreRouteRoute: typeof StoreRouteRouteWithChildren
   PermissionDeniedRoute: typeof PermissionDeniedRoute
-  SchedulesRoute: typeof SchedulesRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
+  SchedulesScheduleIdRoute: typeof SchedulesScheduleIdRoute
+  SchedulesIndexRoute: typeof SchedulesIndexRoute
 }
 
 declare module '@tanstack/solid-router' {
   interface FileRoutesByPath {
-    '/schedules': {
-      id: '/schedules'
-      path: '/schedules'
-      fullPath: '/schedules'
-      preLoaderRoute: typeof SchedulesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/permission-denied': {
       id: '/permission-denied'
       path: '/permission-denied'
@@ -453,6 +459,13 @@ declare module '@tanstack/solid-router' {
       fullPath: '/settings/'
       preLoaderRoute: typeof SettingsIndexRouteImport
       parentRoute: typeof SettingsRouteRoute
+    }
+    '/schedules/': {
+      id: '/schedules/'
+      path: '/schedules'
+      fullPath: '/schedules/'
+      preLoaderRoute: typeof SchedulesIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/settings/workspaces': {
       id: '/settings/workspaces'
@@ -523,6 +536,13 @@ declare module '@tanstack/solid-router' {
       fullPath: '/settings/appearance'
       preLoaderRoute: typeof SettingsAppearanceRouteImport
       parentRoute: typeof SettingsRouteRoute
+    }
+    '/schedules/$scheduleId': {
+      id: '/schedules/$scheduleId'
+      path: '/schedules/$scheduleId'
+      fullPath: '/schedules/$scheduleId'
+      preLoaderRoute: typeof SchedulesScheduleIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/projects/$projectId': {
       id: '/projects/$projectId'
@@ -693,8 +713,9 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRouteRoute: SettingsRouteRouteWithChildren,
   StoreRouteRoute: StoreRouteRouteWithChildren,
   PermissionDeniedRoute: PermissionDeniedRoute,
-  SchedulesRoute: SchedulesRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
+  SchedulesScheduleIdRoute: SchedulesScheduleIdRoute,
+  SchedulesIndexRoute: SchedulesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

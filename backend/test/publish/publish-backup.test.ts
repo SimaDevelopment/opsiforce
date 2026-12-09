@@ -291,14 +291,16 @@ describe('Publish backup', () => {
     const schedules = new ScheduleService({
       upsertJobScheduler: async () => undefined,
       removeJobScheduler: async () => undefined,
+      getJob: async () => undefined,
+      getJobScheduler: async () => undefined,
     } as never);
     const targetRecords = new TargetRecords(schedules, unused as never, unused as never);
     await schedules.upsert(
       projectId,
       environment,
       tenant.tenantId,
-      { name: 'nightly', cronPattern: '0 2 * * *', targetPath: '/run', method: 'POST' },
-      'Europe/Kyiv'
+      { kind: 'app', name: 'nightly', cronPattern: '0 2 * * *', targetPath: '/run', method: 'POST' },
+      { storedTimeZone: 'Europe/Kyiv' }
     );
 
     const records = await targetRecords.of(environment);
@@ -307,6 +309,80 @@ describe('Publish backup', () => {
 
     expect(await schedules.findByEnvironment(environment)).toMatchObject([
       { name: 'nightly', timeZone: 'Europe/Kyiv' },
+    ]);
+  });
+
+  it('puts back Schedules of both kinds as stored, a Done one-time Schedule and a kept Session included', async () => {
+    const projectId = await createProject(app, tenant);
+    const environment = (await app.get(ProjectEnvironmentService).findDefaultByProjectId(projectId)).id;
+    const target = { projectId, projectEnvironmentId: environment, tenantId: tenant.tenantId };
+    const unused = {
+      switchedOffIn: async () => [],
+      storedIn: async () => [],
+      switchedOffSetTo: async () => [],
+      putBack: async () => [],
+    };
+    const schedules = new ScheduleService({
+      upsertJobScheduler: async () => undefined,
+      removeJobScheduler: async () => undefined,
+      getJob: async () => undefined,
+      getJobScheduler: async () => undefined,
+      add: async () => undefined,
+    } as never);
+    const targetRecords = new TargetRecords(schedules, unused as never, unused as never);
+    const runAt = new Date('2026-12-01T09:00:00.000Z');
+    await schedules.upsert(projectId, environment, tenant.tenantId, {
+      kind: 'agent',
+      name: 'email-digest',
+      cronPattern: '0 */6 * * *',
+      prompt: 'Read the new emails.',
+      session: 'same',
+      sessionId: 'ses_kept',
+    });
+    const launch = await schedules.upsert(projectId, environment, tenant.tenantId, {
+      kind: 'app',
+      name: 'launch-mail',
+      runAt: runAt.toISOString(),
+      targetPath: '/api/launch',
+    });
+    await schedules.markDone(launch.id, runAt);
+    const before = await schedules.findByEnvironment(environment);
+
+    const records = await targetRecords.of(environment);
+    await schedules.setForEnvironment(projectId, environment, tenant.tenantId, []);
+    await targetRecords.putBack(target, records);
+
+    const fields = ({ id: _id, createdAt: _c, updatedAt: _u, ...rest }: (typeof before)[number]) => rest;
+    expect((await schedules.findByEnvironment(environment)).map(fields).toSorted(byName)).toEqual(
+      before.map(fields).toSorted(byName)
+    );
+    expect(before.find((schedule) => schedule.name === 'launch-mail')).toMatchObject({ runAt, status: 'done' });
+  });
+
+  it('puts back a Schedule from a backup taken before Schedules had a kind or a Done state', async () => {
+    const projectId = await createProject(app, tenant);
+    const environment = (await app.get(ProjectEnvironmentService).findDefaultByProjectId(projectId)).id;
+    const unused = { switchedOffSetTo: async () => [], putBack: async () => [] };
+    const schedules = new ScheduleService({
+      upsertJobScheduler: async () => undefined,
+      removeJobScheduler: async () => undefined,
+      getJob: async () => undefined,
+      getJobScheduler: async () => undefined,
+    } as never);
+    const targetRecords = new TargetRecords(schedules, unused as never, unused as never);
+    const oldRecords = {
+      schedules: [{ name: 'nightly', cronPattern: '0 2 * * *', targetPath: '/run', method: 'POST', timeZone: 'UTC' }],
+      switchedOffSkills: [],
+      configurations: [],
+    };
+
+    await targetRecords.putBack(
+      { projectId, projectEnvironmentId: environment, tenantId: tenant.tenantId },
+      oldRecords as never
+    );
+
+    expect(await schedules.findByEnvironment(environment)).toMatchObject([
+      { name: 'nightly', kind: 'app', cronPattern: '0 2 * * *', doneAt: null, status: 'active' },
     ]);
   });
 
@@ -469,4 +545,8 @@ async function seedBackupRow(projectEnvironmentId: string): Promise<void> {
       createdBy: null,
     })
     .onConflictDoNothing();
+}
+
+function byName(a: { name: string }, b: { name: string }): number {
+  return a.name.localeCompare(b.name);
 }

@@ -74,6 +74,7 @@ function ProjectPage() {
     <>
       <ProjectView
         projectId={params().projectId}
+        initialEnvironmentId={search().environment}
         initialPrompt={initialPrompt}
         onInitialPromptAdmitted={consumeInitialPrompt}
         /* The band had no title at all on this route: a project screen that

@@ -68,7 +68,7 @@ fi
 guard webapp sh -c 'while [ ! -x /workspace/app/startup.sh ]; do sleep 2; done; exec /workspace/app/startup.sh' &
 
 export OPENCODE_PASSWORD="${OPENCODE_PASSWORD:-${OPSIFORCE_CONTROL_TOKEN:-opencode-pod-local}}"
-guard opencode opencode2 serve --port "${OPENCODE_INTERNAL_PORT:-4106}" --hostname 127.0.0.1 &
+OPENCODE_CONFIG_CONTENT='{"automations":false}' guard opencode opencode2 serve --port "${OPENCODE_INTERNAL_PORT:-4106}" --hostname 127.0.0.1 &
 
 guard vscode code-server \
   --host 0.0.0.0 --port "${VSCODE_PORT}" \

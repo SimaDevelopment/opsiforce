@@ -8,6 +8,8 @@ const PROJECT_GIT_NAMESPACE = 'opsiforce:project-git';
 const AGENT_INACTIVITY_CLEANUP_NAMESPACE = 'opsiforce:agent-inactivity-cleanup';
 const ENVIRONMENT_SESSION_NAMESPACE = 'opsiforce:environment-session';
 const AGENT_TEMPLATE_NAMESPACE = 'opsiforce:agent-template';
+const SCHEDULE_DELIVERY_NAMESPACE = 'opsiforce:schedule-delivery';
+const SCHEDULE_CLOCK_NAMESPACE = 'opsiforce:schedule-clock';
 const TENANT_LIMIT_NAMESPACE = 'opsiforce:tenant-limit';
 const TENANT_MODEL_PROVIDERS_NAMESPACE = 'opsiforce:tenant-model-providers';
 const PLATFORM_MODEL_PROVIDERS_NAMESPACE = 'opsiforce:platform-model-providers';
@@ -44,6 +46,25 @@ export async function lockAgentTemplate(executor: DbExecutor, agentId: string): 
 export async function tryLockAgentTemplate(executor: DbExecutor, agentId: string): Promise<boolean> {
   const [row] = await executor.execute<{ locked: boolean }>(
     sql`select pg_try_advisory_xact_lock(hashtext(${AGENT_TEMPLATE_NAMESPACE}), hashtext(${agentId})) as locked`
+  );
+  return row?.locked === true;
+}
+
+export async function lockScheduleClock(executor: DbExecutor, scheduleId: string): Promise<void> {
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${SCHEDULE_CLOCK_NAMESPACE}), hashtext(${scheduleId}))`
+  );
+}
+
+export async function lockScheduleDelivery(executor: DbExecutor, scheduleId: string): Promise<void> {
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${SCHEDULE_DELIVERY_NAMESPACE}), hashtext(${scheduleId}))`
+  );
+}
+
+export async function tryLockScheduleDelivery(executor: DbExecutor, scheduleId: string): Promise<boolean> {
+  const [row] = await executor.execute<{ locked: boolean }>(
+    sql`select pg_try_advisory_xact_lock(hashtext(${SCHEDULE_DELIVERY_NAMESPACE}), hashtext(${scheduleId})) as locked`
   );
   return row?.locked === true;
 }

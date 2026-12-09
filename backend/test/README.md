@@ -123,6 +123,25 @@ including query parameters the fake does not otherwise act on, so a test can ass
 **It never fakes the pod client.** The backend's own HTTP client, timeouts, SSE parsing and error
 mapping always run for real against this server; that is the point of using a socket instead of a mock.
 
+## The Schedule backend
+
+`startScheduleBackend(queue, app)` (`support/schedule-seam.ts`) boots the observation seam with the real
+`ScheduleService`, the Schedule worker and both Schedule controllers, over a `FakeScheduleQueue` that keeps
+BullMQ's job schedulers as Redis does: one entry per key, an upsert replaces it, a pattern BullMQ cannot
+parse is refused. It also keeps added jobs by id as BullMQ does: a job added under an id that still exists,
+completed included, is not added again, and one with a delay waits for its time. Boot several backends over one queue to stand in for replicas or a restart; each runs
+the clock restore when it starts. `startFakeApp()` is the App behind the pod's app port, which the backend's
+`FakePodService.routePort` points at it; `app.answerNext(502, 503)` scripts its next statuses and
+`pods.refuseConnections(appPort, n)` refuses the next `n` connections. Tests register through the Service
+Gateway route (`register`), run a Schedule from its clock entry (`fireClock`, whose optional slot time
+stands in for a run the queue delivers twice; for a one-time Schedule it runs the delayed job as its time
+comes) or from a job due at once, "Run now" or a late one-time run (`runWaitingJobs`), read through the
+Schedules page's routes (`scheduleNamed`, `runsOf`), and wake a suspended environment with
+`wakeWhenAsked`, which marks the new pod ready and the App serving unless `{ app: false }` is passed. An
+Agent Schedule's Prompts land in the observation seam's fake pod (`seam.pod`). To let time pass, fake only
+`Date` (`vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })` and `vi.setSystemTime`), so the
+database, HTTP and the fake pod keep their real timers.
+
 ## The fake Bifrost
 
 `startFakeBifrost()` serves the Bifrost admin routes the backend calls — the provider list and

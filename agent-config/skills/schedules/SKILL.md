@@ -1,105 +1,157 @@
 ---
 name: schedules
-description: Scheduled/cron background tasks — use when the user asks for recurring tasks, cron jobs, periodic checks, or "run X every Y" — any background work that needs to run on a schedule.
+description: Schedules — use for work that runs later on its own, recurring or once at a set time; when the person asks you, the Agent, to do something on a schedule; and to list, change, pause or delete existing Schedules.
 ---
 
-# Scheduled Tasks
+# Schedules
 
-Register cron-scheduled HTTP callbacks that fire against endpoints in the app you're building. The platform scheduler calls the endpoint internally (intra-cluster) at `http://<pod-ip>:$APP_PORT<targetPath>` — NOT the public URL — so it does not need to be publicly reachable or handle auth. If the pod is suspended when a schedule fires, the platform wakes it automatically.
+A Schedule is work the platform runs on its own clock for this environment: recurring on a cron pattern, or one-time at a `runAt`, after which it shows as Done. The platform keeps the clock and wakes a suspended pod for each run.
 
-Typical use cases:
+Every Schedule is one of two kinds, set when it is created:
 
-- Periodic data refresh or cleanup (e.g. purge records older than 30 days every night)
-- Recurring reminders shown in the app UI (e.g. mark overdue tasks every hour)
-- Health checks and self-maintenance jobs
-- Aggregating or rolling up data on a schedule (e.g. compute daily/weekly summaries into a table)
-- Polling an external API on an interval and caching the result
-- Copying, moving, or syncing files on a cadence (e.g. archive yesterday's uploads into a dated folder every night, mirror a source directory into a backup location hourly, rotate log files weekly)
+- **App Schedule** (`"kind": "app"`) — the platform calls an endpoint of the App on the pod's own address and `$APP_PORT`, inside the cluster, so the endpoint needs no public route and no auth. No model runs.
+- **Agent Schedule** (`"kind": "agent"`) — the platform sends a stored Prompt to you in a Session of this environment, and you do the work in a turn of your own.
 
-The scheduler is general-purpose — use it for any background work that needs to run on a cadence. It is not tied to any specific output channel.
+Every call uses `$SERVICE_GATEWAY_URL/schedules` with `Authorization: Bearer $SERVICE_GATEWAY_API_KEY`, and reaches only this environment's Schedules. A Schedule is known by its `name`: a `POST` with a name that exists updates that Schedule.
 
-## Create a Schedule
+## Register a Schedule
 
-**Step 1**: Build the target endpoint in the app first (follow the nestjs-api skill).
+1. **Pick the kind.** An App Schedule when code alone can do the work, because a run costs nothing beyond the App's own work: build and test the endpoint first (nestjs-api skill), since a run against a missing endpoint records the App's 404. An Agent Schedule when the work needs your judgement or your tools. Done when you know the kind and, for an App Schedule, the endpoint answers.
+2. **Pick the time**, exactly one of:
+   - `cronPattern` for recurring work, read in the Project's timezone (see [Cron patterns](#cron-patterns)).
+   - `runAt` for one run. A clock time the person names ("tomorrow at 9") goes without an offset, `2026-12-24T09:00`, and is read in the Project's timezone. A time relative to now ("in 3 minutes") is computed from the pod's clock, which runs in UTC, and sent with `Z`: `date -u -d '+3 minutes' +%Y-%m-%dT%H:%M:%SZ`.
 
-**Step 2**: Register the schedule:
+   The Project's timezone is the platform's to apply, so the person is never asked for one. Done when you hold one cron pattern or one future `runAt`.
+3. **Pick the Session** (Agent Schedule only):
+   - The person wants the runs here, in this chat, or the run is a reminder to them: `sessionId` set to `$OPENCODE_SESSION_ID`, the id of the chat you are in now, with `"session": "same"`.
+   - Each run stands on its own (a report, a check): `"session": "new"`, a new Session each run, titled with the Schedule's name.
+   - Each run builds on the ones before ("compare with last time"): `"session": "same"` with no `sessionId`, the default. The first run starts a Session titled with the Schedule's name, and every run after it sends there; if that Session is deleted, the next run starts another.
+
+   A run into the same Session sends that Session's whole history to the model again, so it costs more as the Session grows; `"new"` stays cheap. Done when the choice matches what the person asked for.
+4. **Write the Prompt** (Agent Schedule only) as the request itself, in the person's voice: the words they would type to you at the moment of the run. Name the action, the data it works on, and where the result goes, clearly enough for a reader who never saw this chat. Timing, setup and limits belong to the Schedule, and the platform tells the run's Agent which Schedule sent the Prompt, so the Prompt carries the work alone. Done when every sentence asks for this run's work and the Prompt reads correctly on its own.
+5. **Name it** in sentence case with spaces, 3 to 6 words that tell a non-technical person what it does: `Weekly sales report`, `Remind me about the invoice`. The person sees this name on the Schedules page and as the Prompt's sender in the chat.
+6. **Send it** with the call under [Calls](#calls). Done when the answer is the stored Schedule (it carries an `id`) and you have told the person its name, when it runs (a cron pattern in words; a `runAt` shown in the answer's `timeZone` with `TZ="<timeZone>" date -d "<runAt>"`), and where to see it ([What the person sees](#what-the-person-sees)). A `400` answers with `message`, one sentence, and `field`, the field it names: fix that field and send again.
+
+## Change, pause or resume a Schedule
+
+A `POST` replaces the whole Schedule of that name. `isActive` and `sessionId` keep their stored values when left out; every other field left out falls back to its default (`method` to `POST`, `body` and `headers` to none, `session` to `"same"`). So read the stored Schedule, edit it, and send it back:
+
+```bash
+SCHEDULE=$(curl -s "$SERVICE_GATEWAY_URL/schedules" \
+  -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY" \
+  | jq --arg name "<name>" '.[] | select(.name == $name)
+      | {kind, name, cronPattern, runAt, targetPath, method, body, headers, prompt, session}
+      | with_entries(select(.value != null))')
+
+curl -s -X POST "$SERVICE_GATEWAY_URL/schedules" \
+  -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "$(jq '<edit>' <<<"$SCHEDULE")"
+```
+
+Replace `<edit>` with the change:
+
+| Change | `<edit>` |
+|--------|----------|
+| Pause | `.isActive = false` |
+| Resume | `.isActive = true` |
+| New time | `del(.cronPattern, .runAt) + {cronPattern: "<cron pattern>"}`, or `{runAt: "<date-time>"}` in its place |
+| New Prompt | `.prompt = "<prompt>"` |
+| Runs into this chat | `. + {session: "same", sessionId: $ENV.OPENCODE_SESSION_ID}` |
+
+A one-time Schedule that is Done, or paused past its time, comes back only with a new future `runAt` or a `cronPattern`. The kind never changes: to switch it, delete the Schedule and register it again. Done when the answer shows the change and you have told the person.
+
+## Delete a Schedule
+
+```bash
+ID=$(curl -s "$SERVICE_GATEWAY_URL/schedules" \
+  -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY" \
+  | jq -r --arg name "<name>" '.[] | select(.name == $name) | .id')
+
+curl -s -X DELETE "$SERVICE_GATEWAY_URL/schedules/$ID" \
+  -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY"
+```
+
+Done when the answer is `{"success": true}`.
+
+## Calls
+
+### Register an App Schedule
 
 ```bash
 curl -s -X POST "$SERVICE_GATEWAY_URL/schedules" \
   -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Daily cleanup",
-    "cronPattern": "0 3 * * *",
-    "targetPath": "/api/cron/cleanup",
+    "kind": "app",
+    "name": "<name>",
+    "cronPattern": "<cron pattern>",
+    "targetPath": "<endpoint path>",
     "method": "POST"
   }'
 ```
 
-### Request Body
+### Register an Agent Schedule
 
-| Field | Required | Description |
-|-------|----------|-------------|
-| `name` | Yes | **User-facing display name.** Unique per project, used as upsert key. |
-| `cronPattern` | Yes | 5-field cron: `minute hour day-of-month month day-of-week` |
-| `targetPath` | Yes | App endpoint path (e.g. `/api/cron/cleanup`) |
-| `method` | No | HTTP method. Default: `POST` |
-| `body` | No | JSON body sent with the request |
-| `headers` | No | Additional headers as `{ "key": "value" }` |
+`jq` builds the body, so the Prompt is quoted correctly whatever it contains:
 
-### Naming Rules — IMPORTANT
+```bash
+curl -s -X POST "$SERVICE_GATEWAY_URL/schedules" \
+  -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n \
+    --arg name "<name>" \
+    --arg cronPattern "<cron pattern>" \
+    --arg prompt "<prompt>" \
+    '{kind: "agent", name: $name, cronPattern: $cronPattern, prompt: $prompt, session: "same", sessionId: $ENV.OPENCODE_SESSION_ID}')"
+```
 
-The `name` is **shown to the user in the UI**. It must be human-readable:
+This one sends the runs into this chat. For a one-time Schedule, write `runAt` in place of every `cronPattern` in the call. For the Session of step 3, drop `sessionId: $ENV.OPENCODE_SESSION_ID`, and write `session: "new"` for a new Session each run.
 
-- ✅ **Good**: `"Daily cleanup"`, `"Hourly health check"`, `"Weekly rollup"`, `"Refresh exchange rates"`
-- ❌ **Bad**: `"daily-cleanup"`, `"weekly_rollup"`, `"cron1"`, `"schedule-1"`, `"job"`
-
-Use sentence case with spaces. Be descriptive but concise (3-6 words). The name should make sense to a non-technical user who opens the Schedules page. Keep it stable — the same name upserts the schedule.
-
-### Cron Pattern Examples
-
-| Pattern | Meaning |
-|---------|---------|
-| `* * * * *` | Every minute |
-| `*/5 * * * *` | Every 5 minutes |
-| `0 9 * * *` | Daily at 9:00 AM |
-| `0 9 * * 1-5` | Weekdays at 9:00 AM |
-| `0 0 1 * *` | First day of every month at midnight |
-
-Timezone is captured automatically from the user's browser. Do NOT ask the user about timezone.
-
-## List Schedules
+### List Schedules
 
 ```bash
 curl -s "$SERVICE_GATEWAY_URL/schedules" \
   -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY"
 ```
 
-## Delete a Schedule
+A JSON array of this environment's Schedules, newest first, each with `id`, its fields, `timeZone`, `runAt` in UTC, `doneAt`, and `status`: `"active"`, `"paused"` or `"done"`.
 
-First list schedules to find the id, then delete by id:
+### Fields
 
-```bash
-ID=$(curl -s "$SERVICE_GATEWAY_URL/schedules" \
-  -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY" \
-  | jq -r '.[] | select(.name == "Daily cleanup") | .id')
+| Field | For | Rule |
+|-------|-----|------|
+| `name` | both | Required. Unique in this environment. |
+| `kind` | both | `"app"` (the default) or `"agent"`. Fixed once created. |
+| `cronPattern` | both | Recurring: 5 fields, `minute hour day-of-month month day-of-week`. |
+| `runAt` | both | One-time: ISO 8601 date-time in the future. No offset: the Project's timezone; `Z` or `+02:00`: as given. |
+| `isActive` | both | `false` registers or sets it paused, `true` active. A new Schedule starts active. |
+| `targetPath` | `app` | Required. The endpoint path, starting with `/`. |
+| `method` | `app` | HTTP method. Default `POST`. |
+| `body` | `app` | JSON body sent with the request. |
+| `headers` | `app` | Extra headers, `{ "key": "value" }`. |
+| `prompt` | `agent` | Required, not empty. |
+| `session` | `agent` | `"same"` (the default) or `"new"`. |
+| `sessionId` | `agent` | Only with `"same"`: the Session the runs go to. |
 
-curl -s -X DELETE "$SERVICE_GATEWAY_URL/schedules/$ID" \
-  -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY"
-```
+An App Schedule's endpoint is a regular endpoint of the App: any key or base URL it reads is App configuration (`platform` §App config and secrets).
 
-## What Scheduled Endpoints Can Do
+### Cron patterns
 
-A scheduled endpoint is just a regular endpoint in your app. When it fires, it can do anything your app can do — query the database, call external HTTP APIs, update in-app state, write to files in the app's workspace, etc.
+| Pattern | Meaning |
+|---------|---------|
+| `*/5 * * * *` | Every 5 minutes |
+| `0 9 * * *` | Daily at 9:00 |
+| `0 9 * * 1-5` | Weekdays at 9:00 |
+| `0 0 1 * *` | First day of every month at midnight |
 
-Pick the output that fits the use case. A few patterns:
+## What the person sees
 
-- **Update in-app data** — write a summary row, mark stale records, refresh a materialized view. Users see the result next time they open the relevant page.
-- **Call an external HTTP API** — if the job needs to push to a third-party service, do it with `fetch` from inside the endpoint handler. Any key or base URL it reads is App configuration (`platform` §App config and secrets), set per environment — so the same schedule can hit a test endpoint in dev and the real one in production.
-- **Log and surface in the UI** — append to a `job_runs` table so the user can see in the app whether the scheduled job succeeded.
-
-> A scheduled email (daily digest, weekly report, reminder) goes through an enabled email External Service; without one, make it an in-app update instead.
-
-## Important Notes
-
-- Register a schedule only after its endpoint exists (Step 1). If you register one for a non-existent endpoint, the scheduler will record HTTP errors.
+- **The Schedules page**, opened from the Schedules button at the top of the Project page or from Schedules in the sidebar, for people allowed to manage Schedules. Each Schedule shows its time in words, next run, Active/Paused switch, Run now, edit, delete and its run history.
+- **In the chat**, an Agent Schedule's Prompt arrives with the sender `Schedule: <name>`, and your answer follows it as in any turn.
+- **A run's outcome** in the history:
+  - Delivered or Succeeded — the Prompt was sent, or the App answered.
+  - Skipped — the Project was disabled, or the previous run is still pending: its Prompt is still waiting in the Session (`"same"`), or the Session it started is still working or waiting for input (`"new"`).
+  - Failed — the App or the Agent could not be reached, the App gave no answer within 5 minutes, or the environment did not start.
+  - Late — the run started over a minute after its time, as after platform downtime. Missed recurring runs run once, late, without replaying each one.
+- **Other environments.** Publish copies the Schedules checked in its form into the published environment, where they run on their own; a duplicated or imported Project's Schedules arrive paused.

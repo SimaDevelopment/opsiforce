@@ -80,12 +80,46 @@ export class PodOpencodeClient {
     return oldest;
   }
 
-  async createSession(environmentId: string, agent: string, options: CallOptions = {}): Promise<SessionInfo> {
+  /** `POST /api/session` — an `id` that already exists returns that Session unchanged. */
+  async createSession(
+    environmentId: string,
+    session: { agent: string; id?: string; title?: string },
+    options: CallOptions = {}
+  ): Promise<SessionInfo> {
     return this.callForData<SessionInfo>(environmentId, '/api/session', {
       ...options,
       method: 'POST',
-      body: { agent },
+      body: { ...session },
     });
+  }
+
+  /** `POST /api/session/{id}/prompt` — the same `id` again returns the original inbox item instead of a second one. */
+  async sendPrompt(
+    environmentId: string,
+    sessionId: string,
+    prompt: { id: string; text: string; delivery: 'queue'; metadata: JsonObject },
+    options: CallOptions = {}
+  ): Promise<{ id: string }> {
+    return this.callForData<{ id: string }>(environmentId, `/api/session/${sessionId}/prompt`, {
+      ...options,
+      method: 'POST',
+      body: { ...prompt },
+    });
+  }
+
+  /** `GET /api/session/{id}/inbox` — the ids of the items not yet delivered to the agent; none for a Session that is gone. */
+  async inboxIds(environmentId: string, sessionId: string, options: CallOptions = {}): Promise<string[]> {
+    try {
+      const inbox = await this.callForData<Array<{ id?: string }>>(
+        environmentId,
+        `/api/session/${sessionId}/inbox`,
+        options
+      );
+      return inbox.flatMap((item) => (item.id === undefined ? [] : [item.id]));
+    } catch (error) {
+      if (error instanceof PodResponded && isConfirmedAbsence(error)) return [];
+      throw error;
+    }
   }
 
   /** `POST /api/session/{id}/agent` — the runtime stores the id unvalidated and re-resolves it each step. */

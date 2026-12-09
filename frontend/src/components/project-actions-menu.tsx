@@ -8,6 +8,7 @@ import { startProjectExport, type ExportJob } from '~/api/export';
 import { startProjectDuplicate } from '~/api/duplicate';
 import { useJobDock } from '~/components/project/jobs/job-dock-context';
 import { useRestartProjectEnvironment } from '~/api/environments';
+import { scheduleKeys } from '~/api/schedules';
 import { PUBLIC_LABEL, useMoveProject, useWorkspaces } from '~/api/workspaces';
 import { projectMoveBlockReason } from '~/lib/project-move';
 import { formatDate, formatDateTime } from '~/lib/format-date';
@@ -134,6 +135,7 @@ export function ProjectActionsMenu(props: {
     mutationFn: () => api.delete<void>(`/projects/${props.projectId}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['projects'] });
+      qc.invalidateQueries({ queryKey: scheduleKeys.all });
       props.onDeleted?.();
     },
   }));
