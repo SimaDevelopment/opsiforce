@@ -49,7 +49,7 @@ The App Auth dialog shows these under **Access**. Use these names with the user.
 
 - **Public** — no sign-in. Anyone with the link reaches the App.
 - **App Users** — accounts the user keeps in this Project: an email and a password per person, invited from the Project's **Users** tab, with roles the user defines there. Fits a known list of people who share no company sign-in, and any App that needs roles without an identity provider. Nothing to register anywhere.
-- **A Sign-in provider, shown by its name** — the Organization's own identity provider, registered once by an Organization admin under **Settings, Sign-in providers**. Fits "sign in with our company account". The user only picks it and never handles its secret. Every App using the same provider shares one sign-in, so a visitor signed in to one is signed in to all.
+- **A Sign-in provider, shown by its name** — the Organization's own identity provider, registered once by an Organization admin under **Settings, Sign-in providers**. Fits "sign in with our company account". The user only picks it and never handles its secret. On the platform's own addresses every App using the same provider shares one sign-in, so a visitor signed in to one is signed in to all; a Custom domain signs its visitors in separately.
 - **Manual** — the user types their own identity provider client for this one environment. Fits a provider the Organization has not registered; a Sign-in provider is the better choice whenever one fits.
 
 When the user names an identity provider, look for it in `signInProviders` by name and propose that option. When nothing there fits, the choices are an Organization admin registering it or the user choosing **Manual**: Read references/provider-fields.md for every field of both and tell the user what to fill in.
@@ -64,6 +64,7 @@ Give the steps as a short numbered list with the exact names below.
 4. Only when the App must call an API as the visitor: tick **Forward the signed-in user's access token to this app's backend** (§Acting as the visitor).
 5. Only when some paths must stay open without sign-in, such as a webhook another system calls: add them under **Bypass Auth Paths**. A path there matches every URL that starts with it.
 6. Save.
+7. Only when the environment has a Custom domain and **Access** is a Sign-in provider or **Manual**: choose **Domains** in the same row menu. Every domain that serves the App shows a sign-in callback there, and whoever manages the identity provider registers each one as an allowed redirect URI. Sign-in on a domain fails until its callback is registered.
 
 The menu shows **Auth** only to someone allowed to manage a Project's sign-in; anyone else asks an Organization admin.
 
@@ -106,7 +107,7 @@ Write the calls once `forwardsAccessToken` reads true. The `platform` skill (§S
 
 The preview beside the chat is served without sign-in, whatever the setup says, so it shows the App's signed-out state.
 
-- **The real sign-in is checked by the user, in the App's own tab**: the **Open app in a new tab** button above the preview, or the link `app-url` prints. Ask them to open it, sign in, and tell you what they see. A second person, or a private window, checks another role.
+- **The real sign-in is checked by the user, in the App's own tab**: the **Open app in a new tab** button above the preview, or the link `app-url` prints. Ask them to open it, sign in, and tell you what they see. A second person, or a private window, checks another role. A Custom domain is an address of its own to sign in on.
 - **Your code is checked before that** by sending the headers yourself to the App on `localhost`:
 
   ```bash
