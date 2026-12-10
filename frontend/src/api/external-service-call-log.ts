@@ -36,9 +36,14 @@ export interface CallLogEntry {
   notes: Record<string, unknown>;
 }
 
+export interface CallLogProject {
+  projectId: string;
+  title: string | null;
+}
+
 export interface CallLogPage extends CursorPage {
   calls: CallLogEntry[];
-  projects: { projectId: string; title: string | null }[];
+  projects: CallLogProject[];
   retentionDays: number;
 }
 

@@ -1,5 +1,5 @@
 import { Dialog as Kobalte } from '@kobalte/core/dialog';
-import { For, Show, createEffect, createSignal, on, type JSX } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, on, type JSX } from 'solid-js';
 import { ApiError } from '~/api/client';
 import {
   RECORDS_BUSY,
@@ -9,6 +9,7 @@ import {
   type CallLogEntry,
   type CallLogOutcome,
   type CallLogOutcomeFilter,
+  type CallLogProject,
   type CallLogTimeRange,
 } from '~/api/external-service-call-log';
 import { ChartColumn, Copy, RefreshCw, X } from '~/components/icons';
@@ -133,9 +134,13 @@ export function CallLog(props: { source: string; showProject?: boolean; compact?
     })
   );
   const calls = () => page.data?.calls ?? [];
+  const projects = createMemo<CallLogProject[]>((shown) => {
+    const listed = page.data?.projects ?? [];
+    return listed.length === 0 && projectId() !== 'all' ? shown : listed;
+  }, []);
   const projectFilters = () => [
     { id: 'all', label: 'All Projects' },
-    ...(page.data?.projects ?? []).map((project) => ({
+    ...projects().map((project) => ({
       id: project.projectId,
       label: project.title?.trim() || 'Deleted project',
     })),
