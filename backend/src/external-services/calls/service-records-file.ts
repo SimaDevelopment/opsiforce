@@ -20,6 +20,8 @@ const RETRY_DELAY_MS = 60;
 
 export const READ_DEADLINE_MS = 3_000;
 
+const INTERRUPT_EVERY_MS = 20;
+
 const RETRIED_CODES = new Set(['SQLITE_READONLY', 'SQLITE_CORRUPT', 'SQLITE_BUSY']);
 const NOTHING_WRITTEN_CODES = new Set(['SQLITE_CANTOPEN']);
 
@@ -53,6 +55,19 @@ function isMissingTable(error: unknown): boolean {
   return codeOf(error) === 'SQLITE_ERROR' && error instanceof Error && error.message.includes('no such table');
 }
 
+function interruptingFrom(database: Database<sqlite3.Database>, deadlineMs: number): () => void {
+  const interrupt = () => database.getDatabaseInstance().interrupt();
+  let repeating: NodeJS.Timeout | undefined;
+  const deadline = setTimeout(() => {
+    interrupt();
+    repeating = setInterval(interrupt, INTERRUPT_EVERY_MS);
+  }, deadlineMs);
+  return () => {
+    clearTimeout(deadline);
+    clearInterval(repeating);
+  };
+}
+
 async function readOnce<Result>(
   file: string,
   read: (database: Database) => Promise<Result>,
@@ -63,7 +78,7 @@ async function readOnce<Result>(
     driver: sqlite3.Database,
     mode: sqlite3.OPEN_READONLY,
   });
-  const deadline = setTimeout(() => database.getDatabaseInstance().interrupt(), deadlineMs);
+  const stopInterrupting = interruptingFrom(database, deadlineMs);
   try {
     await database.exec('BEGIN');
     try {
@@ -72,7 +87,7 @@ async function readOnce<Result>(
       await database.exec('COMMIT').catch(() => undefined);
     }
   } finally {
-    clearTimeout(deadline);
+    stopInterrupting();
     await database.close();
   }
 }

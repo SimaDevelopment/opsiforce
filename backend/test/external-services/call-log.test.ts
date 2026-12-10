@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -412,6 +413,16 @@ describe('the Call log a Custom service writes, read by the backend', () => {
       stagedRows(file, [{ path: '/committed' }], Date.now());
       await expect(readServiceRecords(file, endless, undefined, 50)).rejects.toBeInstanceOf(RecordsSlow);
       expect((await page(serviceCallLog())).calls.map((call) => call.path)).toEqual(['/committed']);
+    });
+
+    it('gives up a read whose next statement starts after its deadline', async () => {
+      const file = recordsFileOf(service.directory);
+      stagedRows(file, [{ path: '/committed' }], Date.now());
+      const startingLate = async (database: Database) => {
+        await sleep(150);
+        return endless(database);
+      };
+      await expect(readServiceRecords(file, startingLate, undefined, 50)).rejects.toBeInstanceOf(RecordsSlow);
     });
 
     it('says the records cannot be read, with the copy’s pod state, when the file is not a database', async () => {
