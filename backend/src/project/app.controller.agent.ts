@@ -7,6 +7,7 @@ import { ProjectEnvironmentService } from '../project-environment/project-enviro
 import { PublicUrlService } from '../project-environment/public-url.service';
 import { AppService } from './app.service';
 import { AppReadinessService } from './app-readiness.service';
+import { AppSignInSetupService, type AppSignInSetup } from './app-sign-in-setup.service';
 import { ProjectEventsService } from './project-events.service';
 
 interface AppStateDto {
@@ -31,7 +32,8 @@ export class AppAgentController {
     private readonly projectEventsService: ProjectEventsService,
     private readonly doorbell: Doorbell,
     private readonly projectEnvironmentService: ProjectEnvironmentService,
-    private readonly publicUrls: PublicUrlService
+    private readonly publicUrls: PublicUrlService,
+    private readonly signInSetup: AppSignInSetupService
   ) {}
 
   @Get('public-url')
@@ -39,6 +41,12 @@ export class AppAgentController {
     const { projectId, projectEnvironmentId } = req.gatewayContext;
     const env = await this.projectEnvironmentService.findById(projectEnvironmentId ?? projectId);
     return { publicUrl: this.publicUrls.publicUrlOnceLive(env), servesAnExternalService: env.servesAnExternalService };
+  }
+
+  @Get('sign-in')
+  async signIn(@Req() req: GatewayRequest): Promise<AppSignInSetup> {
+    const { projectId, projectEnvironmentId } = req.gatewayContext;
+    return this.signInSetup.of(await this.projectEnvironmentService.findById(projectEnvironmentId ?? projectId));
   }
 
   @Post('state')
