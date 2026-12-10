@@ -135,7 +135,7 @@ The platform's own values below are real environment variables: read those from 
 
 ## Signed-in visitors — the headers the platform adds
 
-App Auth is the platform's built-in sign-in for Apps. When the user asks for login, accounts, roles or single sign-on, load the `app-auth` skill and propose App Auth first; build a sign-in of your own once the user says they want that instead.
+App Auth is the platform's built-in sign-in for Apps (§What else the platform can do). When the user asks for login, accounts, roles or single sign-on, propose App Auth first; build a sign-in of your own once the user says they want that instead.
 
 When the user turns on sign-in for an environment (App Auth, set on the platform, never by you), visitors sign in before they reach the App and each request carries who they are as request headers. Read them in server code; the names below are the whole contract, so never guess or invent one. There is no `X-Opsiforce-Tenant-Id`.
 

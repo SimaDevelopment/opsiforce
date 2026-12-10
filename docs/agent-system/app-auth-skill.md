@@ -10,7 +10,7 @@ terms: [App Auth Skill]
 ## How it works
 
 - The [App Auth Skill](../../GLOSSARY.md) is the [Built-in Skill](../../GLOSSARY.md) named `app-auth`. When a user asks for login, accounts, roles or single sign-on, the Agent proposes [App Auth](../../GLOSSARY.md) first, and builds a sign-in of its own once the user says they want that instead.
-- The [Platform Skill](platform-skill.md) keeps the headers a signed-in visitor's requests carry and points every Agent to `app-auth`, so an Agent that does not carry it still knows the built-in sign-in exists.
+- The [Platform Skill](platform-skill.md) keeps the headers a signed-in visitor's requests carry and names App Auth among the capabilities an author can add, so an Agent that does not carry `app-auth` still proposes the built-in sign-in and says the skill can be added.
 - An Agent reads and never writes. With its [Gateway Key](../../GLOSSARY.md) it asks the backend how its own [ProjectEnvironment](../../GLOSSARY.md) signs visitors in: the [Auth mode](../../GLOSSARY.md), the [Sign-in provider](../../GLOSSARY.md) in use by name, whether [Token forwarding](../../GLOSSARY.md) is on, the bypass paths, and the Project's [App User](../../GLOSSARY.md) role names.
 - The same answer lists every Sign-in provider of the Organization by name, scopes and groups claim, and says whether a required claim restricts who signs in. No client ID, client secret, discovery URL or required claim is ever in it.
 - The skill gives the user the steps to follow in the App Auth dialog, on the Users tab and under Settings, Sign-in providers, with every field of a Sign-in provider and of `manual` in a reference file it reads on demand.
