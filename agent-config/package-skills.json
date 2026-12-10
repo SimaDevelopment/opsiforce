@@ -5,6 +5,7 @@
     "makara-app-builder": ["web-app", "dates"],
     "skill-agent-builder": [
       "animations",
+      "app-auth",
       "data-export",
       "data-fetching",
       "dates",
@@ -23,6 +24,7 @@
     "external-service-builder": [
       "agent-browser",
       "animations",
+      "app-auth",
       "data-export",
       "data-fetching",
       "dates",

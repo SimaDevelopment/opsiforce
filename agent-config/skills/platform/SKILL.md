@@ -1,6 +1,6 @@
 ---
 name: platform
-description: The Opsiforce platform contract every agent runs under — an App is `/workspace/app/startup.sh` serving on `$APP_PORT`, and it goes live the moment `app/app.meta.json` exists. Also covers what a pod restart wipes and what the workspace keeps, uploaded and generated files, `app/opsiforce.env.json` and Publish, the platform environment variables, the headers a signed-in visitor's requests carry (sign-in identity and forwarded access tokens), the LLM gateway and the ban on local models, reaching External Services on their Service hosts and relaying their refusals, and the two read-only platform databases. Load it before building, serving, installing, or debugging anything.
+description: The Opsiforce platform contract every agent runs under — an App is `/workspace/app/startup.sh` serving on `$APP_PORT`, and it goes live the moment `app/app.meta.json` exists. Also covers what a pod restart wipes and what the workspace keeps, uploaded and generated files, `app/opsiforce.env.json` and Publish, the platform environment variables, the platform's built-in sign-in for Apps and the headers a signed-in visitor's requests carry (sign-in identity and forwarded access tokens), the LLM gateway and the ban on local models, reaching External Services on their Service hosts and relaying their refusals, and the two read-only platform databases. Load it before building, serving, installing, or debugging anything.
 ---
 
 # The Opsiforce platform
@@ -134,6 +134,8 @@ The platform's own values below are real environment variables: read those from 
 | `EXTERNAL_SERVICES_HOST` | The domain every External Service's host sits under: `<slug>.$EXTERNAL_SERVICES_HOST` (§External Services) |
 
 ## Signed-in visitors — the headers the platform adds
+
+App Auth is the platform's built-in sign-in for Apps. When the user asks for login, accounts, roles or single sign-on, load the `app-auth` skill and propose App Auth first; build a sign-in of your own once the user says they want that instead.
 
 When the user turns on sign-in for an environment (App Auth, set on the platform, never by you), visitors sign in before they reach the App and each request carries who they are as request headers. Read them in server code; the names below are the whole contract, so never guess or invent one. There is no `X-Opsiforce-Tenant-Id`.
 
@@ -323,6 +325,7 @@ An App built before Events existed reads the older `messages` / `attachments` ta
 
 These capabilities exist and are delivered as skills that can be added to an agent. If one is not in your skill list, the capability is still real — say so, and the user can have it added.
 
+- **App Auth** — the built-in sign-in: its options, reading how an environment is set up, guiding the user through turning it on, and testing it.
 - **AI gateway recipes** — worked examples for text generation, structured output, streaming, multi-turn conversations, tool calling, vision, image generation, transcription and text-to-speech against `APP_LLM_BASE_URL`.
 - **External Services** — the outside systems this platform and this Organization connect: what may arrive into the App and what an agent or App may call. An Agent knows a service through its `service-<slug>` skill: one the Agent carries, or one this project gets once the service is configured here. When a task needs an outside system none of them reaches, say so and offer an in-app alternative instead of installing a client library and asking for its credentials.
 - **Schedules** — work the platform runs on a clock, recurring or once at a set time: a call to an endpoint of the App, or a Prompt the Agent receives in a Session.

@@ -17,7 +17,9 @@ import { BUILT_IN_SERVICES_DIR } from '../../src/external-services/registry/buil
 import { GatewayAuthGuard } from '../../src/gateway/gateway-auth.guard';
 import { PermissionGuard } from '../../src/permission/permission.guard';
 import { PodModule } from '../../src/pod/pod.module';
+import { AppUsersModule } from '../../src/app-users/app-users.module';
 import { AppAgentController } from '../../src/project/app.controller.agent';
+import { AppSignInSetupService } from '../../src/project/app-sign-in-setup.service';
 import { ProjectEnvironmentModule } from '../../src/project-environment/project-environment.module';
 import { ProjectEventsModule } from '../../src/project/project-events.module';
 import { ProjectModule } from '../../src/project/project.module';
@@ -72,9 +74,9 @@ export class StubPublishModule {}
 class GuardsModule {}
 
 @Module({
-  imports: [ExternalServicesModule],
+  imports: [ExternalServicesModule, AppUsersModule],
   controllers: [AppAgentController],
-  providers: [GatewayAuthGuard],
+  providers: [GatewayAuthGuard, AppSignInSetupService],
 })
 class AppStateModule {}
 

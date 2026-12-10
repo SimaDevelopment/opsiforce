@@ -49,6 +49,7 @@
 - [Dynamic Delivery](agent-system/dynamic-delivery.md) — who writes which file in a workspace, and when a change reaches one
 - [Switch off (Skill)](agent-system/switch-off-skill.md) — one environment hiding a Skill from its agent, and the chat bar's Skills popover
 - [Platform Skill](agent-system/platform-skill.md) — the shared skill carrying the App contract every Agent runs under
+- [App Auth Skill](agent-system/app-auth-skill.md) — what an Agent knows and reads about the built-in sign-in, and what it leaves to the user
 - [Skill & Agent Builder](agent-system/skill-agent-builder.md) — authoring by conversation, one chat per Skill or Agent
 - [Test Project](agent-system/test-project.md) — the one Project a Builder chat tests its subject in, and its Update and Reset
 - [Agent Updates](agent-system/agent-updates.md) — bringing existing workspaces in line with a newer profile
