@@ -3,6 +3,7 @@ import { For, Show, createEffect, createSignal, on, type JSX } from 'solid-js';
 import { ApiError } from '~/api/client';
 import {
   RECORDS_BUSY,
+  RECORDS_SLOW,
   RECORDS_UNREADABLE,
   useCallLogPage,
   type CallLogEntry,
@@ -140,7 +141,10 @@ export function CallLog(props: { source: string; showProject?: boolean; compact?
     })),
   ];
   const filtered = () => outcome() !== 'all' || projectId() !== 'all' || since() !== '30d';
-  const error = () => recordsError(page.error, 'The Calls could not be loaded.');
+  const error = () =>
+    page.error instanceof ApiError && page.error.code === RECORDS_SLOW
+      ? { busy: false, message: 'These calls take too long to find. Pick a shorter time range.' }
+      : recordsError(page.error, 'The Calls could not be loaded.');
 
   return (
     <div class="flex flex-col gap-3">

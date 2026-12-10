@@ -18,6 +18,8 @@ import { externalServices, projectEnvironments } from '../../../db/schema';
 const READ_ATTEMPTS = 5;
 const RETRY_DELAY_MS = 60;
 
+export const READ_DEADLINE_MS = 3_000;
+
 const RETRIED_CODES = new Set(['SQLITE_READONLY', 'SQLITE_CORRUPT', 'SQLITE_BUSY']);
 const NOTHING_WRITTEN_CODES = new Set(['SQLITE_CANTOPEN']);
 
@@ -27,7 +29,21 @@ export class RecordsBusy extends Error {
   }
 }
 
+export class RecordsSlow extends Error {
+  constructor() {
+    super('The records take too long to read this way; pick a shorter time range.');
+  }
+}
+
 export class RecordsUnreadable extends Error {}
+
+const RECORDS_SLOW = 'records-slow';
+
+export function isRecordsSlow(error: unknown): boolean {
+  if (!(error instanceof ServiceUnavailableException)) return false;
+  const answer = error.getResponse();
+  return typeof answer === 'object' && 'code' in answer && answer.code === RECORDS_SLOW;
+}
 
 function codeOf(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined;
@@ -37,8 +53,17 @@ function isMissingTable(error: unknown): boolean {
   return codeOf(error) === 'SQLITE_ERROR' && error instanceof Error && error.message.includes('no such table');
 }
 
-async function readOnce<Result>(file: string, read: (database: Database) => Promise<Result>): Promise<Result> {
-  const database = await open({ filename: file, driver: sqlite3.Database, mode: sqlite3.OPEN_READONLY });
+async function readOnce<Result>(
+  file: string,
+  read: (database: Database) => Promise<Result>,
+  deadlineMs: number
+): Promise<Result> {
+  const database = await open<sqlite3.Database>({
+    filename: file,
+    driver: sqlite3.Database,
+    mode: sqlite3.OPEN_READONLY,
+  });
+  const deadline = setTimeout(() => database.getDatabaseInstance().interrupt(), deadlineMs);
   try {
     await database.exec('BEGIN');
     try {
@@ -47,6 +72,7 @@ async function readOnce<Result>(file: string, read: (database: Database) => Prom
       await database.exec('COMMIT').catch(() => undefined);
     }
   } finally {
+    clearTimeout(deadline);
     await database.close();
   }
 }
@@ -54,13 +80,15 @@ async function readOnce<Result>(file: string, read: (database: Database) => Prom
 export async function readServiceRecords<Result>(
   file: string,
   read: (database: Database) => Promise<Result>,
-  nothingWritten: Result
+  nothingWritten: Result,
+  deadlineMs = READ_DEADLINE_MS
 ): Promise<Result> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await readOnce(file, read);
+      return await readOnce(file, read, deadlineMs);
     } catch (error) {
       const code = codeOf(error);
+      if (code === 'SQLITE_INTERRUPT') throw new RecordsSlow();
       if ((code !== undefined && NOTHING_WRITTEN_CODES.has(code)) || isMissingTable(error)) return nothingWritten;
       if (code === undefined || !RETRIED_CODES.has(code)) {
         throw new RecordsUnreadable(error instanceof Error ? error.message : String(error));
@@ -119,13 +147,17 @@ export class ServiceRecordsHomes {
   async read<Result>(
     home: ServiceRecordsHome,
     read: (database: Database) => Promise<Result>,
-    nothingWritten: Result
+    nothingWritten: Result,
+    deadlineMs = READ_DEADLINE_MS
   ): Promise<Result> {
     try {
-      return await readServiceRecords(home.file, read, nothingWritten);
+      return await readServiceRecords(home.file, read, nothingWritten, deadlineMs);
     } catch (error) {
       if (error instanceof RecordsBusy) {
         throw new ServiceUnavailableException({ code: 'records-busy', message: error.message });
+      }
+      if (error instanceof RecordsSlow) {
+        throw new ServiceUnavailableException({ code: RECORDS_SLOW, message: error.message });
       }
       if (error instanceof RecordsUnreadable) {
         throw new BadGatewayException({

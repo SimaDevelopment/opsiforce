@@ -9,7 +9,9 @@ import {
   recordsFileInWorkspace,
   type CallRow,
 } from '@opsiforce/external-service-sdk/server';
+import type { Database } from 'sqlite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { readServiceRecords, RecordsSlow } from '../../src/external-services/calls/service-records-file';
 import { addMember } from '../support/project-fixtures';
 import { createExternalServicesTestApp, type ExternalServicesTestApp } from '../support/external-services-app';
 import { ensureExternalServiceBuilder, TENANT_SERVICES } from '../support/custom-services';
@@ -57,6 +59,12 @@ interface CallLogPage {
   retentionDays: number;
   newer: string | null;
   older: string | null;
+}
+
+function endless(database: Database) {
+  return database.get(
+    `WITH RECURSIVE count(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM count) SELECT max(value) FROM count`
+  );
 }
 
 describe('the Call log a Custom service writes, read by the backend', () => {
@@ -255,6 +263,36 @@ describe('the Call log a Custom service writes, read by the backend', () => {
     expect((await read(serviceCallLog('?since=2h'))).statusCode).toBe(400);
   });
 
+  it('offers a Project as a filter only when one of its calls is listed', async () => {
+    const now = Date.now();
+    const quiet = await consumerIn(app, admin.tenant);
+    const gone = await consumerIn(app, admin.tenant);
+    stagedRows(
+      recordsFileOf(service.directory),
+      [
+        { path: '/listed' },
+        { path: '/listed-again' },
+        {
+          path: '/.well-known/opsiforce/options/listBoards',
+          callerKind: 'platform',
+          projectId: quiet.projectId,
+          projectEnvironmentId: quiet.projectEnvironmentId,
+        },
+        { path: '/no-project', projectId: null, projectEnvironmentId: null },
+      ],
+      now
+    );
+    stagedRows(
+      recordsFileOf(service.directory),
+      [{ path: '/too-old', projectId: gone.projectId, projectEnvironmentId: gone.projectEnvironmentId }],
+      now - 31 * 24 * 60 * 60 * 1000
+    );
+
+    const { projects } = await page(serviceCallLog('?since=1h&outcome=failed'));
+
+    expect(projects).toEqual([{ projectId: first.projectId, title: first.projectTitle }]);
+  });
+
   it("names no other Organization's Project or environment a service wrote into its records", async () => {
     const foreign = await consumerIn(app, (await tenantAdmin(app)).tenant);
     stagedRows(
@@ -366,6 +404,13 @@ describe('the Call log a Custom service writes, read by the backend', () => {
       expect((await stat(`${file}-journal`)).size).toBeGreaterThan(0);
 
       await rm(`${file}-journal`);
+      expect((await page(serviceCallLog())).calls.map((call) => call.path)).toEqual(['/committed']);
+    });
+
+    it('gives up a read that outlasts its deadline, and says so', async () => {
+      const file = recordsFileOf(service.directory);
+      stagedRows(file, [{ path: '/committed' }], Date.now());
+      await expect(readServiceRecords(file, endless, undefined, 50)).rejects.toBeInstanceOf(RecordsSlow);
       expect((await page(serviceCallLog())).calls.map((call) => call.path)).toEqual(['/committed']);
     });
 
