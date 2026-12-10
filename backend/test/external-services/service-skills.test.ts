@@ -34,7 +34,7 @@ import {
 } from '../support/external-service-fixtures';
 import { configurePlatformService, READY_FIXTURE_CRM, storeProjectConfiguration } from './support/gate';
 import { publishCustomService } from './support/published-services';
-import { SDK2_BOARDS_MANIFEST } from './support/sdk2-service-pod';
+import { POD_BOARDS_MANIFEST } from './support/service-pod';
 import { ensureBuiltInAgent, seedLiveAgent } from '../support/agent-fixtures';
 import type { FakeQueue } from '../support/infra-fakes';
 import { createTenantRow, createUserRow } from '../support/org-fixtures';
@@ -364,29 +364,29 @@ describe('a service folder without SKILL.md', () => {
   });
 });
 
-describe('the Service skill of an SDK 2 service', () => {
-  let sdk2: ExternalServicesTestApp;
+describe('the Service skill of a Custom service', () => {
+  let served: ExternalServicesTestApp;
   let storageRoot: string;
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
-    storageRoot = await mkdtemp(path.join(tmpdir(), 'sdk2-service-skill-'));
-    sdk2 = await createExternalServicesTestApp({ env: { STORAGE_MOUNT_PATH: storageRoot } });
+    storageRoot = await mkdtemp(path.join(tmpdir(), 'service-skill-'));
+    served = await createExternalServicesTestApp({ env: { STORAGE_MOUNT_PATH: storageRoot } });
   });
 
   afterAll(async () => {
-    await sdk2.close();
+    await served.close();
     await rm(storageRoot, { recursive: true, force: true });
   });
 
   it('points at the Service host and its /.well-known/opsiforce, and at no Operation endpoint', async () => {
-    const admin = await tenantAdmin(sdk2.app);
+    const admin = await tenantAdmin(served.app);
     const slug = `boards-${crypto.randomUUID().slice(0, 8)}`;
-    const service = await publishCustomService(sdk2.app, admin, storageRoot, { slug, manifest: SDK2_BOARDS_MANIFEST });
+    const service = await publishCustomService(served.app, admin, storageRoot, { slug, manifest: POD_BOARDS_MANIFEST });
 
     const [skill] = await db.select().from(skills).where(eq(skills.externalServiceId, service.id));
     if (!skill?.latestVersionId) throw new Error(`${slug} has no Service skill`);
-    const [file] = await sdk2.app.get(SkillRepository).readTree(skill.latestVersionId);
+    const [file] = await served.app.get(SkillRepository).readTree(skill.latestVersionId);
     const content = file?.content.toString() ?? '';
 
     expect(content).toMatch(new RegExp(`^---\\nname: service-${slug}\\n`));

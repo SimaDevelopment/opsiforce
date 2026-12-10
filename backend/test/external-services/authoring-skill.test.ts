@@ -136,7 +136,7 @@ describe('the external-service-authoring skill', () => {
   });
 });
 
-describe('the skill against SDK 2 as built', () => {
+describe('the skill against the SDK as built', () => {
   const contexts: { route?: RouteContext; form?: FormHandlerContext; webhook?: WebhookContext } = {};
   let serviceMembers: string[] = [];
 

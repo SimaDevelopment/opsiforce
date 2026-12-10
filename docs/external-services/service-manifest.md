@@ -43,7 +43,7 @@ adrs: [0046, 0082]
 - When a built-in's `service.json` fails its check, the backend refuses to boot and names the problem. Nothing checks `service.types.ts` at boot: regenerate it with `external-service-cli types` after every manifest change.
 - When `service.ts` defines the service with a manifest other than `service.json`, `dev` and `serve` refuse it (`check` reads only the folder's `service.json`), and the backend refuses to boot on such a built-in.
 - When `dev` or `serve` starts without `SERVICE_GATEWAY_API_KEY`, it refuses to start.
-- When a manifest says `"sdk": 1` or still declares `operations`, `check` refuses it, and a published one is built on SDK 1 ([External Service Builder](external-service-builder.md)).
+- When a manifest says `"sdk": 1` or still declares `operations`, `check` refuses it.
 
 ## Code
 

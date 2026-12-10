@@ -10,7 +10,7 @@ import { computeManifestHash } from '@opsiforce/external-service-sdk/server';
 
 import { runCli } from './support/cli.ts';
 import { serviceFolderWith } from './support/fixtures.ts';
-import { githubManifest } from './support/sdk2.ts';
+import { githubManifest } from './support/github.ts';
 
 const lines = [
   {

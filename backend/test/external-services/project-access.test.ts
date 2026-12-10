@@ -37,7 +37,7 @@ import {
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
-import { startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { startServicePod, type ServicePod } from './support/service-pod';
 
 const CONTROL_TOKEN = 'proxy-control-token-for-project-access-tests';
 const PUBLIC_API = 'public-api';
@@ -95,7 +95,7 @@ describe('the Project access check', () => {
   let reader: MemberFixture;
   let service: PublishedService;
   let consumer: GateCallerFixture;
-  let pod: Sdk2ServicePod | undefined;
+  let pod: ServicePod | undefined;
   let behaviour: Behaviour;
   let asked: { user: string; environment: string | undefined }[];
 
@@ -133,7 +133,7 @@ describe('the Project access check', () => {
     });
     expect(saved.statusCode, saved.body).toBe(200);
     consumer = await consumerIn(app, admin.tenant);
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       gatewayKey: service.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,
@@ -306,7 +306,7 @@ describe('the Project access check', () => {
   it('reads an answer from a running version other than the published one as unavailable', async () => {
     await connect(consumer.projectEnvironmentId, 'write');
     await pod?.close();
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       gatewayKey: service.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,

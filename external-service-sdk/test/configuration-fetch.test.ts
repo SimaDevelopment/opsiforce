@@ -15,7 +15,7 @@ import {
   type CallerIdentity,
 } from '@opsiforce/external-service-sdk/server';
 
-import { definedWith, privateKey, projectConfiguration, refusalSeen, serviceConfiguration } from './support/sdk2.ts';
+import { definedWith, privateKey, projectConfiguration, refusalSeen, serviceConfiguration } from './support/github.ts';
 
 const gatewayKey = 'gw-default-pod-key-0123456789';
 const settingsLink = 'https://opsiforce.example.com/projects/p-1?configure=github';
@@ -91,7 +91,7 @@ async function servedPod(t: TestContext, options: { gatewayUrl?: string; now?: (
       },
     }),
   ]);
-  const stateFile = join(mkdtempSync(join(tmpdir(), 'sdk2-state-')), 'service-state.db');
+  const stateFile = join(mkdtempSync(join(tmpdir(), 'service-state-')), 'service-state.db');
   const started =
     options.now === undefined
       ? createServiceHttpServer(defined, { gatewayKey, stateFile, gatewayUrl: options.gatewayUrl ?? '' })

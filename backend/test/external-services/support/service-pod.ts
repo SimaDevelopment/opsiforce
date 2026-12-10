@@ -19,10 +19,10 @@ import {
   type CallerIdentity,
 } from '@opsiforce/external-service-sdk/server';
 
-export const SDK2_BOARDS_MANIFEST = {
+export const POD_BOARDS_MANIFEST = {
   sdk: 2,
   displayName: 'Fixture Boards',
-  description: 'A pretend board tool the Organization built itself, on SDK 2.',
+  description: 'A pretend board tool the Organization built itself, served by a pod.',
   serviceForm: [
     { key: 'apiToken', type: 'secret', label: 'API token', required: true },
     { key: 'region', type: 'text', label: 'Region' },
@@ -42,7 +42,7 @@ export const SDK2_BOARDS_MANIFEST = {
   ],
 } as const;
 
-export interface Sdk2PodRequest {
+export interface PodRequest {
   method: string;
   path: string;
   caller: CallerIdentity;
@@ -50,7 +50,7 @@ export interface Sdk2PodRequest {
   serviceConfiguration: Record<string, unknown>;
 }
 
-export interface Sdk2PodHook {
+export interface PodHook {
   hook: 'onServiceConfigurationSaved' | 'onProjectConfigurationSaved';
   previous: unknown;
   current: unknown;
@@ -59,25 +59,25 @@ export interface Sdk2PodHook {
   projectConfiguration: Record<string, unknown> | null;
 }
 
-export type Sdk2PodHandlers = Pick<ServiceDefinition, 'options' | 'info' | 'buttons' | 'hooks' | 'canAccessProject'>;
+export type PodHandlers = Pick<ServiceDefinition, 'options' | 'info' | 'buttons' | 'hooks' | 'canAccessProject'>;
 
-export interface Sdk2ServicePod {
+export interface ServicePod {
   url: string;
-  received: Sdk2PodRequest[];
-  hooks: Sdk2PodHook[];
+  received: PodRequest[];
+  hooks: PodHook[];
   service: ServiceHandle;
   flushRecords(): void;
   close(): Promise<void>;
 }
 
-export interface Sdk2ServicePodOptions {
+export interface ServicePodOptions {
   gatewayKey: string;
   gatewayUrl: string;
   port: number;
   manifest?: unknown;
-  routes?: (received: Sdk2PodRequest[]) => Route[];
+  routes?: (received: PodRequest[]) => Route[];
   counters?: ServiceDefinition['counters'];
-  handlers?: Sdk2PodHandlers;
+  handlers?: PodHandlers;
   hooksDeclared?: boolean;
   webhook?: WebhookHandler;
   stateFile?: string;
@@ -93,7 +93,7 @@ export function revealed(value: unknown): unknown {
   return value;
 }
 
-function answeringEverything(received: Sdk2PodRequest[]): Route[] {
+function answeringEverything(received: PodRequest[]): Route[] {
   return [
     route('* /**', {
       summary: 'Answers every request with what it saw',
@@ -114,9 +114,9 @@ function answeringEverything(received: Sdk2PodRequest[]): Route[] {
   ];
 }
 
-function recordingHooks(hooks: Sdk2PodHook[]): NonNullable<ServiceDefinition['hooks']> {
+function recordingHooks(hooks: PodHook[]): NonNullable<ServiceDefinition['hooks']> {
   const record =
-    (hook: Sdk2PodHook['hook']) => (change: { previous: unknown; current: unknown }, ctx: FormHandlerContext) => {
+    (hook: PodHook['hook']) => (change: { previous: unknown; current: unknown }, ctx: FormHandlerContext) => {
       hooks.push({
         hook,
         previous: revealed(change.previous),
@@ -132,12 +132,12 @@ function recordingHooks(hooks: Sdk2PodHook[]): NonNullable<ServiceDefinition['ho
   };
 }
 
-export async function startSdk2ServicePod(options: Sdk2ServicePodOptions): Promise<Sdk2ServicePod> {
-  const ownFolder = mkdtempSync(join(tmpdir(), 'sdk2-pod-'));
-  const received: Sdk2PodRequest[] = [];
-  const hooks: Sdk2PodHook[] = [];
+export async function startServicePod(options: ServicePodOptions): Promise<ServicePod> {
+  const ownFolder = mkdtempSync(join(tmpdir(), 'service-pod-'));
+  const received: PodRequest[] = [];
+  const hooks: PodHook[] = [];
   const defined = defineService({
-    manifest: options.manifest ?? SDK2_BOARDS_MANIFEST,
+    manifest: options.manifest ?? POD_BOARDS_MANIFEST,
     routes: (options.routes ?? answeringEverything)(received),
     ...(options.counters === undefined ? {} : { counters: options.counters }),
     ...(options.hooksDeclared === false ? {} : { hooks: recordingHooks(hooks) }),

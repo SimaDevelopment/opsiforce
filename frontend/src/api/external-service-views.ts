@@ -108,7 +108,6 @@ export interface UncallableCustomServiceView extends ExternalServiceSummary {
   defaultEnvironment: DefaultEnvironment | null;
   manifest: ServiceManifest | null;
   serviceSkill: string | null;
-  builtOnSdk1: boolean;
 }
 
 export type TenantServiceEntry = TenantServiceView | CustomServiceSummary;

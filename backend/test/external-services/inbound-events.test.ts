@@ -22,14 +22,14 @@ import {
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
-import { SDK2_BOARDS_MANIFEST, startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { POD_BOARDS_MANIFEST, startServicePod, type ServicePod } from './support/service-pod';
 import { createTestProject, runningDevelopment, saveTestProjectConfiguration } from './support/test-lane';
 
 const PUBLIC_URL = 'https://opsiforce.example.com';
-const READY_SDK2_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
+const READY_POD_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
 
 const INBOUND_BOARDS_MANIFEST = {
-  ...SDK2_BOARDS_MANIFEST,
+  ...POD_BOARDS_MANIFEST,
   inbound: true,
   events: {
     'card.created': { title: 'Card created', description: 'Someone created a card on a board.' },
@@ -52,7 +52,7 @@ const deliveringWhatItIsTold: WebhookHandler = async (request, ctx) => {
   ctx.note({ results });
 };
 
-describe('Inbound Events an SDK 2 service delivers itself', () => {
+describe('Inbound Events a Custom service delivers itself', () => {
   let harness: ExternalServicesTestApp;
   let app: NestFastifyApplication;
   let backendUrl: string;
@@ -63,11 +63,11 @@ describe('Inbound Events an SDK 2 service delivers itself', () => {
   let first: GateCallerFixture;
   let second: GateCallerFixture;
   let unconnected: GateCallerFixture;
-  let pods: Sdk2ServicePod[];
+  let pods: ServicePod[];
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
-    storageRoot = await mkdtemp(join(tmpdir(), 'sdk2-inbound-'));
+    storageRoot = await mkdtemp(join(tmpdir(), 'inbound-'));
     podPort = await freePort();
     harness = await createExternalServicesTestApp({
       env: { OPSIFORCE_PUBLIC_URL: PUBLIC_URL, STORAGE_MOUNT_PATH: storageRoot },
@@ -90,7 +90,7 @@ describe('Inbound Events an SDK 2 service delivers itself', () => {
       slug: 'boards',
       manifest: INBOUND_BOARDS_MANIFEST,
     });
-    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_SDK2_BOARDS);
+    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_POD_BOARDS);
     expect(saved.statusCode, saved.body).toBe(200);
     first = await consumerIn(app, admin.tenant);
     second = await consumerIn(app, admin.tenant);
@@ -104,7 +104,7 @@ describe('Inbound Events an SDK 2 service delivers itself', () => {
   });
 
   async function startPod(key = service.key, webhook: WebhookHandler = deliveringWhatItIsTold) {
-    const pod = await startSdk2ServicePod({
+    const pod = await startServicePod({
       gatewayKey: key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,
@@ -156,7 +156,7 @@ describe('Inbound Events an SDK 2 service delivers itself', () => {
   it('refuses an unknown service and a service without inbound with 404', async () => {
     const plain = await publishCustomService(app, admin, storageRoot, {
       slug: 'plain-boards',
-      manifest: SDK2_BOARDS_MANIFEST,
+      manifest: POD_BOARDS_MANIFEST,
     });
 
     const unknown = await resolveWebhook(app, { service: crypto.randomUUID() });

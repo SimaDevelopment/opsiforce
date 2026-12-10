@@ -24,7 +24,7 @@ import {
 } from '@opsiforce/external-service-sdk/server';
 import { staticConfigurations, testServiceCaller } from '@opsiforce/external-service-sdk/testing';
 
-import { definedWith, privateKey, projectConfiguration, serviceConfiguration } from './support/sdk2.ts';
+import { definedWith, privateKey, projectConfiguration, serviceConfiguration } from './support/github.ts';
 
 const gatewayKey = 'gw-default-pod-key-0123456789';
 
@@ -71,7 +71,7 @@ async function upstreamServer(
 async function serviceServer(t: TestContext, routes: (url: string) => Route[], upstreamUrl: string) {
   const { server } = createServiceHttpServer(definedWith(routes(upstreamUrl)), {
     gatewayKey,
-    stateFile: join(mkdtempSync(join(tmpdir(), 'sdk2-state-')), 'service-state.db'),
+    stateFile: join(mkdtempSync(join(tmpdir(), 'service-state-')), 'service-state.db'),
     configurations: staticConfigurations({
       manifest: definedWith([]).manifest,
       serviceConfiguration,
@@ -399,7 +399,7 @@ test('the server never times a request out and keeps an idle connection longer t
   const gateIdleConnectionTimeoutMs = 60_000;
   const { server } = createServiceHttpServer(definedWith([]), {
     gatewayKey,
-    stateFile: join(mkdtempSync(join(tmpdir(), 'sdk2-state-')), 'service-state.db'),
+    stateFile: join(mkdtempSync(join(tmpdir(), 'service-state-')), 'service-state.db'),
   });
 
   assert.equal(server.requestTimeout, 0);
@@ -416,7 +416,7 @@ test('service.webhookUrl is the Webhook address the platform gives the pod in SE
     if (previous === undefined) delete process.env.SERVICE_WEBHOOK_URL;
     else process.env.SERVICE_WEBHOOK_URL = previous;
   });
-  const stateFile = join(mkdtempSync(join(tmpdir(), 'sdk2-state-')), 'service-state.db');
+  const stateFile = join(mkdtempSync(join(tmpdir(), 'service-state-')), 'service-state.db');
 
   assert.equal(createServiceHttpServer(definedWith([]), { gatewayKey, stateFile }).service.webhookUrl, address);
   assert.equal(

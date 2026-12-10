@@ -40,12 +40,7 @@ import {
   writeServiceFiles,
   type PublishedService,
 } from './support/published-services';
-import {
-  environmentStateFile,
-  SDK2_BOARDS_MANIFEST,
-  startSdk2ServicePod,
-  type Sdk2ServicePod,
-} from './support/sdk2-service-pod';
+import { environmentStateFile, POD_BOARDS_MANIFEST, startServicePod, type ServicePod } from './support/service-pod';
 import {
   committedWorkspace,
   publishReview,
@@ -57,13 +52,13 @@ import { runningDevelopment, type BuilderDevelopment } from './support/test-lane
 
 const PUBLIC_URL = 'https://opsiforce.example.com';
 
-const BOARD_OPTIONS = SDK2_BOARDS_MANIFEST.projectForm[0].options;
+const BOARD_OPTIONS = POD_BOARDS_MANIFEST.projectForm[0].options;
 
 const NEXT_MANIFEST = {
-  ...SDK2_BOARDS_MANIFEST,
+  ...POD_BOARDS_MANIFEST,
   description: 'The board tool, as Development serves it.',
   serviceForm: [
-    SDK2_BOARDS_MANIFEST.serviceForm[0],
+    POD_BOARDS_MANIFEST.serviceForm[0],
     { key: 'region', type: 'text', label: 'Region', default: 'eu' },
     { key: 'pageSize', type: 'number', label: 'Page size', default: 50 },
   ],
@@ -99,7 +94,7 @@ function closeServer(server: Server): Promise<void> {
   });
 }
 
-describe('publishing an SDK 2 service', () => {
+describe('publishing a Custom service', () => {
   let harness: ExternalServicesTestApp;
   let app: NestFastifyApplication;
   let backendUrl: string;
@@ -115,8 +110,8 @@ describe('publishing an SDK 2 service', () => {
   const queuedJobs = () =>
     db.select().from(projectPublishJobs).where(eq(projectPublishJobs.projectId, service.builderChatId));
 
-  async function startDevelopmentPod(): Promise<Sdk2ServicePod> {
-    const pod = await startSdk2ServicePod({
+  async function startDevelopmentPod(): Promise<ServicePod> {
+    const pod = await startServicePod({
       gatewayKey: development.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,
@@ -133,7 +128,7 @@ describe('publishing an SDK 2 service', () => {
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
-    storageRoot = await mkdtemp(join(tmpdir(), 'sdk2-publish-'));
+    storageRoot = await mkdtemp(join(tmpdir(), 'publish-'));
     podPort = await freePort();
     const controlPort = await freePort();
     gateControl = await startRawPod(controlPort, (request, response) => {
@@ -174,7 +169,7 @@ describe('publishing an SDK 2 service', () => {
     admin = await tenantAdmin(app);
     service = await publishCustomService(app, admin, storageRoot, {
       slug: `boards-${crypto.randomUUID().slice(0, 6)}`,
-      manifest: SDK2_BOARDS_MANIFEST,
+      manifest: POD_BOARDS_MANIFEST,
     });
     const saved = await saveCustomServiceConfiguration(app, admin, service.id, { apiToken: 'live-token' });
     expect(saved.statusCode, saved.body).toBe(200);
@@ -280,7 +275,6 @@ describe('publishing an SDK 2 service', () => {
       expect(res.statusCode, res.body).toBe(200);
       const review = res.json();
       expect(review.testWarnings).toEqual([expect.objectContaining({ code: 'no-test-report' })]);
-      expect(review.builtOnSdk1).toBe(false);
       expect(review.publishNote).toBe(PUBLISH_NOTE);
       expect(review.codeDiff).toMatchObject({ state: 'present', truncated: false });
       expect(review.codeDiff.diff).toContain('+++ b/app/src/groups/merge.ts');
@@ -296,7 +290,7 @@ describe('publishing an SDK 2 service', () => {
     it('warns of a missing Publish note, a test of other files and an upstream never called, without blocking', async () => {
       await writeTestReport(workspace, {
         commit: defaultCommit,
-        manifestHash: computeManifestHash(SDK2_BOARDS_MANIFEST),
+        manifestHash: computeManifestHash(POD_BOARDS_MANIFEST),
         lines: [{ expectation: 'refuses another board', result: 'pass', source: 'unit-test', callIds: [] }],
       });
       await writeApp('src/groups/merge.ts', 'export const routes = [];\n');
@@ -352,8 +346,8 @@ describe('publishing an SDK 2 service', () => {
     it('names a changed type, option list, limit and list-item field in the form diff', async () => {
       const readOnly = [{ value: 'read', label: 'Read' }];
       await writeServiceFiles(storageRoot, service.directory, {
-        ...SDK2_BOARDS_MANIFEST,
-        serviceForm: [SDK2_BOARDS_MANIFEST.serviceForm[0], { key: 'region', type: 'text', label: 'Region' }],
+        ...POD_BOARDS_MANIFEST,
+        serviceForm: [POD_BOARDS_MANIFEST.serviceForm[0], { key: 'region', type: 'text', label: 'Region' }],
         projectForm: [
           {
             key: 'boards',
@@ -367,9 +361,9 @@ describe('publishing an SDK 2 service', () => {
         ],
       });
       await writeServiceFiles(storageRoot, development.directory, {
-        ...SDK2_BOARDS_MANIFEST,
+        ...POD_BOARDS_MANIFEST,
         serviceForm: [
-          SDK2_BOARDS_MANIFEST.serviceForm[0],
+          POD_BOARDS_MANIFEST.serviceForm[0],
           { key: 'region', type: 'select', label: 'Region', options: [{ value: 'eu', label: 'Europe' }] },
         ],
         projectForm: [
@@ -542,7 +536,7 @@ describe('publishing an SDK 2 service', () => {
         environmentId: environment.id,
         ...(await addServiceEnvironment(app, service.builderChatId, admin.tenant.tenantId, environment.id)),
       };
-      await writeServiceFiles(storageRoot, staging.directory, SDK2_BOARDS_MANIFEST);
+      await writeServiceFiles(storageRoot, staging.directory, POD_BOARDS_MANIFEST);
       consumer = await consumerIn(app, admin.tenant);
       await saveConsumerConfiguration(app, consumer, service.slug, { boardIds: ['b1'] });
       evictions.length = 0;

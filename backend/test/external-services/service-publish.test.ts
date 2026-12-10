@@ -33,7 +33,7 @@ import {
   writeServiceFiles,
   type PublishedService,
 } from './support/published-services';
-import { startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { startServicePod, type ServicePod } from './support/service-pod';
 import { publishReview, publishService } from './support/service-publishing';
 import {
   builderLane,
@@ -118,10 +118,10 @@ describe('publishing a Custom External Service through its Publish dialog', () =
   let development: BuilderDevelopment;
   let production: string;
   let gatewayUrl: string;
-  let pod: Sdk2ServicePod;
+  let pod: ServicePod;
 
   const startPod = (manifest: unknown) =>
-    startSdk2ServicePod({ manifest, gatewayKey: service.key, gatewayUrl, port: podPort });
+    startServicePod({ manifest, gatewayKey: service.key, gatewayUrl, port: podPort });
 
   const publishQueue = () => app.get<FakeQueue>(getQueueToken(PROJECT_PUBLISH_QUEUE));
   const queuedPublishes = () =>

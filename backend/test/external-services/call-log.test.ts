@@ -24,11 +24,11 @@ import {
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
-import { SDK2_BOARDS_MANIFEST, startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { POD_BOARDS_MANIFEST, startServicePod, type ServicePod } from './support/service-pod';
 import { runningDevelopment } from './support/test-lane';
 
 const PUBLIC_URL = 'https://opsiforce.example.com';
-const READY_SDK2_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
+const READY_POD_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
 
 interface ListedCall {
   requestId: string;
@@ -59,7 +59,7 @@ interface CallLogPage {
   older: string | null;
 }
 
-describe('the Call log an SDK 2 service writes, read by the backend', () => {
+describe('the Call log a Custom service writes, read by the backend', () => {
   let harness: ExternalServicesTestApp;
   let app: NestFastifyApplication;
   let backendUrl: string;
@@ -69,11 +69,11 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
   let service: PublishedService;
   let first: GateCallerFixture;
   let second: GateCallerFixture;
-  let pods: Sdk2ServicePod[];
+  let pods: ServicePod[];
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
-    storageRoot = await mkdtemp(join(tmpdir(), 'sdk2-call-log-'));
+    storageRoot = await mkdtemp(join(tmpdir(), 'call-log-'));
     podPort = await freePort();
     harness = await createExternalServicesTestApp({
       env: { OPSIFORCE_PUBLIC_URL: PUBLIC_URL, STORAGE_MOUNT_PATH: storageRoot },
@@ -92,8 +92,8 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
   beforeEach(async () => {
     pods = [];
     admin = await tenantAdmin(app);
-    service = await publishCustomService(app, admin, storageRoot, { slug: 'boards', manifest: SDK2_BOARDS_MANIFEST });
-    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_SDK2_BOARDS);
+    service = await publishCustomService(app, admin, storageRoot, { slug: 'boards', manifest: POD_BOARDS_MANIFEST });
+    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_POD_BOARDS);
     expect(saved.statusCode, saved.body).toBe(200);
     first = await consumerIn(app, admin.tenant);
     second = await consumerIn(app, admin.tenant);
@@ -109,8 +109,8 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
     return join(storageRoot, directory, recordsFileInWorkspace);
   }
 
-  async function startPod(): Promise<Sdk2ServicePod> {
-    const pod = await startSdk2ServicePod({
+  async function startPod(): Promise<ServicePod> {
+    const pod = await startServicePod({
       gatewayKey: service.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,
@@ -309,7 +309,7 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
   });
 
   it('reads the Development copy’s own file with copy=development', async () => {
-    const development = await runningDevelopment(app, storageRoot, service.builderChatId, SDK2_BOARDS_MANIFEST);
+    const development = await runningDevelopment(app, storageRoot, service.builderChatId, POD_BOARDS_MANIFEST);
     stagedRows(recordsFileOf(development.directory), [{ path: '/from-the-test-project' }], Date.now());
     stagedRows(recordsFileOf(service.directory), [{ path: '/from-a-consumer' }], Date.now());
 
