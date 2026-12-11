@@ -48,10 +48,10 @@ export class ConfigurationFetchRefused extends Error {
 
 export function settingsLinkOf(
   publicUrl: string,
-  caller: { projectId: string; projectEnvironmentId: string },
+  caller: { tenant: string; projectId: string; projectEnvironmentId: string },
   slug: string
 ): string {
-  const link = `${publicUrl}/projects/${encodeURIComponent(caller.projectId)}?configure=${encodeURIComponent(slug)}`;
+  const link = `${publicUrl}/projects/${encodeURIComponent(caller.projectId)}?configure=${encodeURIComponent(slug)}&tenant=${encodeURIComponent(caller.tenant)}`;
   return caller.projectEnvironmentId === caller.projectId
     ? link
     : `${link}&environment=${encodeURIComponent(caller.projectEnvironmentId)}`;

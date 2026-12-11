@@ -214,7 +214,7 @@ ctx.notAllowed({ setting: 'boards', message: 'Moving a card needs Change cards o
 ```
 
 The caller then reads `Moving a card needs Change cards on board Roadmap; this Project has Read. Setting
-"Boards": https://<base>/projects/p-42?configure=boards-svc&field=boards`.
+"Boards": https://<base>/projects/p-42?configure=boards-svc&tenant=example-org&field=boards`.
 
 - One message per reason, naming the ids involved and the level needed; the calling agent relays it to
   a person who opens the link, so it must make sense on its own.

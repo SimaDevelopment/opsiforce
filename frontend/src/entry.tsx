@@ -1,7 +1,10 @@
 import { render } from 'solid-js/web';
 import { RouterProvider, createRouter } from '@tanstack/solid-router';
 import { routeTree } from './routeTree.gen';
+import { adoptLinkedTenant } from './lib/tenant-state';
 import './index.css';
+
+adoptLinkedTenant();
 
 const router = createRouter({
   routeTree,
