@@ -19,11 +19,9 @@ const { text } = await ask({
         type: "object",
         properties: {
           sentiment: { type: "string", enum: ["positive", "negative", "mixed"] },
-          confidence: { type: "number" },
           topics: { type: "array", items: { type: "string" } },
-          summary: { type: "string" },
         },
-        required: ["sentiment", "confidence", "topics", "summary"],
+        required: ["sentiment", "topics"],
         additionalProperties: false,
       },
     },

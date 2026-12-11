@@ -34,12 +34,12 @@ code shows its own "not available" message are already there.
    and that its `valueLabels` holds the value to use, so the Agent asks the user for it only when no label is there.
 3. **Setting up a client**, for each tool the brief named, as commands an Agent can paste, each one
    sending the key on the first request and never stopping at a prompt (an Agent's terminal has no one
-   to answer it):
+   to answer it). For `curl`, an SDK or App code, the Service host is the base URL and the key goes in
+   a header; for git, a credential helper reads the key from the environment, so it never lands in a
+   file or a remote URL:
 
    ```sh
-   # curl, an SDK or App code: the Service host as the base URL, the key in a header
    curl -s -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY" "https://<slug>.$EXTERNAL_SERVICES_HOST/v1/me/boards"
-   # git: a credential helper that reads the key from the environment, so it never lands in a file or a remote URL
    git config --global credential."https://<slug>.$EXTERNAL_SERVICES_HOST".helper \
      '!f() { test "$1" = get && echo username=key && echo "password=$SERVICE_GATEWAY_API_KEY"; }; f'
    export GIT_TERMINAL_PROMPT=0

@@ -42,11 +42,7 @@ Components live in `frontend/src/components/ui/`. They're plain TSX — modify t
 
 ## App shell & responsive navigation (multi-page apps)
 
-An app with **two or more nav destinations** uses one **responsive App Shell**: a single component where the desktop sidebar and the mobile hamburger→`Drawer` render the **same** nav list — sidebar `hidden md:block`, hamburger `md:hidden`, so exactly one is visible at any width. A single-page app needs no nav chrome; skip the shell.
-
-**Build the sidebar and its mobile drawer together — never apart.** Hiding a sidebar on mobile (`hidden md:block`) *without* also rendering a hamburger that opens the same nav leaves mobile users with **no navigation at all** — the most common mobile bug in generated apps. The desktop rail and the mobile menu are one unit, fed by one nav array, so they can't drift and the menu can't be forgotten.
-
-Full recipe: **[rules/patterns.md](rules/patterns.md) → "Responsive App Shell"**. Before telling the user a multi-page app is done, open `agent-browser` at **375px** and confirm the hamburger shows and every destination opens from the drawer.
+An app with **two or more nav destinations** is built on the Responsive App Shell — the desktop sidebar and the mobile drawer as one unit, checked at 375px: **[rules/patterns.md](rules/patterns.md) → "Responsive App Shell"**. A single-page app needs no nav chrome.
 
 ## Rules and patterns
 
@@ -54,16 +50,16 @@ Detail lives alongside this file — load the relevant page when generating non-
 
 - **[rules/styling.md](rules/styling.md)** — semantic colors, no `space-x/y`, `size-*`, no manual `z-index`, `cn()`, built-in variants first, typography niceties (curly quotes, `…`, `tabular-nums`, `text-balance`), content handling (`truncate`, `min-w-0`, empty states), hover contrast.
 - **[rules/composition.md](rules/composition.md)** — items inside Groups, Dialog/Sheet/Drawer titles, Avatar fallback, `Button` has no `isPending`, choosing overlay components, URL-as-state, destructive actions need confirm or undo, `asChild`.
-- **[rules/icons.md](rules/icons.md)** — `data-icon` on Button, no sizing classes inside components, Lucide catalog, `aria-label` on icon-only buttons, `aria-hidden` on decorative icons, icons as component values.
+- **[rules/icons.md](rules/icons.md)** — no sizing classes on icons inside components, Lucide catalog, `aria-label` on icon-only buttons, `aria-hidden` on decorative icons, icons as component values.
 - **[rules/forms.md](rules/forms.md)** — `Label` + `htmlFor`, `aria-invalid`, control selection, gap-based stacking, `type` / `inputmode` / `autocomplete`, placeholder pattern, focus-first-error on submit, react-hook-form + zod patterns, controlled fields, mutation+toast flow, dynamic field arrays, edit forms, multi-step wizards.
-- **[rules/theming.md](rules/theming.md)** — Tailwind v4 OKLCH variables, semantic token reference, brand customization, border radius, dark mode (`next-themes`), `tw-animate-css` animations, chart colors.
+- **[rules/theming.md](rules/theming.md)** — Tailwind v4 OKLCH variables, semantic token reference, brand customization, border radius, dark mode (`next-themes`), `tw-animate-css` animations.
 - **[rules/accessibility.md](rules/accessibility.md)** — semantic HTML before ARIA, focus states (`:focus-visible`), `prefers-reduced-motion`, touch (`touch-action`, `overscroll-behavior`), hydration safety, image dimensions, locale (`Intl.*`), anti-pattern checklist.
 - **[rules/patterns.md](rules/patterns.md)** — worked recipes: Dialog with form, AlertDialog confirm, Select, DropdownMenu, Sheet, Drawer, Responsive Modal (Dialog↔Drawer), Responsive App Shell (sidebar + mobile drawer), Tabs, Toasts, Tooltip, Cmd+K palette, Combobox, "adding components" pattern.
 - **[rules/navigation.md](rules/navigation.md)** — multi-page apps: React Router v7 routing (routes, params, nested layout routes, programmatic nav, 404), breadcrumbs, and URL-synced search / filter / sort / pagination.
 
 ## Common mistakes
 
-1. **Forgetting `<TooltipProvider>`** — must wrap the tree once. Without it, `<Tooltip>` renders nothing.
+1. **Adding `<TooltipProvider>` around every tooltip** — the shipped `Tooltip` already brings its own; a root provider is only for sharing one delay.
 2. **`asChild` requires exactly one child** — `<DialogTrigger asChild><Button>...</Button></DialogTrigger>`. Two children → React error.
 3. **`onSelect` vs `onClick` on menu items** — Radix menu/command items fire `onSelect`. `onClick` works but doesn't auto-close the menu.
 4. **`cmdk` filters by item text** — `<CommandItem value="...">` is what's matched against the input. If you render JSX inside, set `value` explicitly to control matching.

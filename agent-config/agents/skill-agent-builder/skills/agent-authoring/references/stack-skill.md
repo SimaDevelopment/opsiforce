@@ -15,9 +15,8 @@ detail behind it. `skill-authoring` has the draft → validate → publish loop.
 - **Stack and libraries** — the language, the framework and each library by name, what each is for,
   and what is not used instead. No version pins: the child takes the latest stable release when it
   adds one, as the `platform` skill says. Say which major version the Skill's specifics were written
-  against, so a child on a newer major knows to check what changed. A Node stack uses Yarn; the Skill
-  decides once whether it runs under Plug'n'Play or, when PnP cannot be made to work with the stack,
-  `node-modules`, and says why.
+  against, so a child on a newer major knows to check what changed. For a Node stack the Skill makes
+  the `platform` skill's Yarn linker choice once, Plug'n'Play or `node-modules`, and says why.
 - **Contracts** — the data formats and schemas, the routes with their request and response shapes, the
   constants (sizes, limits, presets) and the names. A contract is exact: a type definition or a schema
   in a code block, the real numbers, never "a suitable format".

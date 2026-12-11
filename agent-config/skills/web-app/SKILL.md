@@ -65,7 +65,7 @@ const values: Record<string, string> = fs.existsSync(file)
 export const appConfig = (key: string): string | undefined => values[key]
 ```
 
-Then `appConfig("STRIPE_API_KEY")` — never `.env`, never `process.env` for the app's own config.
+Then `appConfig("<KEY>")`.
 
 ## The build order
 
@@ -89,15 +89,6 @@ Then `appConfig("STRIPE_API_KEY")` — never `.env`, never `process.env` for the
 
 **Every request goes through TanStack Query** — never raw `fetch()` or `axios` in a component. `data-fetching`, when you carry it, has `useQuery`/`useMutation`, query keys, cache invalidation and optimistic updates.
 
-```
-User clicks "Save" → React form (ui, rules/forms.md)
-  → useMutation calls fetch("/api/...", { method: "POST", body: ... })
-    → NestJS Controller receives the request (nestjs-api)
-      → Service inserts into SQLite (sqlite)
-    → useMutation.onSuccess invalidates cache
-  → useQuery refetches → UI updates automatically
-```
-
 The frontend talks to the backend at `/api/...`; Vite proxies it.
 
 ## Project structure
@@ -114,7 +105,7 @@ app/
     index.css                 — Tailwind theme + CSS variables
     pages/home.tsx            — placeholder; becomes the App on the first request
     pages/                    — further page components
-    components/ui/            — shadcn components (~21 pre-installed: button, card, input, badge, dialog, alert-dialog, sheet, dropdown-menu, select, command, popover, tooltip, tabs, label, textarea, switch, checkbox, separator, skeleton, alert, avatar)
+    components/ui/            — shadcn components; `ls` it for the set
     lib/utils.ts              — cn() helper
   backend/src/
     main.ts                   — NestJS bootstrap

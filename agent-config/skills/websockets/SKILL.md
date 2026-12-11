@@ -17,59 +17,25 @@ Two rules the setup depends on:
 A gateway is a provider like any service. Messages are JSON frames of the shape `{ "event": "...", "data": ... }`; `@SubscribeMessage("event")` routes on the `event` field, and a returned `{ event, data }` object is sent back to the sender.
 
 ```typescript
-import {
-  OnGatewayConnection,
-  OnGatewayDisconnect,
-  SubscribeMessage,
-  MessageBody,
-  WebSocketGateway,
-} from "@nestjs/websockets"
+import { OnGatewayConnection, SubscribeMessage, MessageBody, WebSocketGateway } from "@nestjs/websockets"
 import { WebSocket } from "ws"
 
-interface ChatMessage {
-  author: string
-  text: string
-  sentAt: string
-}
-
 @WebSocketGateway({ path: "/api/ws" })
-export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
-  private readonly clients = new Set<WebSocket>()
-  private readonly history: ChatMessage[] = []
-
+export class ChatGateway implements OnGatewayConnection {
   handleConnection(client: WebSocket) {
-    this.clients.add(client)
-    client.send(JSON.stringify({ event: "history", data: this.history }))
-  }
-
-  handleDisconnect(client: WebSocket) {
-    this.clients.delete(client)
+    client.send(JSON.stringify({ event: "history", data: [] }))
   }
 
   @SubscribeMessage("message")
-  onMessage(@MessageBody() body: { author: string; text: string }) {
-    const message: ChatMessage = { ...body, sentAt: new Date().toISOString() }
-    this.history.push(message)
-    this.broadcast("message", message)
-  }
-
-  private broadcast(event: string, data: unknown) {
-    const frame = JSON.stringify({ event, data })
-    for (const client of this.clients) {
-      if (client.readyState === WebSocket.OPEN) client.send(frame)
-    }
+  onMessage(@MessageBody() body: { text: string }) {
+    return { event: "ack", data: body }
   }
 }
 ```
 
-Register it as a provider and add the module to `app.module.ts`, same as any service:
+To broadcast, keep connected clients in a `Set<WebSocket>` (add in `handleConnection`, delete in `handleDisconnect`) and send each one whose `readyState === WebSocket.OPEN`.
 
-```typescript
-@Module({
-  providers: [ChatGateway],
-})
-export class ChatModule {}
-```
+Register it as a provider of a module listed in `app.module.ts`, same as any service.
 
 The app runs as a single process, so in-memory state (connected clients, recent messages, presence) is correct and simple — no external broker needed. Memory does not survive an app restart; persist anything that must outlive one to SQLite and replay it on connection.
 
@@ -77,53 +43,13 @@ To push server-initiated events (from a schedule, another service, an LLM stream
 
 ## Frontend — hook with reconnect
 
+Open the socket on the page's own origin:
+
 ```typescript
-import { useEffect, useRef, useState } from "react"
-
-type Frame = { event: string; data: unknown }
-
-export function useWebSocket(onFrame: (frame: Frame) => void) {
-  const [connected, setConnected] = useState(false)
-  const socketRef = useRef<WebSocket | null>(null)
-  const onFrameRef = useRef(onFrame)
-  onFrameRef.current = onFrame
-
-  useEffect(() => {
-    let socket: WebSocket
-    let retryTimer: ReturnType<typeof setTimeout>
-    let disposed = false
-
-    function connect() {
-      const protocol = location.protocol === "https:" ? "wss" : "ws"
-      socket = new WebSocket(`${protocol}://${location.host}/api/ws`)
-      socketRef.current = socket
-      socket.onopen = () => setConnected(true)
-      socket.onmessage = (e) => onFrameRef.current(JSON.parse(e.data))
-      socket.onclose = () => {
-        setConnected(false)
-        if (!disposed) retryTimer = setTimeout(connect, 2000)
-      }
-    }
-
-    connect()
-    return () => {
-      disposed = true
-      clearTimeout(retryTimer)
-      socket.close()
-    }
-  }, [])
-
-  function send(event: string, data: unknown) {
-    if (socketRef.current?.readyState === WebSocket.OPEN) {
-      socketRef.current.send(JSON.stringify({ event, data }))
-    }
-  }
-
-  return { connected, send }
-}
+new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`)
 ```
 
-Always reconnect on close — the connection drops on backend restarts (every backend file save in dev) and network blips. Re-sync state from the server after each reconnect (like the `history` frame above) rather than assuming continuity.
+Always reconnect on close, after a short delay, and stop retrying once the component unmounts — the connection drops on backend restarts (every backend file save in dev) and network blips. Re-sync state from the server after each reconnect (like the `history` frame above) rather than assuming continuity.
 
 ## When NOT to use WebSockets
 

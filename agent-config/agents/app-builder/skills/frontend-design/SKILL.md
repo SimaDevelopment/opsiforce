@@ -26,7 +26,7 @@ Before touching CSS or components, decide:
 
 ## Phase 2: Theme Setup
 
-Pick a brand color that fits the tone, then set it in `index.css`. The **`ui` skill owns the theming mechanics** — OKLCH variables, the `@theme inline` setup, the full semantic-token list, border radius, and the dark-mode toggle. This section is only about *which* colors to choose.
+Pick a brand color that fits the tone. This section is only about *which* colors to choose; the `ui` skill's theming rules wire them into `index.css` (OKLCH variables, `@theme inline`, semantic tokens, radius, dark mode).
 
 ### Starter palettes by app type
 
@@ -40,19 +40,11 @@ Pick a brand color that fits the tone, then set it in `index.css`. The **`ui` sk
 | E-commerce | Fresh, actionable | `oklch(0.55 0.17 160)` — emerald |
 | Education | Bright, accessible | `oklch(0.65 0.16 85)` — amber |
 
-Don't just pick a primary — also choose `--accent`, `--destructive`, and chart colors. A cohesive palette is 1 dominant color + 1 accent + neutral grays. Make dark mode **intentional**, not a raw inversion: slightly lighter / more saturated primaries, softer backgrounds. (How to wire all of this into `index.css` lives in the `ui` skill's theming rules.)
+Don't just pick a primary — also choose `--accent`, `--destructive`, and chart colors. A cohesive palette is 1 dominant color + 1 accent + neutral grays. Make dark mode **intentional**, not a raw inversion: slightly lighter / more saturated primaries, softer backgrounds.
 
 ## Phase 3: Typography Hierarchy
 
-Use consistent, clear hierarchy:
-
-```tsx
-<h1 className="text-3xl font-bold tracking-tight">Page Title</h1>
-<h2 className="text-xl font-semibold">Section Heading</h2>
-<h3 className="text-base font-medium">Card Title</h3>
-<p className="text-sm text-muted-foreground">Body / description</p>
-<span className="text-xs text-muted-foreground uppercase tracking-wider">Label</span>
-```
+Use consistent, clear hierarchy: page title `text-3xl font-bold tracking-tight`, section heading `text-xl font-semibold`, card title `text-base font-medium`, body `text-sm text-muted-foreground`, label `text-xs text-muted-foreground uppercase tracking-wider`.
 
 **Rules:**
 - One `text-3xl` heading per page — it's the page's identity
@@ -63,16 +55,12 @@ Use consistent, clear hierarchy:
 ## Phase 4: Layout & Spacing
 
 ### Page container
-```tsx
-<div className="mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8">
-```
+`mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8`
 
 ### Section spacing — `flex flex-col gap-6` or `gap-8` between major sections
 
 ### Card grid
-```tsx
-<div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-```
+`grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4`
 
 ### Consistent padding
 - Cards: `p-4` or `p-6`
@@ -86,86 +74,41 @@ Use consistent, clear hierarchy:
 ## Phase 5: Visual Polish
 
 ### Shadows & depth
-```tsx
-<div className="rounded-xl border bg-card p-6 shadow-sm">                      // standard card
-<div className="rounded-xl border bg-card p-6 shadow-sm hover:shadow-md transition-shadow">  // interactive card
-<div className="rounded-xl bg-primary text-primary-foreground p-8 shadow-lg">   // hero/CTA card
-```
+- Standard card: `rounded-xl border bg-card p-6 shadow-sm`
+- Interactive card: add `hover:shadow-md transition-shadow`
+- Hero / CTA card: `rounded-xl bg-primary text-primary-foreground p-8 shadow-lg`
 
 ### Transitions on everything interactive
-```tsx
-className="transition-colors"     // buttons, links
-className="transition-shadow"     // cards on hover
-className="transition-all"        // multi-property
-```
+`transition-colors` on buttons and links, `transition-shadow` on hover cards; for several properties list each one, e.g. `transition-[color,box-shadow]`.
 
 ### Colored status badges (not just gray)
+
+A status pill is a `Badge`. Give each state its own hue:
+
 ```tsx
-<span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-  Active
-</span>
-<span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-  Pending
-</span>
+<Badge className="border-transparent bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">Active</Badge>
+<Badge className="border-transparent bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">Pending</Badge>
+<Badge variant="destructive">Failed</Badge>
 ```
 
-These fixed light/dark colour pairs are the **one** sanctioned use of raw Tailwind colours — success / warning / info have no semantic token. Always include the `dark:` variant. For numeric metrics and everything else, use semantic tokens / `Badge` variants (see the `ui` skill's styling rules).
+Success / warning / info have no semantic token, so these fixed light + `dark:` colour pairs are the **one** sanctioned use of raw Tailwind colours. Everything else, numeric metrics included, takes semantic tokens and `Badge` variants.
 
 ### Subtle backgrounds for sections
-```tsx
-<div className="bg-muted/50 rounded-xl p-6">   // soft section background
-<div className="bg-primary/5 rounded-xl p-6">   // tinted section
-```
+`bg-muted/50 rounded-xl p-6` for a soft section, `bg-primary/5 rounded-xl p-6` for a tinted one.
 
 ### Gradient accents (use sparingly)
-```tsx
-<div className="bg-gradient-to-r from-primary/10 via-transparent to-accent/10 p-8 rounded-xl">
-```
+`bg-gradient-to-r from-primary/10 via-transparent to-accent/10 p-8 rounded-xl`
 
 ## Common Layout Patterns
 
 ### Dashboard
-```tsx
-<div className="flex flex-col gap-8">
-  <div>
-    <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
-    <p className="text-muted-foreground mt-1">Overview of your activity</p>
-  </div>
-  <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-    {/* stat cards with icon + number + trend */}
-  </div>
-  <div className="grid gap-6 lg:grid-cols-3">
-    <Card className="lg:col-span-2">{/* main chart or table */}</Card>
-    <Card>{/* sidebar widget */}</Card>
-  </div>
-</div>
-```
+Title and subtitle, then a responsive row of stat cards (icon + number + trend), then a `lg:grid-cols-3` grid with the main chart or table at `lg:col-span-2` beside one side widget, sections separated by `gap-8`.
 
 ### List page with header + actions
-```tsx
-<div className="flex flex-col gap-6">
-  <div className="flex items-center justify-between">
-    <div>
-      <h1 className="text-3xl font-bold tracking-tight">Projects</h1>
-      <p className="text-muted-foreground mt-1">{data.length} total</p>
-    </div>
-    <Button><Plus data-icon="inline-start" /> New Project</Button>
-  </div>
-  {/* filter bar, then list/grid */}
-</div>
-```
+A `justify-between` header row with the title and a count on the left and the primary action (`Plus` icon + label) on the right, then the filter bar, then the list or grid.
 
 ### Empty state (friendly, not blank)
-```tsx
-<div className="flex flex-col items-center justify-center py-16 text-center">
-  <div className="rounded-full bg-muted p-4 mb-4">
-    <Inbox className="size-8 text-muted-foreground" />
-  </div>
-  <h3 className="text-lg font-medium mb-1">No projects yet</h3>
-  <p className="text-sm text-muted-foreground mb-4 max-w-sm">Get started by creating your first project.</p>
-  <Button><Plus data-icon="inline-start" /> Create Project</Button>
-</div>
-```
+A centered column (`py-16 text-center`): a muted icon in a `rounded-full bg-muted p-4` circle, a `text-lg font-medium` heading, one `max-w-sm` line of muted text, and the primary action button.
 
 ## Anti-Patterns — What Makes Apps Look Like "AI Slop"
 
@@ -174,9 +117,8 @@ These fixed light/dark colour pairs are the **one** sanctioned use of raw Tailwi
 3. **No hover/transition states** — flat, lifeless UI. Add `hover:` and `transition-*` to everything interactive.
 4. **Wall of text** — no visual hierarchy. Use headings, badges, icons, and muted text to create rhythm.
 5. **Giant buttons** — oversized CTAs that dominate. Use `size="sm"` for secondary actions.
-6. **No empty states** — blank page when there's no data. Always show a friendly CTA.
-7. **Purple gradient on white** — the most clichéd "AI app" look. Be more creative.
-8. **Cramped layout** — no breathing room. Use generous `gap-*`.
+6. **Purple gradient on white** — the most clichéd "AI app" look. Be more creative.
+7. **Cramped layout** — no breathing room. Use generous `gap-*`.
 
 ## Design Checklist
 
@@ -189,6 +131,6 @@ Before finishing any app, verify:
 - [ ] All interactive elements have hover states and transitions
 - [ ] Empty states handled with icon + message + CTA
 - [ ] Icons used in buttons and navigation (Lucide)
-- [ ] Mobile-responsive: grid breakpoints **and** reachable navigation (a sidebar collapses to a hamburger/drawer — see the `ui` skill's App Shell; verify at 375px)
+- [ ] Mobile-responsive: grid breakpoints, and a sidebar app built as the `ui` skill's Responsive App Shell
 - [ ] Consistent spacing between sections
 - [ ] At least one "standout" visual element that makes the app distinctive

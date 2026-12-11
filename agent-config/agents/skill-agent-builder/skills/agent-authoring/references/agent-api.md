@@ -21,27 +21,21 @@ this chat created. Writes need *Edit Skills and Agents*, which a new chat has on
 
 ## The calls
 
+The Agent this chat authors already exists, so read its id from `/me`. Say what it is for once the
+brief is clear. Write the Development profile as the whole body every time, with the pair it already
+has. Add Skills at latest, then read back what is pinned. Save the Template after its check
+(`template.md` §Save has the answer). Read the Agent back before reporting.
+
 ```sh
-# the Agent this chat authors already exists
 A=$(sh scripts/api.sh GET /me | jq -r .builderSubject.id)
-
-# say what it is for, once the brief is clear
 sh scripts/api.sh PATCH "/agents/$A" '{"description":"<one sentence: what the Agent does, from the brief>"}'
-
-# write the Development profile: the whole body, every time, with the pair it already has
 sh scripts/api.sh GET "/agents/$A" | jq '.profiles[0] | {model, variant}' > scratch/pair.json
 jq -Rn --rawfile body scratch/prompt.md --slurpfile pair scratch/pair.json \
    '$pair[0] + {promptBody: $body}' > scratch/profile.json
 sh scripts/api.sh PUT "/agents/$A/profile" @scratch/profile.json
-
-# skills: add at latest, then read back what is pinned
 sh scripts/api.sh PUT "/agents/$A/skills/$SKILL_ID" '{}'
 sh scripts/api.sh GET "/agents/$A/skills"
-
-# save the Template after its check; the answer lists the hash, files, skipped paths and warnings
 sh scripts/api.sh PUT "/agents/$A/template"
-
-# read the Agent back before reporting
 sh scripts/api.sh GET "/agents/$A"
 ```
 

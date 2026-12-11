@@ -115,20 +115,22 @@ export const routes = [
 
 ```ts
 export const api = upstream<Manifest>({
-  name: 'api',                                   // lower case; shown in /.well-known/opsiforce
-  api: 'Boards REST API v1',                     // the upstream's API and version, as its docs name them
+  name: 'api',
+  api: 'Boards REST API v1',
   url: ({ serviceConfiguration }) => serviceConfiguration.baseUrl ?? 'https://api.example.com',
-  mount: '/api/v1',                              // optional: the caller-path prefix removed before forwarding
+  mount: '/api/v1',
   credentials: ({ serviceConfiguration }) => ({ headers: { authorization: `Bearer ${serviceConfiguration.token.reveal()}` } }),
 });
 ```
 
+- `name` is lower case and shown in `/.well-known/opsiforce`; `api` is the upstream's API and version,
+  as its docs name them.
 - `url` is a string, or a function of `{ serviceConfiguration, projectConfiguration }` when the address
   is a setting (a self-hosted or regional upstream, a sandbox). Fall back to the upstream's public
   address when the field is blank, as above, so the public service needs no address typed in. Where a
   client sends what the public service splits across hosts (one host for the API, another for files
   or a protocol), declare one upstream per host, each with its own public default.
-- `mount`: callers send `/api/v1/boards/x` and the upstream receives `/boards/x`. Use it when a client
+- `mount` (optional) is the caller-path prefix removed before forwarding: callers send `/api/v1/boards/x` and the upstream receives `/boards/x`. Use it when a client
   expects a prefix at a host of its own (an enterprise-host CLI), so one service can carry several
   upstreams on one Service host without their paths colliding.
 - `credentials(configurations, outgoing)` returns `{ headers?, query? }`, values strings or `Secret`s,
@@ -209,8 +211,10 @@ label and the link to that field in the Project's settings:
 
 ```ts
 ctx.notAllowed({ setting: 'boards', message: 'Moving a card needs Change cards on board Roadmap; this Project has Read' });
-// message: "Moving a card needs Change cards on board Roadmap; this Project has Read. Setting "Boards": https://<base>/projects/p-42?configure=boards-svc&field=boards"
 ```
+
+The caller then reads `Moving a card needs Change cards on board Roadmap; this Project has Read. Setting
+"Boards": https://<base>/projects/p-42?configure=boards-svc&field=boards`.
 
 - One message per reason, naming the ids involved and the level needed; the calling agent relays it to
   a person who opens the link, so it must make sense on its own.

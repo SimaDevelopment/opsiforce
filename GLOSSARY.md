@@ -78,6 +78,10 @@ _Avoid_: Custom URL, Self-hosted provider, OpenAI-compatible provider
 A Model provider whose credential is an account signed in at a Vendor rather than a key, served through the Linked-account Proxy. It takes traffic only while it is connected. The platform's `custom-openai-1` is one, shared by every Organization.
 _Avoid_: ChatGPT account, Subscription provider, Codex login
 
+**Direct AI provider**:
+An AI vendor or endpoint a user asks for by name, which an App or Agent calls itself with that user's own credentials instead of through the LLM gateway. It is not a Model provider: the Organization neither switches nor weights it, and its calls fall outside the gateway's Budgets and usage. Its credentials live in the Environment Variables, entered by the user.
+_Avoid_: Custom model provider (an Organization's upstream behind the gateway), External provider, Own provider, BYO provider
+
 **Vendor**:
 The company whose account a Linked account signs in to, which decides how it signs in, refreshes and forwards requests. ChatGPT is the only one.
 _Avoid_: Provider (a Vendor is not a Model provider)

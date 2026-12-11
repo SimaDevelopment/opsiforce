@@ -97,14 +97,14 @@ Your pod's own key opens this chat's tooling at `$SERVICE_GATEWAY_URL/_builder`:
 ```sh
 LANE="$SERVICE_GATEWAY_URL/_builder"
 AUTH="Authorization: Bearer $SERVICE_GATEWAY_API_KEY"
-curl -s -H "$AUTH" "$LANE" | jq                                          # the service, Development, the Test Project
+curl -s -H "$AUTH" "$LANE" | jq
 curl -s -H "$AUTH" -H 'content-type: application/json' -d '{}' -X POST "$LANE/test-project"
-curl -s -H "$AUTH" "$LANE/test-project/configuration" | jq               # its saved settings (secrets masked), missing fields
+curl -s -H "$AUTH" "$LANE/test-project/configuration" | jq
 curl -s -H "$AUTH" -H 'content-type: application/json' -X PUT "$LANE/test-project/configuration" \
   -d '{"values":{"boards":[{"boardId":"B9","access":"cards"}]}}'
-curl -s -H "$AUTH" "$LANE/test-project/events?limit=50" | jq             # Events stored for the Test Project
-curl -s -H "$AUTH" -X POST "$LANE/test-project/update"                    # deliver its Service skill again
-curl -s -H "$AUTH" -X POST "$LANE/test-project/reset"                     # a clean round
+curl -s -H "$AUTH" "$LANE/test-project/events?limit=50" | jq
+curl -s -H "$AUTH" -X POST "$LANE/test-project/update"
+curl -s -H "$AUTH" -X POST "$LANE/test-project/reset"
 ```
 
 - `GET` answers `service` (`id`, `slug`, `name`, `published`, `disabled`, `serviceHost`), `development`
@@ -114,9 +114,11 @@ curl -s -H "$AUTH" -X POST "$LANE/test-project/reset"                     # a cl
 - **Create** answers `201` with the Test Project, or `409 test-project-exists`. It runs App Builder
   unless the brief names another Agent (`{"agentId": "<id>"}`), and opens beside this chat, where the
   person can watch it.
-- **Configuration** `PUT {values}` saves the Test Project's settings against Development's Project form,
+- **Configuration** `GET` answers the Test Project's saved settings (secrets masked) and its missing
+  fields; `PUT {values}` saves the Test Project's settings against Development's Project form,
   as the person would; a generated secret comes back once in `revealed`. Saving runs your
   `onProjectConfigurationSaved`.
+- **Events** lists the Events stored for the Test Project.
 - **Update** delivers Development's `SKILL.md` to the Test Project; run it after every change to it.
 - **Reset** wipes the Test Project's workspace (and its Events), runs your hooks with `current: null`
   then again with `previous: null`, and deletes Development's `ctx.state`. Its settings and
@@ -136,8 +138,10 @@ HOST=$(curl -s -H "$AUTH" "$LANE" | jq -r .service.serviceHost)
 KEY=$(curl -s -H "$AUTH" "$LANE" | jq -r .testProject.gatewayKey)
 curl -s -H "Authorization: Bearer $KEY" "$HOST/.well-known/opsiforce" | jq
 curl -si -H "Authorization: Bearer $KEY" "$HOST/v1/boards/B9/lists"
-GIT_TERMINAL_PROMPT=0 git -c http.extraHeader="Authorization: Bearer $KEY" ls-remote "$HOST/<a repository the brief names>"   # a git upstream
+GIT_TERMINAL_PROMPT=0 git -c http.extraHeader="Authorization: Bearer $KEY" ls-remote "$HOST/<a repository the brief names>"
 ```
+
+The last line is the form for a git upstream.
 
 - Keep `KEY` in a shell variable: never in a file, a URL, the chat or the report.
 - Use the clients the brief names, set up exactly as the Service skill tells consumers to (a CLI that

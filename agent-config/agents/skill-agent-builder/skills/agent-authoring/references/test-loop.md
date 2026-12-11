@@ -207,12 +207,16 @@ For the gaps and your re-run. `tp.sh sh` runs one command in the Test Project, s
 out of the child's transcript, prints all of its output and exits with its exit code:
 
 ```sh
-sh scripts/tp.sh sh 'curl -s -o /dev/null -w "%{http_code}" localhost:$APP_PORT'   # anything answering counts as serving
-sh scripts/tp.sh sh 'ls -1 /workspace/.opencode/skills'                   # the Skills the Agent actually carries
-sh scripts/tp.sh sh 'head -40 /workspace/.opencode/agents/*.md'           # the prompt as delivered
-sh scripts/tp.sh sh 'git -C /workspace log --oneline | tail -3'           # "Initial template", then any "Template update"
-sh scripts/tp.sh sh 'find /workspace -maxdepth 3 -type d -not -path "*/node_modules*" -not -path "*/.*"'   # the Template's directories, still there
+sh scripts/tp.sh sh 'curl -s -o /dev/null -w "%{http_code}" localhost:$APP_PORT'
+sh scripts/tp.sh sh 'ls -1 /workspace/.opencode/skills'
+sh scripts/tp.sh sh 'head -40 /workspace/.opencode/agents/*.md'
+sh scripts/tp.sh sh 'git -C /workspace log --oneline | tail -3'
+sh scripts/tp.sh sh 'find /workspace -maxdepth 3 -type d -not -path "*/node_modules*" -not -path "*/.*"'
 ```
+
+In order: whether it serves (any answer counts), the Skills the Agent actually carries, the prompt as
+delivered, the history ("Initial template", then any "Template update"), and whether the Template's
+directories are still there.
 
 The `platform` skill's boot and crash checks are the child's to run. Run them yourself —
 `sh scripts/tp.sh sh 'process-logs --events --since 10m'` — only when its record has none since the
@@ -232,15 +236,17 @@ APP=$(sh scripts/tp.sh app-url)
 mkdir -p scratch/shots
 rm -rf "$XDG_DATA_HOME/agent-browser/profiles/test"
 agent-browser --session test open "$APP"
-agent-browser --session test wait --load networkidle     # times out after 25 s on a page that keeps polling: it has loaded, go on
+agent-browser --session test wait --load networkidle
 agent-browser --session test screenshot scratch/shots/<what>.png
-agent-browser --session test snapshot                    # the accessibility tree: every label, control, value
+agent-browser --session test snapshot
 agent-browser --session test console
 agent-browser --session test close
 ```
 
 The `rm` starts every look on an empty profile: a session keeps its cookies and stored data, and the
-child's App must load as it does for a first visitor.
+child's App must load as it does for a first visitor. The `wait` times out after 25 s on a page that
+keeps polling: it has loaded, go on. `snapshot` prints the accessibility tree, every label, control and
+value.
 
 These commands are all this loop needs; load `agent-browser` only for one they do not cover.
 
@@ -294,19 +300,19 @@ laid with, so a body or Skill change reaches the child only through a reset.
 Run one of the two:
 
 ```sh
-sh scripts/tp.sh update   # the saved Template over the workspace, committed as "Template update"
+sh scripts/tp.sh update
 ```
 
 ```sh
-sh scripts/tp.sh reset    # wipe and lay as at create, a new Session and a fresh budget
+sh scripts/tp.sh reset
 ```
 
-- **Update** overwrites and adds and deletes nothing: remove each `dropped <path>` that `touched`
-  printed with `tp.sh sh`. When something that runs changed, restart the pod (§4) afterwards. The
-  conversation carries on.
-- **Reset** keeps the Project, its preview and its side pane, but not its workspace or conversation.
-  Copy into `scratch/` whatever the next round compares against first; `reset` then waits and connects
-  the new Session.
+- **Update** lays the saved Template over the workspace, committed as "Template update"; it overwrites
+  and adds and deletes nothing: remove each `dropped <path>` that `touched` printed with `tp.sh sh`.
+  When something that runs changed, restart the pod (§4) afterwards. The conversation carries on.
+- **Reset** wipes and lays as at create, with a new Session and a fresh budget. It keeps the Project,
+  its preview and its side pane, but not its workspace or conversation. Copy into `scratch/` whatever
+  the next round compares against first; `reset` then waits and connects the new Session.
 
 ## 6. Report
 

@@ -20,34 +20,16 @@ Reach for the right element first; fall back to ARIA only when no native element
 
 ## Icon-only buttons need `aria-label`
 
-```tsx
-// Good
-<Button size="icon" variant="ghost" aria-label="Delete item">
-  <Trash2 />
-</Button>
-
-// Bad — screen reader announces nothing meaningful
-<Button size="icon" variant="ghost"><Trash2 /></Button>
-```
+`<Button size="icon" variant="ghost" aria-label="Delete item"><Trash2 /></Button>`; without the label a screen reader announces nothing meaningful.
 
 ## Decorative icons need `aria-hidden`
 
-If the icon sits next to text that already conveys the meaning, hide it from assistive tech:
-
-```tsx
-<Button>
-  <Plus data-icon="inline-start" aria-hidden="true" />
-  Add item
-</Button>
-```
-
-The text "Add item" already conveys the action. The icon is decoration.
+If the icon sits next to text that already conveys the meaning, hide it from assistive tech with `aria-hidden="true"`: in a "Add item" button the `Plus` icon is decoration.
 
 ## Animation
 
-- **Honor `prefers-reduced-motion`** — wrap motion variants or set `motion-reduce:transition-none motion-reduce:animate-none` on animated elements.
-- Animate **`transform` and `opacity` only** — they're compositor-friendly. Avoid animating `width`, `height`, `top`, `left`, etc. on the hot path.
-- **Never `transition: all`** — list properties explicitly (`transition-[color,box-shadow]`).
+- Reduced motion and which properties to animate: the `animations` skill's §Project rules. On CSS transitions and `tw-animate-css` classes, honor reduced motion with `motion-reduce:transition-none motion-reduce:animate-none`.
+- List transitioned properties explicitly (`transition-colors`, `transition-[color,box-shadow]`).
 - Set the right `transform-origin` (e.g. `origin-top` for a dropdown menu sliding from a top trigger).
 - Animations should be **interruptible** — if a user clicks again mid-animation, respond to the new input rather than waiting.
 
@@ -65,14 +47,7 @@ The text "Add item" already conveys the action. The icon is decoration.
 
 ## Safe areas (full-bleed layouts)
 
-Modern phones have notches and home bars. For full-bleed layouts:
-
-```css
-.app-shell {
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
-}
-```
+Modern phones have notches and home bars. For full-bleed layouts, pad the shell with `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)`; the insets are 0 unless the viewport meta tag in `frontend/index.html` adds `viewport-fit=cover`.
 
 Avoid unwanted scrollbars on outer containers — fix the content overflow rather than masking with `overflow-x-hidden`.
 
@@ -90,19 +65,19 @@ Toasts (Sonner already handles this), validation messages, and other async UI ch
 ## Hydration safety
 
 - Inputs with `value` need `onChange` (or use `defaultValue` for uncontrolled).
-- Date / time / locale rendering: guard against server-vs-client mismatch — `Intl.DateTimeFormat` with a fixed locale, or render after mount.
+- Date / time / locale rendering: guard against server-vs-client mismatch — format with a fixed locale, or render after mount.
 - `suppressHydrationWarning` only where truly needed (e.g. a date that's intentionally "now" on each render).
 
 ## Performance
 
-- Large lists (>50 items): virtualize. Use the `virtual-list` skill or `content-visibility: auto`.
+- Large lists: virtualize at the `virtual-list` skill's threshold, or use `content-visibility: auto`.
 - No layout reads in render (`getBoundingClientRect`, `offsetHeight`, `scrollTop`). Push to `useEffect` or `useLayoutEffect`.
 - Batch DOM reads/writes; avoid interleaving (causes forced reflow).
 - Prefer uncontrolled inputs for high-frequency keystroke updates; controlled inputs must be cheap per keystroke.
 
 ## Locale & i18n
 
-- Dates / times: `Intl.DateTimeFormat`, not hardcoded format strings.
+- Dates / times: format through the `dates` skill.
 - Numbers / currency: `Intl.NumberFormat`.
 - Detect language via `navigator.languages`, not IP.
 - Brand names, code tokens, identifiers: wrap with `translate="no"` to prevent garbled auto-translation.
@@ -118,5 +93,5 @@ Toasts (Sonner already handles this), validation messages, and other async UI ch
 - Large arrays `.map()` without virtualization
 - Form inputs without labels
 - Icon buttons without `aria-label`
-- Hardcoded date/number formats (use `Intl.*`)
+- Hand-rolled date/number formatting (dates through the `dates` skill, numbers through `Intl.NumberFormat`)
 - `autoFocus` without clear justification

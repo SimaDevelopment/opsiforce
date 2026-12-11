@@ -11,13 +11,7 @@ The platform's two read-only databases — the request log (`/workspace/data/dat
 
 ## DatabaseService API
 
-Inject in any NestJS service:
-
-```typescript
-import { DatabaseService } from "../database/database.service"
-
-constructor(private readonly db: DatabaseService) {}
-```
+Inject it through the constructor in any NestJS service; read `backend/src/items/items.service.ts` for the injection and a use of every method below.
 
 ### Methods — complete reference (do not invent methods not listed here)
 
@@ -27,29 +21,6 @@ constructor(private readonly db: DatabaseService) {}
 | `queryOne<T>(sql, params?)` | `T \| undefined` | SELECT single row |
 | `run(sql, params?)` | `{ changes, lastInsertRowid }` | INSERT, UPDATE, DELETE |
 | `exec(sql)` | `void` | Raw SQL (DDL, multiple statements) |
-
-### Examples
-
-```typescript
-// SELECT all
-const items = this.db.queryAll<Item>("SELECT * FROM items WHERE status = ?", ["active"])
-
-// SELECT one
-const item = this.db.queryOne<Item>("SELECT * FROM items WHERE id = ?", [id])
-
-// INSERT
-const result = this.db.run("INSERT INTO items (title) VALUES (?)", ["New item"])
-const newId = result.lastInsertRowid
-
-// UPDATE
-this.db.run("UPDATE items SET title = ?, updated_at = datetime('now') WHERE id = ?", ["Updated", id])
-
-// DELETE
-this.db.run("DELETE FROM items WHERE id = ?", [id])
-
-// COUNT
-const { count } = this.db.queryOne<{ count: number }>("SELECT COUNT(*) as count FROM items")!
-```
 
 ## Creating tables — migrations
 
@@ -72,145 +43,44 @@ backend/src/migrations/
 
 ### Migration template
 
-```sql
-CREATE TABLE tasks (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL,
-  description TEXT,
-  completed INTEGER NOT NULL DEFAULT 0,
-  priority TEXT NOT NULL DEFAULT 'medium',
-  due_date TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-```
+Read `backend/src/migrations/001_create_items.sql` for the shape: `INTEGER PRIMARY KEY AUTOINCREMENT` ids and `TEXT` timestamps defaulting to `datetime('now')`.
 
 ### Common patterns
 
-```sql
--- Foreign key
-CREATE TABLE comments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-  body TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
--- Index for performance
-CREATE INDEX idx_comments_task_id ON comments(task_id);
-
--- Unique constraint
-CREATE TABLE users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  email TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL
-);
-
--- Alter table (add column)
-ALTER TABLE tasks ADD COLUMN assigned_to TEXT;
-```
+Index every foreign key column (§Common mistakes); add a column with `ALTER TABLE ... ADD COLUMN` in a new migration.
 
 ### Data types
 
-- `TEXT` — strings, dates (ISO format via `datetime('now')`)
+- `TEXT` — strings and dates. `datetime('now')` writes UTC as `YYYY-MM-DD HH:MM:SS` (no `T`, no offset); dates compare as text, so every value in a column uses that one form — a date the App writes itself goes through `datetime(?)` or is formatted the same way
 - `INTEGER` — numbers, booleans (0/1)
 - `REAL` — floating point
 - `BLOB` — binary data
 
 ## Transactions (batch operations — 10-100x faster)
 
-```typescript
-this.db.exec("BEGIN")
-try {
-  for (const item of items) {
-    this.db.run("INSERT INTO items (title) VALUES (?)", [item.title])
-  }
-  this.db.exec("COMMIT")
-} catch (e) {
-  this.db.exec("ROLLBACK")
-  throw e
-}
-```
+`DatabaseService.runMigrations` in `backend/src/database/database.service.ts` shows the shape: `exec("BEGIN")`, the writes, `exec("COMMIT")`, and `exec("ROLLBACK")` then rethrow in `catch`.
 
 **Always** wrap in try/catch with ROLLBACK. Without it, a failed insert leaves the transaction open and blocks writes.
 
 ## UPSERT (insert or update)
 
-```sql
-INSERT INTO settings (key, value) VALUES (?, ?)
-  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now');
-```
-
-Requires a UNIQUE constraint on the conflict column.
+`INSERT ... ON CONFLICT(key) DO UPDATE SET value = excluded.value` requires a UNIQUE constraint on the conflict column.
 
 ## Full-text search (FTS5)
 
-```sql
--- Migration: create FTS table
-CREATE VIRTUAL TABLE items_fts USING fts5(title, description);
-
--- Trigger to keep in sync
-CREATE TRIGGER items_ai AFTER INSERT ON items BEGIN
-  INSERT INTO items_fts(rowid, title, description) VALUES (new.id, new.title, new.description);
-END;
-CREATE TRIGGER items_ad AFTER DELETE ON items BEGIN
-  DELETE FROM items_fts WHERE rowid = old.id;
-END;
-CREATE TRIGGER items_au AFTER UPDATE ON items BEGIN
-  DELETE FROM items_fts WHERE rowid = old.id;
-  INSERT INTO items_fts(rowid, title, description) VALUES (new.id, new.title, new.description);
-END;
-```
-
-```typescript
-// Search
-this.db.queryAll(`
-  SELECT i.* FROM items i
-  JOIN items_fts fts ON i.id = fts.rowid
-  WHERE items_fts MATCH ?
-  ORDER BY rank
-`, [searchQuery])
-```
+Create an `fts5` virtual table in a migration, keep it in sync with `AFTER INSERT`, `AFTER DELETE` and `AFTER UPDATE` triggers on the source table, and search with `JOIN <table>_fts ON <table>.id = <table>_fts.rowid WHERE <table>_fts MATCH ? ORDER BY rank`.
 
 ## JSON support
 
-```sql
--- Store JSON in a TEXT column
-INSERT INTO items (metadata) VALUES ('{"color":"blue","tags":["work","urgent"]}');
-
--- Query JSON fields
-SELECT *, json_extract(metadata, '$.color') as color FROM items
-WHERE json_extract(metadata, '$.active') = 1;
-
--- JSON array operations
-SELECT * FROM items WHERE json_array_length(json_extract(metadata, '$.tags')) > 0;
-```
+Store JSON in a `TEXT` column and read it with `json_extract(column, '$.field')`.
 
 ## Window functions
 
-```sql
--- Row numbering
-SELECT *, ROW_NUMBER() OVER (ORDER BY created_at DESC) as row_num FROM items;
-
--- Running total
-SELECT *, SUM(amount) OVER (ORDER BY created_at) as running_total FROM transactions;
-
--- Rank within groups
-SELECT *, RANK() OVER (PARTITION BY category ORDER BY score DESC) as category_rank FROM items;
-```
+SQLite supports `ROW_NUMBER()`, `RANK()` and aggregate `OVER (...)` windows.
 
 ## Common aggregate patterns
 
-```sql
--- Group by with counts
-SELECT status, COUNT(*) as count FROM tasks GROUP BY status;
-
--- Group by date (day)
-SELECT date(created_at) as day, COUNT(*) as count FROM items GROUP BY date(created_at) ORDER BY day DESC;
-
--- Group by month
-SELECT strftime('%Y-%m', created_at) as month, COUNT(*) as count FROM items GROUP BY month ORDER BY month DESC;
-```
+Group by day with `date(created_at)` and by month with `strftime('%Y-%m', created_at)`; both work because every date in a column uses the one text form (§Data types).
 
 ## Performance
 

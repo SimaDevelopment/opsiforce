@@ -62,8 +62,10 @@ Choose the check by what changed:
   tell the child to run:
 
   ```sh
-  sh scripts/check-template.sh '<first-time setup>'   # or no argument when there is none
+  sh scripts/check-template.sh '<first-time setup>'
   ```
+
+  Pass no argument when there is no first-time setup.
 
   It syncs `template/` into `.cache/template-check/`, keeping what the setup installed there, runs the
   setup, starts `app/startup.sh` in development on a spare port, waits for any HTTP answer and stops
@@ -109,8 +111,10 @@ The author can edit `template/` from the Code tab between your turns. Before eve
 save, list what differs from the last save:
 
 ```sh
-sh scripts/template-snapshot.sh diff   # one line per file: A added, M changed, D deleted
+sh scripts/template-snapshot.sh diff
 ```
+
+It prints one line per file: `A` added, `M` changed, `D` deleted.
 
 With no snapshot yet, `template/` holds the saved Template (a Duplicate's, or one saved before
 snapshots existed): take one with `save` before your first edit. A difference you did not make is the

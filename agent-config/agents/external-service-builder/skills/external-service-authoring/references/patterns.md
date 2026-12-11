@@ -83,19 +83,10 @@ export async function accessToken(configuration: Manifest['serviceConfiguration'
   return (await next).token;
 }
 
-async function mint(clientId: string, clientSecret: string): Promise<Minted> {
-  const answer = await fetch('https://auth.example.com/oauth/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }),
-  });
-  if (!answer.ok) throw new Error(`the token endpoint refused the client credentials (${answer.status})`);
-  const { access_token, expires_in } = (await answer.json()) as { access_token: string; expires_in: number };
-  return { token: access_token, expiresAt: Date.now() + expires_in * 1000 };
-}
 ```
 
-Then the upstream uses it:
+`mint` calls the upstream's token endpoint the way its docs say, throws with the status when it
+refuses, and returns `{ token, expiresAt }` from the answer's lifetime. Then the upstream uses it:
 
 ```ts
 credentials: async ({ serviceConfiguration }) => ({

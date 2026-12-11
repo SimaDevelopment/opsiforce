@@ -102,8 +102,9 @@ one helper with every `options` handler that depends on a picker, plus a `testSe
 refusal.** The dropdowns then offer exactly what the access check allows, and a value sent by hand that
 the dropdown never offered is refused the same way.
 
+In `src/access.ts`:
+
 ```ts
-// src/access.ts
 import { pickerIncludes } from '@opsiforce/external-service-sdk';
 
 import type { ServiceConfiguration } from '../service.types.ts';
@@ -117,8 +118,9 @@ export const mayUse = (account: Account | undefined, user: string | null, access
   account !== undefined && pickerIncludes(access === 'read' ? account.canUse : account.canChange, user);
 ```
 
+In `src/forms.ts`:
+
 ```ts
-// src/forms.ts
 export const options: ServiceDefinition<Manifest>['options'] = {
   accessLevels: (draft, ctx) => {
     const account = accountOf(ctx.serviceConfiguration, draft.values.account);
@@ -160,13 +162,14 @@ The Project form's `access` field is `{ "options": { "call": "accessLevels", "de
 
 ## Trying them: the probes
 
-The builder lane runs your handlers as the platform would (`references/testing.md` has the lane):
+The builder lane runs your handlers as the platform would (`references/testing.md` has the lane). The
+first probe runs a Project-form handler as the Test Project on the draft you send, so it needs a Test
+Project; the second runs a Service-form handler on Development's saved Service configuration with your
+values laid over it:
 
 ```sh
 LANE="$SERVICE_GATEWAY_URL/_builder"; AUTH="Authorization: Bearer $SERVICE_GATEWAY_API_KEY"
-# a Project-form handler, as the Test Project, on the draft you send (needs a Test Project)
 curl -s -H "$AUTH" -H 'content-type: application/json' -d '{"values":{},"query":"sprint"}' "$LANE/probe/options/listBoards"
-# a Service-form handler, on Development's saved Service configuration with your values laid over it
 curl -s -H "$AUTH" -H 'content-type: application/json' -d '{}' "$LANE/probe/service/buttons/testConnection"
 ```
 

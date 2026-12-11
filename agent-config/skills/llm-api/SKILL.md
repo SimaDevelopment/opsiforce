@@ -5,22 +5,13 @@ description: Worked recipes for AI through the platform's LLM gateway, for GPT a
 
 # AI API Integration
 
-The gateway, its `APP_LLM_*` variables and the ban on local models are in the `platform` skill; this skill is the recipes. `APP_LLM_BASE_URL` already includes `/v1`.
-
-The gateway serves GPT and Claude models through one SDK and one key, and the Organization chooses which providers serve each model family. Two rules keep every call on the Organization's choice:
-
-- **Bare model ids** — `gpt-6.1-sol`, `claude-sonnet-5-5`, `whisper-1`. The gateway knows each model's family and routes it to that family's providers; a `provider/` prefix would pin a single provider instead. When the gateway answers that it could not resolve a provider for a model, the model isn't available here: pick another id from the [model list](#picking-a-model) rather than adding the prefix its message suggests.
-- **Streamed Responses calls** — every text call is `llm.responses.create({ ..., stream: true })`, for GPT and Claude alike, read through `ask()` below or event by event. It is OpenAI's recommended API, and every provider the Organization can choose serves it, most of them natively.
+Where AI runs, and the gateway's two calling rules (bare model ids, streamed Responses calls), are the `platform` skill's; this skill is the recipes for the gateway, with the current model ids in §Picking a Model, and `ask()` below is its streamed call. `APP_LLM_BASE_URL` already includes `/v1`.
 
 The recipes show shapes known to work through this gateway. The official guides are the source of truth for every parameter a recipe doesn't show: each reference below links its guide, and OpenAI's [migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses) maps Chat Completions code onto Responses.
 
 ## Setup (OpenAI SDK)
 
-The `openai` SDK reaches GPT and Claude alike through the gateway; it is the only AI library an App needs. Keep every call on the backend: `APP_LLM_API_KEY` never reaches the frontend.
-
-```bash
-yarn add openai
-```
+The `openai` SDK reaches GPT and Claude alike through the gateway; it is the only AI library a gateway App needs, and the App's `package.json` already lists it. Keep every call on the backend: `APP_LLM_API_KEY` never reaches the frontend.
 
 ```typescript
 import OpenAI from "openai"
@@ -30,7 +21,6 @@ const llm = new OpenAI({
   baseURL: process.env.APP_LLM_BASE_URL,
 })
 
-// One complete answer from a streamed call: the text, plus the output items (tool calls) when you need them.
 async function ask(params: Omit<OpenAI.Responses.ResponseCreateParamsStreaming, "stream" | "store">) {
   const stream = await llm.responses.create({ ...params, store: false, stream: true })
   let text = ""
@@ -44,7 +34,7 @@ async function ask(params: Omit<OpenAI.Responses.ResponseCreateParamsStreaming, 
 }
 ```
 
-`ask()` reads the events itself and skips the types it doesn't use: the gateway adds events of its own, which the SDK's `llm.responses.stream()` helper rejects. It returns only a completed answer and throws on anything else, so a cut-off or failed call never passes for a full one. `store: false` keeps nothing on the provider's side; the conversation lives in your code.
+`ask()` returns one complete answer from a streamed call: the text, plus the output items (tool calls) when you need them. It reads the events itself and skips the types it doesn't use: the gateway adds events of its own, which the SDK's `llm.responses.stream()` helper rejects. It returns only a completed answer and throws on anything else, so a cut-off or failed call never passes for a full one. `store: false` keeps nothing on the provider's side; the conversation lives in your code.
 
 ## Picking a Model
 
@@ -84,12 +74,12 @@ const { text } = await ask({
   model: "gpt-6.1-sol",
   instructions: "You are a financial analyst.",
   input: prompt,
-  reasoning: { effort: "high" },   // "low" | "medium" | "high" — newest OpenAI models also accept "xhigh" | "max"
+  reasoning: { effort: "high" },
   max_output_tokens: 8000,
 })
 ```
 
-`reasoning.effort` works the same for GPT and Claude; the gateway turns it into Claude's thinking budget.
+`reasoning.effort` takes `"low"`, `"medium"` or `"high"` (newest OpenAI models also `"xhigh"` and `"max"`) and works the same for GPT and Claude; the gateway turns it into Claude's thinking budget.
 
 ### How much effort?
 
@@ -107,18 +97,7 @@ Cap output with **`max_output_tokens`**. Reasoning tokens come out of this same 
 
 ## Text Generation
 
-Source of truth for every parameter: OpenAI's [Text generation guide](https://developers.openai.com/api/docs/guides/text).
-
-```typescript
-const { text } = await ask({
-  model: "gpt-6.1-sol",
-  input: prompt,
-  reasoning: { effort: "medium" },
-  max_output_tokens: 2000,
-})
-```
-
-`instructions` carries the system prompt; `input` takes a string or a list of `{ role, content }` messages.
+Source of truth for every parameter: OpenAI's [Text generation guide](https://developers.openai.com/api/docs/guides/text). The call in §Reasoning effort is the whole shape: `instructions` carries the system prompt; `input` takes a string or a list of `{ role, content }` messages.
 
 ## Recipes by Task
 

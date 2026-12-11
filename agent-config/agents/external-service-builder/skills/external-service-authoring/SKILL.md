@@ -120,18 +120,23 @@ four points, marked **wait**, and work on your own everywhere else.
 7. **Hand-over. Wait** for the person after writing `PUBLISH.md` and showing them the Service skill's
    full text (`references/review-stops.md`). *Done when* the hand-over checklist there holds.
 
-When the person asks for a change later, start again at the step it touches: a new group, setting,
-check rule, Event type or counter is Stop 1 again; a bug inside an approved check is step 4. A service
+When the person asks for a change later, start again at the step it touches: Stop 1 for a change
+`references/review-stops.md` §After Stop 1 sends back to the person, step 4 for a bug inside an
+approved check. A service
 without `icon.svg` gets one in any change, an SDK upgrade included (`references/manifest.md` §Icon).
 
 ## The loop
 
 ```sh
-yarn check        # external-service-cli check: service.json and the icon
-yarn types        # external-service-cli types: regenerate service.types.ts
-yarn typecheck    # tsc: routes, checks and handlers against the generated types
-yarn test         # node:test on the test kit
+yarn check
+yarn types
+yarn typecheck
+yarn test
 ```
+
+`yarn check` runs `external-service-cli check` on `service.json` and the icon; `yarn types` runs
+`external-service-cli types`, which regenerates `service.types.ts`; `yarn typecheck` runs `tsc` over
+routes, checks and handlers against the generated types; `yarn test` runs `node:test` on the test kit.
 
 Development already runs `yarn dev` (`external-service-cli dev`), which serves the folder on
 `$APP_PORT`, rewrites `service.types.ts` and restarts on every change. When it does not come back, its
@@ -163,14 +168,9 @@ committed (`yarn install --immutable`, then `external-service-cli serve`).
 - **Secrets live only in the configurations.** Files, logs, `ctx.note` fields, tests, `README.md` and
   the chat carry placeholders. The person types a secret into a form, never into the chat.
 - **Every refusal message says what was refused and what would allow it, or whom to ask**, in the
-  caller's words, with names people know ("Closing a ticket needs Allow closing on queue Billing; this
-  Project has Read"). The SDK adds the setting's label and its link (`references/routes.md` §Refusals).
-  `canAccessProject`'s message only names the access the person lacks; the platform adds whom to ask
-  (`references/handlers.md`).
-- **A Service-form problem is the Organization admin's to fix**: a missing or refused credential, an
-  address that does not answer. Refuse it with no Project setting, naming the field and "an
-  Organization admin, on this service's page in Store → External Services". The same code runs in
-  Development and in the copy callers use, so the message names neither.
+  caller's words, with names people know; `references/routes.md` §Refusals has the wording, a
+  Service-form problem's included. `canAccessProject`'s message only names the access the person
+  lacks; the platform adds whom to ask (`references/handlers.md`).
 - **Who may use what is `canAccessProject`'s.** A User picker (`references/manifest.md`) always comes
   with a `canAccessProject` that shares one helper with the `options` depending on the picker, and a
   unit test of a refusal (`references/handlers.md`). Routes never read a person: a request comes from a

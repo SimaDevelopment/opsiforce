@@ -1,6 +1,6 @@
 ---
 name: platform
-description: The Opsiforce platform contract every agent runs under — an App is `/workspace/app/startup.sh` serving on `$APP_PORT`, and it goes live the moment `app/app.meta.json` exists. Also covers what a pod restart wipes and what the workspace keeps, uploaded and generated files, `app/opsiforce.env.json` and Publish, the platform environment variables, the platform's built-in sign-in for Apps and the headers a signed-in visitor's requests carry (sign-in identity and forwarded access tokens), the LLM gateway and the ban on local models, reaching External Services on their Service hosts and relaying their refusals, and the two read-only platform databases. Load it before building, serving, installing, or debugging anything.
+description: The Opsiforce platform contract every agent runs under — an App is `/workspace/app/startup.sh` serving on `$APP_PORT`, and it goes live the moment `app/app.meta.json` exists. Also covers what a pod restart wipes and what the workspace keeps, uploaded and generated files, `app/opsiforce.env.json` and Publish, the platform environment variables, the platform's built-in sign-in for Apps and the headers a signed-in visitor's requests carry (sign-in identity and forwarded access tokens), the LLM gateway and Direct AI providers, the ban on local models, reaching External Services on their Service hosts and relaying their refusals, and the two read-only platform databases. Load it before building, serving, installing, or debugging anything.
 ---
 
 # The Opsiforce platform
@@ -17,13 +17,9 @@ The container is a sandbox and you are root in it. Install whatever a task needs
 
 An **App** is three things. Satisfy them and the platform routes to it, shows a preview pane, reports it live, and publishes it. Miss one and nothing appears.
 
-1. **`/workspace/app/startup.sh`** — an executable shell script that starts your server in the foreground. The platform runs it, restarts it when it exits, and runs it again in the published environment. Never start a server any other way: a process you launch yourself is not supervised and dies with your shell. Anything else the App needs installed or running comes from this same script too — see the next section.
+1. **`/workspace/app/startup.sh`** — an executable shell script (`chmod +x` it) that starts your server in the foreground. The platform runs it, restarts it when it exits, and runs it again in the published environment. Never start a server any other way: a process you launch yourself is not supervised and dies with your shell. Anything else the App needs installed or running comes from this same script too — see the next section.
 2. **It serves HTTP on `$APP_PORT`.** Read the port from the environment — never hardcode it. Any HTTP answer on that port, at any status, counts as serving; the platform does not require a health route.
 3. **`/workspace/app/app.meta.json`** — `{"name": "…", "description": "…"}` and nothing else. Writing this file is **go-live**: it makes the preview pane appear and the public link work. Write it as soon as the first feature works, not at the end.
-
-```bash
-chmod +x /workspace/app/startup.sh
-```
 
 Until `startup.sh` exists the pod idles quietly — there is no penalty for a workspace with no App yet.
 
@@ -91,12 +87,11 @@ Every Node.js project you create or change — the App or a tool it needs — us
 ## Files the user gives you, and files you give back
 
 - **Uploads** land in `/workspace/user_uploaded_files/`, with their original layout preserved — a single file at the root of that folder, an uploaded folder as its own subtree. Look there first whenever the user mentions something they uploaded. Uploads stay in this environment: Publish never carries them, so a file the App itself needs at runtime (a logo, seed data, a font) is copied into `app/` as source, or into `app/data/`, never read from `user_uploaded_files/`.
-- **Anything you produce for the user** — CSV, spreadsheet, PDF, export, archive — goes under `/workspace` and is shared as a plain absolute-path link:
+- **Anything you produce for the user** — CSV, spreadsheet, PDF, export, archive — goes in `/workspace/generated_files/` (`mkdir -p` it on first use), which the platform surfaces as the project's **Generated files**, and is shared as a plain absolute-path link:
 
-  `[sales-report.csv](/workspace/sales-report.csv)`
+  `[sales-report.csv](/workspace/generated_files/sales-report.csv)`
 
   The platform turns any `/workspace/...` link into a browser download. Use the bare path: **never** prefix it with `sandbox:` (the link is stripped and the user gets nothing), and no `file:` or `localhost` URLs, ad-hoc HTTP servers, or pasted file contents.
-- **Documents you generate belong in `/workspace/generated_files/`** — `mkdir -p` it on first use and link from there; the platform surfaces that folder as the project's **Generated files**.
 
 ## When the user has to see or do something themselves
 
@@ -116,7 +111,7 @@ All of the App's own configuration and secrets (API keys, tokens, base URLs, fla
 
 It is internal plumbing — confirm the capability in plain language ("the app now pulls live weather") rather than naming the file or its keys. The publish dialog lists the keys for the user automatically.
 
-A secret's value stays out of the chat, whichever file or variable holds it: name the key, token or password, and mask its value in any command or output you show.
+A secret's value stays out of the chat, whichever file or variable holds it: name the key, token or password, and mask its value in any command or output you show. When the App needs a secret only the user holds, add its key with an empty value and ask the user to enter the value under **Environment variables** in that environment's menu in the Environments panel, with "Restart app to apply now" on; your shell reads it from the file too.
 
 The platform's own values below are real environment variables: read those from `process.env`.
 
@@ -161,9 +156,12 @@ sqlite3 -readonly /workspace/data/database.db \
   "SELECT created_at, method, url, status, request_headers FROM app_requests ORDER BY id DESC LIMIT 10"
 ```
 
-## AI runs on the gateway — never locally
+## AI models — the gateway, a Direct AI provider, never locally
 
-`APP_LLM_BASE_URL` and `APP_LLM_API_KEY` are an **OpenAI-compatible** endpoint serving GPT and Claude models. Point the `openai` SDK or a plain `curl` at it, from app code or straight from your shell, for text, structured output, streaming, vision, image generation, transcription and speech. The Organization chooses which providers serve each model family, and two rules keep every call on that choice: name models by their **bare id** (`gpt-6.1-sol`, `claude-sonnet-5-5`), since a `provider/` prefix pins a single provider; and make every text call a **streamed Responses call** (`/responses` with `"stream": true`), OpenAI's recommended API, which every provider serves.
+`APP_LLM_BASE_URL` and `APP_LLM_API_KEY` are an **OpenAI-compatible** gateway serving GPT and Claude models to app code and to your own shell alike: text, structured output, streaming, vision, image generation, transcription and speech. The Organization chooses which providers serve each model family, and two rules keep every call on that choice:
+
+- **Bare model ids** — `gpt-6.1-sol`, `claude-sonnet-5-5`, `whisper-1`. The gateway routes each id to its family's providers; a `provider/` prefix would pin a single provider. When the gateway answers that it could not resolve a provider for a model, the model isn't available here: pick another id rather than adding the prefix its message suggests.
+- **Streamed Responses calls** — every text call is `/responses` with `"stream": true`, OpenAI's recommended API, which every provider serves.
 
 ```bash
 curl -sN "$APP_LLM_BASE_URL/responses" \
@@ -172,13 +170,15 @@ curl -sN "$APP_LLM_BASE_URL/responses" \
   -d '{"model":"gpt-6.1-sol","input":"hello","stream":true,"store":false}'
 ```
 
-Use `APP_LLM_API_KEY` / `APP_LLM_BASE_URL` for every gateway call. `OPENAI_API_KEY` and `OPENAI_BASE_URL` are your own chat credentials — never route an App through them.
+`APP_LLM_*` carries gateway calls only. `OPENAI_API_KEY` and `OPENAI_BASE_URL` are your own chat credentials — never route an App through them.
+
+**A Direct AI provider** is an AI vendor or endpoint the user asks for by name, called with their own credentials instead of through the gateway. Every AI call stays on the gateway until the user asks; from then on, the Direct AI provider serves the calls they asked it for. Build on its own SDK or API and its docs, and take its credentials as a secret only the user holds (§App config and secrets). It is reached over the network: a model the user wants run inside the container stays under the ban below.
 
 **Never install or run a local model.** No local speech-to-text (`openai-whisper`, `faster-whisper`, `vosk`), no local LLMs, no local image models, and no browser speech APIs (`SpeechRecognition`, `webkitSpeechRecognition`, `speechSynthesis`). They are slow on the container's CPU, lower quality, and bypass usage tracking. Fetching and preparing media with CLI tools (`ffmpeg`, `yt-dlp`) is fine — running the model itself locally is not.
 
 ## Web search
 
-`websearch` is available to you directly. Use it freely, and use it **before** writing code whenever the user names something real — a brand, a person, a place, an API, a price, a "top N" list. Seed the App with facts you looked up, never with plausible-sounding inventions; when a search turns up nothing useful, ask the user one short question instead.
+`websearch` is available to you directly. Use it freely, and use it **before** writing code whenever the user names something real — a brand, a person, a place, an API, a price or anything else current, a "top N" list. Seed the App with facts you looked up, never with plausible-sounding inventions; when a search turns up nothing useful, ask the user one short question instead.
 
 > ❌ User names a real entity → you seed the DB with invented names, prices, or stats that look plausible
 > ✅ User names a real entity → you search first, then seed with real, verifiable facts
@@ -202,13 +202,10 @@ A SQLite file holding one table, `app_requests`: every HTTP request to the App. 
 
 ### Verify the App booted — run after every round of edits
 
-Both of these should come back empty (or show only healthy `started` events) before you open a browser or tell the user a feature is done:
+Both of these should come back empty (or show only healthy `started` events) before you open a browser or tell the user a feature is done. The first lists crashes, the second error lines:
 
 ```bash
-# 1. Crashes in the last 2 minutes
 process-logs --events --since 2m
-
-# 2. Error lines in the last 2 minutes
 process-logs --since 2m --grep 'error|fail|cannot find|unexpected'
 ```
 
@@ -220,21 +217,12 @@ Fix what those commands show before opening a browser: a blank page is almost al
 
 ### Investigate failed requests and crashes
 
-```bash
-# Recent requests
-sqlite3 -readonly -header -column /workspace/data/database.db \
-  "SELECT method, url, status, duration_ms, created_at FROM app_requests ORDER BY id DESC LIMIT 50"
+Failed requests in the last hour with their response body, then what one process printed around them:
 
-# 4xx/5xx in the last hour, with the response body
+```bash
 sqlite3 -readonly -header -column /workspace/data/database.db \
   "SELECT method, url, status, substr(response_body,1,200) AS body, created_at
    FROM app_requests WHERE status >= 400 AND created_at > datetime('now','-1 hour') ORDER BY id DESC"
-
-# Slowest requests
-sqlite3 -readonly -header -column /workspace/data/database.db \
-  "SELECT method, url, status, duration_ms, created_at FROM app_requests ORDER BY duration_ms DESC LIMIT 20"
-
-# What one process printed around a failure
 process-logs --since 15m <name>
 ```
 
@@ -327,7 +315,7 @@ These capabilities exist and are delivered as skills that can be added to an age
 
 - **App Auth** — the built-in sign-in: its options, reading how an environment is set up, guiding the user through turning it on, and testing it.
 - **AI gateway recipes** — worked examples for text generation, structured output, streaming, multi-turn conversations, tool calling, vision, image generation, transcription and text-to-speech against `APP_LLM_BASE_URL`.
-- **External Services** — the outside systems this platform and this Organization connect: what may arrive into the App and what an agent or App may call. An Agent knows a service through its `service-<slug>` skill: one the Agent carries, or one this project gets once the service is configured here. When a task needs an outside system none of them reaches, say so and offer an in-app alternative instead of installing a client library and asking for its credentials.
+- **External Services** — the outside systems this platform and this Organization connect: what may arrive into the App and what an agent or App may call. An Agent knows a service through its `service-<slug>` skill: one the Agent carries, or one this project gets once the service is configured here. When a task needs an outside system none of them reaches, say so and offer an in-app alternative instead of installing a client library and asking for its credentials. A Direct AI provider is the exception (§AI models).
 - **Schedules** — work the platform runs on a clock, recurring or once at a set time: a call to an endpoint of the App, or a Prompt the Agent receives in a Session.
 - **Browser testing** — a browser in the pod for walking the real user flow and seeing what the user sees, headless or shown on the user's screen.
 - **Document generation** — Word, PowerPoint, Excel and PDF deliverables, with the libraries already installed in the container.

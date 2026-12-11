@@ -54,10 +54,12 @@ Images, build cache, containers and Docker volumes live in the pod, not in `/wor
 `/workspace` is the one place that outlives the pod. So a container keeps whatever must survive in a directory of it, bind-mounted in, and above all that means a database's data directory. The `platform` skill puts state under `/workspace/app/data/`:
 
 ```bash
--v /workspace/app/data/<name>:<the container's data directory>   # compose: ./data/<name>:<…>
+-v /workspace/app/data/<name>:<the container's data directory>
 ```
 
-That data survives every restart, git ignores it, Publish never copies it (a published environment starts with its own, empty), and Duplicate and Export carry it.
+In `app/compose.yaml` the same mount is `./data/<name>:<the container's data directory>`.
+
+It is App data like any other under `app/data/`: the `platform` skill says what a restart and Publish do with it, and Duplicate and Export carry it.
 
 A Docker volume lives in the disposable storage, and the next wake erases it. That covers `-v <name>:<path>`, and also the anonymous volume Docker creates for any directory an image declares as a `VOLUME`, as many database images do. The data is durable once every container lists each directory that holds state as `bind`, and none as `volume`:
 

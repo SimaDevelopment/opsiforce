@@ -23,10 +23,12 @@ The browser is headless unless you pass `--headed`. A headed window opens on the
 
 ```bash
 agent-browser --session <name> --headed open <url>
-desktop list                 # window IDs and titles
-desktop show                 # bring the whole screen up beside the chat
-desktop show <window-id>     # bring up one window
+desktop list
+desktop show
+desktop show <window-id>
 ```
+
+`desktop list` prints window IDs and titles; `desktop show` brings the whole screen up beside the chat, and `desktop show <window-id>` one window.
 
 Show the whole screen when the flow has popups, several windows or native dialogs: the one-window view shows only that window. Close a headed session when you are done with it.
 
