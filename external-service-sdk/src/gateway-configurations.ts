@@ -29,6 +29,8 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
   const base = options.url.replace(/\/+$/, '');
   const configurations = new Map<string, Cached<RequestConfiguration>>();
   let projectConfigurations: Cached<ProjectConfigurationEntry[]> | null = null;
+  let keepsRecords = true;
+  let recordsChoiceAskedAt = Number.NEGATIVE_INFINITY;
 
   const fresh = <T>(cached: Cached<T> | null | undefined): cached is Cached<T> =>
     cached !== undefined && cached !== null && now() - cached.fetchedAt < configurationCacheLifeMs;
@@ -44,6 +46,16 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
       );
     }
     return (await answer.json()) as T;
+  };
+
+  const askConfiguration = async (callerIdentity?: string) => {
+    try {
+      const configuration = await ask<RequestConfiguration>(configurationPath, callerIdentity);
+      keepsRecords = configuration.keepsRecords !== false;
+      return configuration;
+    } finally {
+      recordsChoiceAskedAt = now();
+    }
   };
 
   const remembered = <T>(
@@ -64,7 +76,7 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
   const fetchedFor = (key: string, callerIdentity?: string) => {
     const entry: Cached<RequestConfiguration> = {
       fetchedAt: now(),
-      value: ask<RequestConfiguration>(configurationPath, callerIdentity),
+      value: askConfiguration(callerIdentity),
     };
     configurations.set(key, entry);
     entry.value.catch(() => {
@@ -77,7 +89,7 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
     remembered(
       () => configurations.get(key),
       (entry) => (entry === null ? configurations.delete(key) : configurations.set(key, entry)),
-      () => ask<RequestConfiguration>(configurationPath, callerIdentity)
+      () => askConfiguration(callerIdentity)
     );
 
   return {
@@ -99,6 +111,13 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
         configurations.delete(serviceEntry);
       }
       projectConfigurations = null;
+    },
+    keepsRecords() {
+      if (now() - recordsChoiceAskedAt < configurationCacheLifeMs) return keepsRecords;
+      return configurationFor(serviceEntry).then(
+        () => keepsRecords,
+        () => keepsRecords
+      );
     },
     projectConfigurations() {
       return remembered(

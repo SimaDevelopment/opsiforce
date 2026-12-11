@@ -12,6 +12,7 @@ The Gate forwards a call to an External Service untouched and sees only its enve
 - **Read like the Call log.** The backend reads, from the same file, the months that hold data, the counters with their labels, and one row of values per Project and ProjectEnvironment. Only the service page shows it, on a Usage tab with the same Default or Development switch and the same read permission as its calls; the Organization's Admin → Usage page and its permission go.
 - **Built-in services, too.** A Built-in External Service has no pod, so its own in-process code writes the same counts into one backend table kept for built-in services only, and the backend answers the same shape for it.
 - **Carried on a switch.** A Default-environment switch copies `data/service-records.db` with `ctx.state`, under the same hold.
+- **Paused only by the platform.** An Organization admin can pause a published service's records: the configuration fetch then answers `"keepsRecords": false` and the SDK (`2.6.0` on) writes neither rows nor counts until the field is gone. It exists to tell whether the records file is what slows a service down, so it stops Usage with the Call log, which share one write; a service's own code cannot turn either off, and Development always records.
 
 ## Considered options
 

@@ -846,6 +846,7 @@ export const externalServices = pgTable(
     defaultEnvironmentId: text("default_environment_id").references(() => environments.id, {
       onDelete: "set null",
     }),
+    recordsPaused: boolean("records_paused").notNull().default(false),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),

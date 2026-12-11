@@ -25,6 +25,7 @@ import {
   publishCustomService,
   saveConsumerConfiguration,
   saveCustomServiceConfiguration,
+  writeServiceFiles,
   type PublishedService,
 } from './support/published-services';
 import { POD_BOARDS_MANIFEST, startServicePod, type ServicePod } from './support/service-pod';
@@ -434,6 +435,67 @@ describe('the Call log a Custom service writes, read by the backend', () => {
 
       expect(res.statusCode, res.body).toBe(502);
       expect(res.json()).toMatchObject({ code: 'records-unreadable', podState: expect.any(String) });
+    });
+  });
+
+  describe('pausing the records', () => {
+    function pauseRecords(paused: unknown) {
+      return app.inject({
+        method: 'PUT',
+        url: `${TENANT_SERVICES}/${service.id}/records`,
+        headers: admin.headers,
+        payload: { paused },
+      });
+    }
+
+    it('answers callers and keeps no rows while paused, and the service page says so', async () => {
+      const paused = await pauseRecords(true);
+      const pod = await startPod();
+      const answer = await callAs(first, '/cards');
+      pod.flushRecords();
+
+      expect(paused.statusCode, paused.body).toBe(200);
+      expect(paused.json()).toEqual({ paused: true, switchable: true });
+      expect(answer.status).toBe(200);
+      expect((await page(serviceCallLog())).calls).toEqual([]);
+      expect((await read(`${TENANT_SERVICES}/${service.id}`)).json()).toMatchObject({
+        records: { paused: true, switchable: true },
+      });
+    });
+
+    it('keeps rows again once resumed', async () => {
+      await pauseRecords(true);
+      const resumed = await pauseRecords(false);
+      const pod = await startPod();
+      await callAs(first, '/cards');
+      pod.flushRecords();
+
+      expect(resumed.json()).toEqual({ paused: false, switchable: true });
+      expect((await page(serviceCallLog())).calls.map(({ path }) => path)).toEqual(['/cards']);
+    });
+
+    it('refuses to pause a service whose SDK always keeps its records', async () => {
+      await writeServiceFiles(storageRoot, service.directory, POD_BOARDS_MANIFEST, { sdkVersion: '2.5.0' });
+
+      const res = await pauseRecords(true);
+
+      expect(res.statusCode, res.body).toBe(409);
+      expect((await read(`${TENANT_SERVICES}/${service.id}`)).json()).toMatchObject({
+        records: { paused: false, switchable: false },
+      });
+    });
+
+    it('reports no pause while the published copy runs an SDK that ignores it', async () => {
+      await pauseRecords(true);
+      await writeServiceFiles(storageRoot, service.directory, POD_BOARDS_MANIFEST, { sdkVersion: '2.5.0' });
+
+      expect((await read(`${TENANT_SERVICES}/${service.id}`)).json()).toMatchObject({
+        records: { paused: false, switchable: false },
+      });
+    });
+
+    it('refuses anything but true or false', async () => {
+      expect((await pauseRecords('yes')).statusCode).toBe(400);
     });
   });
 });

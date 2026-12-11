@@ -39,6 +39,7 @@ import { GateCallers } from './gate/gate-caller';
 import { HookCalls } from './gate/hook-calls';
 import { TenantUsersController } from './http/tenant-users.controller';
 import { AllowedUsersController } from './http/allowed-users.controller';
+import { RecordsSwitchController } from './http/records-switch.controller';
 import { AccessQuestions } from './access/access-questions';
 import { ConfigurationWriteCheck } from './access/configuration-write-check';
 import { ProjectAccessCheck } from './access/project-access-check';
@@ -90,6 +91,7 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
     EventDeliveriesController,
     TenantUsersController,
     AllowedUsersController,
+    RecordsSwitchController,
   ],
   providers: [
     ProjectAccessCheck,
