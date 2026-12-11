@@ -52,8 +52,6 @@ class Refused extends Error {
   }
 }
 
-const sdk1Note = 'built on SDK 1 and must be rebuilt on SDK 2 or deleted';
-
 function turnedOff(service: Pick<RegisteredService, 'manifest'>): Refused {
   return new Refused(404, `${service.manifest.displayName} is turned off in this Organization.`);
 }
@@ -66,8 +64,6 @@ interface UnservableWording {
 function refusalOfUnservable(error: unknown, wording: UnservableWording): Refused {
   if (!(error instanceof UnservableCustomService)) throw error;
   if (error.disabled) return new Refused(404, wording.turnedOff);
-  const subject = `${wording.subject.charAt(0).toUpperCase()}${wording.subject.slice(1)}`;
-  if (error.builtOnSdk1) return new Refused(404, `${subject} is ${sdk1Note}.`);
   return new Refused(502, `The files of ${wording.subject} cannot be served: ${error.message}`);
 }
 

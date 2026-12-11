@@ -7,9 +7,11 @@ import { externalServiceCalls } from '../../../db/schema';
 import { isAdaptedBuiltIn, type AdaptedBuiltIn } from '../built-ins/built-ins-adapter';
 import { ServiceRegistry } from '../registry/service-registry';
 import { knownEnvironments, projectTitles } from './record-owners';
-import { ServiceRecordsHomes, type ServiceCopy } from './service-records-file';
+import { isRecordsSlow, ServiceRecordsHomes, type ServiceCopy, type ServiceRecordsHome } from './service-records-file';
 
 export const CALL_LOG_PAGE_SIZE = 25;
+
+export const CALL_LOG_PROJECTS_DEADLINE_MS = 500;
 
 export type CallLogCallerKind = 'call' | 'platform';
 
@@ -96,10 +98,13 @@ interface StoredCall {
   notes: string;
 }
 
-interface StoredPage {
+interface StoredRows {
   rows: StoredCall[];
   hasNewer: boolean;
   hasOlder: boolean;
+}
+
+interface StoredPage extends StoredRows {
   projectIds: string[];
 }
 
@@ -210,12 +215,12 @@ async function anyRow(database: Database, filters: Filter[]): Promise<boolean> {
   return (await database.get(`SELECT 1 AS found FROM calls ${clause} LIMIT 1`, ...values)) !== undefined;
 }
 
-async function storedPage(
+async function storedRows(
   database: Database,
   query: CallLogQuery,
   projectEnvironmentId: string | undefined,
   now: number
-): Promise<StoredPage> {
+): Promise<StoredRows> {
   const filters = filtersOf(query, projectEnvironmentId, now);
   const goingNewer = query.newer !== undefined;
   const from = query.newer ?? query.older;
@@ -238,16 +243,29 @@ async function storedPage(
   const hasOlder = goingNewer
     ? oldest !== undefined && (await anyRow(database, [...filters, cursorFilter(OLDER_THAN, oldest)]))
     : more;
-  const projectFilters = filtersOf({}, projectEnvironmentId, now);
-  const { clause, values } = where([...projectFilters, { sql: 'project_id IS NOT NULL', values: [] }]);
-  const projectRows = await database.all<{ project_id: string }[]>(
-    `SELECT DISTINCT project_id FROM calls ${clause}`,
-    ...values
-  );
-  return { rows, hasNewer, hasOlder, projectIds: projectRows.map((row) => row.project_id) };
+  return { rows, hasNewer, hasOlder };
 }
 
-const EMPTY_PAGE: StoredPage = { rows: [], hasNewer: false, hasOlder: false, projectIds: [] };
+async function storedProjectIds(database: Database, now: number): Promise<string[]> {
+  const { clause, values } = where([
+    { sql: 'calls.project_id = seen.project_id', values: [] },
+    ...filtersOf({}, undefined, now),
+  ]);
+  const rows = await database.all<{ project_id: string }[]>(
+    `WITH RECURSIVE seen(project_id) AS (
+       SELECT min(project_id) FROM calls
+       UNION ALL
+       SELECT (SELECT min(project_id) FROM calls WHERE project_id > seen.project_id)
+       FROM seen WHERE seen.project_id IS NOT NULL
+     )
+     SELECT project_id FROM seen
+     WHERE project_id IS NOT NULL AND EXISTS (SELECT 1 FROM calls ${clause})`,
+    ...values
+  );
+  return rows.map((row) => row.project_id);
+}
+
+const NO_ROWS: StoredRows = { rows: [], hasNewer: false, hasOlder: false };
 
 function tableFilters(
   service: AdaptedBuiltIn,
@@ -374,12 +392,30 @@ export class ServiceCallLog {
         ? scope.copy
         : await this.copyServing(scope.tenantId, scope.serviceId, scope.projectEnvironmentId);
     const home = await this.homes.of(scope.tenantId, scope.serviceId, copy);
+    if (!home) return this.viewOf(scope.tenantId, { ...NO_ROWS, projectIds: [] });
     const projectEnvironmentId = 'projectEnvironmentId' in scope ? scope.projectEnvironmentId : undefined;
     const now = Date.now();
-    const stored = home
-      ? await this.homes.read(home, (database) => storedPage(database, query, projectEnvironmentId, now), EMPTY_PAGE)
-      : EMPTY_PAGE;
-    return this.viewOf(scope.tenantId, stored);
+    const stored = await this.homes.read(
+      home,
+      (database) => storedRows(database, query, projectEnvironmentId, now),
+      NO_ROWS
+    );
+    const projectIds = projectEnvironmentId ? [] : await this.projectIdsIn(home, now);
+    return this.viewOf(scope.tenantId, { ...stored, projectIds });
+  }
+
+  private async projectIdsIn(home: ServiceRecordsHome, now: number): Promise<string[]> {
+    try {
+      return await this.homes.read(
+        home,
+        (database) => storedProjectIds(database, now),
+        [],
+        CALL_LOG_PROJECTS_DEADLINE_MS
+      );
+    } catch (error) {
+      if (isRecordsSlow(error)) return [];
+      throw error;
+    }
   }
 
   private async copyServing(tenantId: string, serviceId: string, projectEnvironmentId: string): Promise<ServiceCopy> {

@@ -9,7 +9,7 @@ import {
 } from '@opsiforce/external-service-sdk/platform';
 import { recordsFileInWorkspace } from '@opsiforce/external-service-sdk/server';
 import { GitService } from '../../git/git.service';
-import { readServiceRecords, RecordsBusy, RecordsUnreadable } from '../calls/service-records-file';
+import { readServiceRecords, RecordsBusy, RecordsSlow, RecordsUnreadable } from '../calls/service-records-file';
 import { readStampedFileInFolder } from '../registry/service-folder-files';
 
 const WORKSPACE_ROOT = '/workspace/';
@@ -120,7 +120,7 @@ export class ServiceTestReports {
       );
       return requests.map((request) => ({ id: request.id, reachedUpstream: request.outcome === 'proxied' }));
     } catch (error) {
-      if (error instanceof RecordsBusy || error instanceof RecordsUnreadable) return [];
+      if (error instanceof RecordsBusy || error instanceof RecordsSlow || error instanceof RecordsUnreadable) return [];
       throw error;
     }
   }

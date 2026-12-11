@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../../../db';
 import { externalServiceProjectConfigs, externalServices, projectEnvironments, projects } from '../../../db/schema';
 import { GatewayKeyService } from '../../gateway/gateway-key.service';
+import { keepsRecords } from '../calls/records-switch';
 import { GateCallers, NO_TENANT_CLAIM } from '../gate/gate-caller';
 import { laneReceivers } from '../inbound/event-receivers';
 import { servableOrNone } from '../registry/custom-service-catalog';
@@ -22,6 +23,7 @@ export interface FetchedConfiguration {
   missing: { serviceForm: string[]; projectForm: string[] };
   settingsLink?: string;
   valueLabels?: ValueLabels;
+  keepsRecords?: false;
 }
 
 export interface AskingEnvironment {
@@ -104,6 +106,7 @@ export class ConfigurationFetch {
       missing: { serviceForm: serviceRead.missing, projectForm: stored?.missing ?? [] },
       ...(caller ? { settingsLink: settingsLinkOf(this.publicUrl, caller, copy.slug) } : {}),
       ...(stored ? { valueLabels: stored.labels } : {}),
+      ...(keepsRecords(copy) ? {} : { keepsRecords: false as const }),
     };
   }
 

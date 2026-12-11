@@ -26,6 +26,7 @@ import {
   type DefaultEnvironment,
   type ExternalServiceSummary,
   type OperatorServiceView,
+  type RecordsSwitch,
   type SdkStatus,
 } from '~/api/external-service-views';
 import { callLogSources, type ServiceCopy } from '~/api/external-service-call-log';
@@ -33,6 +34,7 @@ import { usePermissions } from '~/api/permissions';
 import { ActionsMenu, ActionsMenuItem } from '~/components/actions-menu';
 import { AllowedUsersCard } from '~/components/external-service/allowed-users-card';
 import { CallLog } from '~/components/external-service/call-log';
+import { RecordsSwitchRow } from '~/components/external-service/records-switch';
 import { ConnectedProjects } from '~/components/external-service/connected-projects';
 import { ServiceUsage } from '~/components/external-service/service-usage';
 import { PublishServiceDialog } from '~/components/external-service/publish-service-dialog';
@@ -106,11 +108,11 @@ interface ServicePageModel extends ExternalServiceSummary {
   disabled: boolean;
   published: boolean;
   sdk: SdkStatus | null;
+  records?: RecordsSwitch;
   defaultEnvironment: DefaultEnvironment | null;
-  builtOnSdk1: boolean;
 }
 
-const BUILT_IN_PAGE = { published: true, sdk: null, defaultEnvironment: null, builtOnSdk1: false } as const;
+const BUILT_IN_PAGE = { published: true, sdk: null, defaultEnvironment: null } as const;
 
 const UNWRITTEN_SKILL_PLACEHOLDER = 'Say what the upstream system is and when an Agent should reach for this service';
 
@@ -172,7 +174,6 @@ export function ExternalServicePage(props: {
         manifest: withoutServiceForm(view.manifest),
         fullManifest: view.manifest,
         operator: view,
-        builtOnSdk1: false,
       };
     }
     if (isUncallableCustomServiceView(view)) {
@@ -270,7 +271,6 @@ function ServiceBody(props: {
   const canReadCalls = () => (builtInCallLog() ? props.canReadUsage : props.canManage);
   const tabs = (): ExternalServiceTab[] =>
     EXTERNAL_SERVICE_TABS.filter((tab) => {
-      if (props.service.builtOnSdk1) return tab === 'overview';
       if (tab === 'configuration') return editable() !== null;
       if (tab === 'calls') return canReadCalls();
       if (tab === 'usage') return props.canReadUsage;
@@ -311,7 +311,18 @@ function ServiceBody(props: {
         </Show>
         <Show when={canReadCalls()}>
           <TabsContent value="calls" class="mt-6">
-            <ServiceCallLog serviceId={props.service.id} showCopy={!builtInCallLog()} />
+            <div class="flex flex-col gap-4">
+              <Show when={props.canManage && props.service.records}>
+                {(records) => (
+                  <RecordsSwitchRow
+                    serviceId={props.service.id}
+                    serviceName={props.service.displayName}
+                    records={records()}
+                  />
+                )}
+              </Show>
+              <ServiceCallLog serviceId={props.service.id} showCopy={!builtInCallLog()} />
+            </div>
           </TabsContent>
         </Show>
         <Show when={props.canReadUsage}>
@@ -422,12 +433,10 @@ function ServiceHeader(props: { service: ServicePageModel; editable: OperatorSer
                       Edit in Builder
                     </Button>
                     <UpgradeSdkButton serviceId={service().id} sdk={service().sdk} />
-                    <Show when={!service().builtOnSdk1}>
-                      <Button size="sm" onClick={() => setPublishOpen(true)}>
-                        <Rocket class="h-3.5 w-3.5" aria-hidden="true" />
-                        Publish
-                      </Button>
-                    </Show>
+                    <Button size="sm" onClick={() => setPublishOpen(true)}>
+                      <Rocket class="h-3.5 w-3.5" aria-hidden="true" />
+                      Publish
+                    </Button>
                   </>
                 )}
               </Show>
@@ -567,12 +576,6 @@ function OverviewTab(props: {
     return entry ? ENVIRONMENT_STATUS_TEXT[entry.status] : { text: '', stale: false };
   };
 
-  const Content = () => (
-    <Show when={!props.service.builtOnSdk1} fallback={<BuiltOnSdk1Notice />}>
-      <ServiceOverview />
-    </Show>
-  );
-
   const ServiceOverview = () => (
     <div class="flex min-w-0 flex-col gap-8">
       <Show when={props.service.hidesBuiltIn}>
@@ -658,7 +661,7 @@ function OverviewTab(props: {
   );
 
   return (
-    <Show when={perEnvironment() && registry.data} fallback={<Content />}>
+    <Show when={perEnvironment() && registry.data} fallback={<ServiceOverview />}>
       {(environments) => (
         <EnvironmentSplit
           list={
@@ -672,22 +675,10 @@ function OverviewTab(props: {
             />
           }
         >
-          <Content />
+          <ServiceOverview />
         </EnvironmentSplit>
       )}
     </Show>
-  );
-}
-
-function BuiltOnSdk1Notice() {
-  return (
-    <div class="of-note of-tone-needs-you gap-3 p-4">
-      <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <p class="flex-1 text-xs">
-        Built on SDK 1, rebuild or delete. Opsiforce no longer serves SDK 1 services: rebuild this one on SDK 2 in the
-        Builder, or delete it.
-      </p>
-    </div>
   );
 }
 

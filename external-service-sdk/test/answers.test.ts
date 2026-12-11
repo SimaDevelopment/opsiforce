@@ -16,7 +16,7 @@ import {
   refusalSeen,
   rest,
   serviceConfiguration,
-} from './support/sdk2.ts';
+} from './support/github.ts';
 
 const echoRoute = route('* /**', {
   summary: 'Everything',

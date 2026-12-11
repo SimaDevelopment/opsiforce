@@ -20,6 +20,7 @@ import { ConfigurationSaves } from './configuration-saves';
 import { isAvailable, ServiceAvailability } from './service-availability';
 import type { RevealedSecret } from './generated-values';
 import { rotationTarget } from './rotation';
+import { recordsSwitchOf, type RecordsSwitch } from '../calls/records-switch';
 import { serviceWebhookUrl } from './webhook-url';
 import { ServiceConfigurationSaveHooks } from './service-configuration-save-hooks';
 import { ServiceConfigurationStore, type ServiceConfigurationSave } from './service-configuration.store';
@@ -76,6 +77,7 @@ export interface CustomServiceView extends OperatorServiceView {
   disabled: boolean;
   sdkVersion: string | null;
   sdk: SdkStatus;
+  records: RecordsSwitch;
   defaultEnvironment: NamedEnvironment | null;
   hidesBuiltIn: boolean;
 }
@@ -90,7 +92,6 @@ export interface UncallableCustomServiceView extends ServiceSummary {
   defaultEnvironment: NamedEnvironment | null;
   manifest: ServiceManifest | null;
   serviceSkill: string | null;
-  builtOnSdk1: boolean;
 }
 
 export interface SavedCustomServiceView extends CustomServiceView {
@@ -154,6 +155,7 @@ function customViewOf(
     disabled: service.home?.disabled ?? false,
     sdkVersion: service.home?.sdkVersion ?? null,
     sdk: sdkStatusOf(service.home?.sdkVersion ?? null),
+    records: recordsSwitchOf(service),
     defaultEnvironment,
   };
 }
@@ -170,7 +172,6 @@ async function namedEnvironment(environmentId: string | null | undefined): Promi
 function uncallableViewOf(
   row: CustomServiceRow,
   development: RegisteredService | null,
-  builtOnSdk1: boolean,
   hidesBuiltIn: boolean,
   defaultEnvironment: NamedEnvironment | null
 ): UncallableCustomServiceView {
@@ -189,7 +190,6 @@ function uncallableViewOf(
     defaultEnvironment,
     manifest: development?.manifest ?? null,
     serviceSkill: development?.serviceSkill ?? null,
-    builtOnSdk1,
   };
 }
 
@@ -469,14 +469,10 @@ export class ServiceViews implements OnApplicationBootstrap {
   private async uncallableView(tenantId: string, id: string): Promise<UncallableCustomServiceView> {
     const row = await this.customServices.findInTenant(tenantId, id);
     if (!row) throw new NotFoundException(`No External Service ${id}`);
-    let builtOnSdk1 = false;
-    const development = await servableOrNone(this.registry.development(id), (error) => {
-      builtOnSdk1 = error.builtOnSdk1;
-    });
+    const development = await servableOrNone(this.registry.development(id));
     return uncallableViewOf(
       row,
       development,
-      builtOnSdk1,
       this.isBuiltInSlug(row.slug),
       await namedEnvironment(row.defaultEnvironmentId)
     );

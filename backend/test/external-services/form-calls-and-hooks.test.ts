@@ -20,13 +20,7 @@ import {
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
-import {
-  revealed,
-  startSdk2ServicePod,
-  type Sdk2PodHandlers,
-  type Sdk2PodHook,
-  type Sdk2ServicePod,
-} from './support/sdk2-service-pod';
+import { revealed, startServicePod, type PodHandlers, type PodHook, type ServicePod } from './support/service-pod';
 import {
   builderLane,
   createTestProject,
@@ -80,7 +74,7 @@ function reveal(secret: unknown): string {
   return secret instanceof Secret ? secret.reveal() : String(secret);
 }
 
-describe('form calls and save hooks of an SDK 2 service', () => {
+describe('form calls and save hooks of a Custom service', () => {
   let harness: ExternalServicesTestApp;
   let app: NestFastifyApplication;
   let backendUrl: string;
@@ -89,12 +83,12 @@ describe('form calls and save hooks of an SDK 2 service', () => {
   let admin: PersonFixture;
   let service: PublishedService;
   let project: ConfiguringProject;
-  let pod: Sdk2ServicePod | undefined;
+  let pod: ServicePod | undefined;
   let formCalls: FormCallSeen[];
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
-    storageRoot = await mkdtemp(join(tmpdir(), 'sdk2-form-calls-'));
+    storageRoot = await mkdtemp(join(tmpdir(), 'form-calls-'));
     podPort = await freePort();
     harness = await createExternalServicesTestApp({
       env: { OPSIFORCE_PUBLIC_URL: PUBLIC_URL, STORAGE_MOUNT_PATH: storageRoot },
@@ -129,7 +123,7 @@ describe('form calls and save hooks of an SDK 2 service', () => {
   function seen(
     handler: string,
     draft: unknown,
-    ctx: Parameters<NonNullable<Sdk2PodHandlers['info']>[string]>[1],
+    ctx: Parameters<NonNullable<PodHandlers['info']>[string]>[1],
     saved?: unknown
   ) {
     formCalls.push({
@@ -142,7 +136,7 @@ describe('form calls and save hooks of an SDK 2 service', () => {
     });
   }
 
-  const recordingHandlers: Sdk2PodHandlers = {
+  const recordingHandlers: PodHandlers = {
     options: {
       boards: (draft, ctx) => {
         seen('options.boards', draft, ctx);
@@ -174,10 +168,10 @@ describe('form calls and save hooks of an SDK 2 service', () => {
   };
 
   async function startPod(
-    options: { handlers?: Sdk2PodHandlers; hooksDeclared?: boolean; gatewayKey?: string } = {}
-  ): Promise<Sdk2ServicePod> {
+    options: { handlers?: PodHandlers; hooksDeclared?: boolean; gatewayKey?: string } = {}
+  ): Promise<ServicePod> {
     await pod?.close();
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       gatewayKey: options.gatewayKey ?? service.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,
@@ -218,7 +212,7 @@ describe('form calls and save hooks of an SDK 2 service', () => {
     return saved.json();
   }
 
-  function hooksNamed(hook: Sdk2PodHook['hook']): Sdk2PodHook[] {
+  function hooksNamed(hook: PodHook['hook']): PodHook[] {
     return (pod?.hooks ?? []).filter((entry) => entry.hook === hook);
   }
 
@@ -469,7 +463,7 @@ describe('form calls and save hooks of an SDK 2 service', () => {
       await saveService({ ...READY, workspaces: [{ label: 'North' }, { label: 'South' }] });
     });
 
-    function projectHooks(): Sdk2PodHook[] {
+    function projectHooks(): PodHook[] {
       return hooksNamed('onProjectConfigurationSaved');
     }
 
@@ -547,7 +541,7 @@ describe('form calls and save hooks of an SDK 2 service', () => {
 
   describe('a Test Project reset', () => {
     let development: BuilderDevelopment;
-    let developmentPod: Sdk2ServicePod;
+    let developmentPod: ServicePod;
 
     beforeEach(async () => {
       development = await runningDevelopment(app, storageRoot, service.builderChatId, FORMS_MANIFEST);

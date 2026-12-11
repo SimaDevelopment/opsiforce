@@ -14,7 +14,7 @@ import {
   refusalSeen,
   rest,
   serviceConfiguration,
-} from './support/sdk2.ts';
+} from './support/github.ts';
 
 const handled = (name: string) => () => Response.json({ route: name });
 

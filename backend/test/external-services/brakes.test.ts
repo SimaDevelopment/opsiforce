@@ -33,16 +33,16 @@ import {
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
-import { SDK2_BOARDS_MANIFEST, startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { POD_BOARDS_MANIFEST, startServicePod, type ServicePod } from './support/service-pod';
 
 const PUBLIC_URL = 'https://opsiforce.example.com';
 const START_HOLD_MS = 1_500;
-const READY_SDK2_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
+const READY_POD_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
 
 @Module({ controllers: [ProjectController] })
 class ProjectRoutes {}
 
-describe('the brakes on an SDK 2 service', () => {
+describe('the brakes on a Custom service', () => {
   let control: GateControl;
   let harness: ExternalServicesTestApp;
   let app: NestFastifyApplication;
@@ -52,12 +52,12 @@ describe('the brakes on an SDK 2 service', () => {
   let admin: PersonFixture;
   let service: PublishedService;
   let consumer: GateCallerFixture;
-  let pods: Sdk2ServicePod[];
+  let pods: ServicePod[];
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
     control = await startGateControl();
-    storageRoot = await mkdtemp(join(tmpdir(), 'sdk2-brakes-'));
+    storageRoot = await mkdtemp(join(tmpdir(), 'brakes-'));
     podPort = await freePort();
     harness = await createExternalServicesTestApp({
       env: {
@@ -83,8 +83,8 @@ describe('the brakes on an SDK 2 service', () => {
     pods = [];
     control.evictions.length = 0;
     admin = await tenantAdmin(app);
-    service = await publishCustomService(app, admin, storageRoot, { slug: 'boards', manifest: SDK2_BOARDS_MANIFEST });
-    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_SDK2_BOARDS);
+    service = await publishCustomService(app, admin, storageRoot, { slug: 'boards', manifest: POD_BOARDS_MANIFEST });
+    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_POD_BOARDS);
     expect(saved.statusCode, saved.body).toBe(200);
     consumer = await consumerIn(app, admin.tenant);
   });
@@ -93,8 +93,8 @@ describe('the brakes on an SDK 2 service', () => {
     for (const pod of pods) await pod.close();
   });
 
-  async function startPod(): Promise<Sdk2ServicePod> {
-    const pod = await startSdk2ServicePod({
+  async function startPod(): Promise<ServicePod> {
+    const pod = await startServicePod({
       gatewayKey: service.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,

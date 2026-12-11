@@ -218,7 +218,7 @@ function PublishReviewBody(props: {
   const fields = props.review.serviceConfiguration ? createNewFieldsDraft(props.review.serviceConfiguration) : null;
   const publish = usePublishService(() => props.serviceId);
   const [failure, setFailure] = createSignal<string | null>(null);
-  const ready = () => !props.review.builtOnSdk1 && props.review.check.ok && fields !== null && fields.isValid();
+  const ready = () => props.review.check.ok && fields !== null && fields.isValid();
 
   const newFields = () => (
     <Show when={fields}>
@@ -282,7 +282,6 @@ function PublishReviewBody(props: {
       <div class="sticky -bottom-6 z-10 -mx-6 -mb-6 mt-4 flex flex-col gap-2 border-t border-border bg-popover px-6 py-3">
         <PublishBlocker
           failure={failure()}
-          builtOnSdk1={props.review.builtOnSdk1}
           checkFailed={!props.review.check.ok}
           invalidFields={fields?.invalidLabels() ?? []}
           onGoToInvalidField={goToInvalidField}
@@ -303,7 +302,6 @@ function PublishReviewBody(props: {
 
 function PublishBlocker(props: {
   failure: string | null;
-  builtOnSdk1: boolean;
   checkFailed: boolean;
   invalidFields: string[];
   onGoToInvalidField: () => void;
@@ -316,11 +314,6 @@ function PublishBlocker(props: {
             {message()}
           </p>
         )}
-      </Match>
-      <Match when={props.builtOnSdk1}>
-        <p class="text-xs text-destructive" role="alert">
-          Built on SDK 1: rebuild it on SDK 2 before publishing.
-        </p>
       </Match>
       <Match when={props.checkFailed}>
         <p class="text-xs text-destructive" role="alert">

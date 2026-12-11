@@ -35,7 +35,7 @@ import {
 import { memberWithout, tenantAdmin, platformOperator, type PersonFixture } from '../support/external-service-fixtures';
 import { callThroughGate, gatewayUrlOf, resolveCaller, resolveWebhook } from './support/gate-proxy';
 import { productionCaller, type GateCallerFixture } from './support/gate';
-import { startSdk2ServicePod, type Sdk2PodHandlers, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { startServicePod, type PodHandlers, type ServicePod } from './support/service-pod';
 import {
   BOARDS_MANIFEST,
   consumerIn,
@@ -81,7 +81,7 @@ describe('disabling and enabling a Custom External Service', () => {
   let admin: PersonFixture;
   let service: PublishedService;
   let consumer: GateCallerFixture;
-  let pod: Sdk2ServicePod;
+  let pod: ServicePod;
   let gatewayUrl: string;
 
   beforeAll(async () => {
@@ -110,7 +110,7 @@ describe('disabling and enabling a Custom External Service', () => {
     expect(saved.statusCode, saved.body).toBe(200);
     consumer = await consumerIn(app, admin.tenant);
     await saveConsumerConfiguration(app, consumer, 'boards', { boardIds: ['b1'] });
-    pod = await startSdk2ServicePod({ manifest: BOARDS_MANIFEST, gatewayKey: service.key, gatewayUrl, port: podPort });
+    pod = await startServicePod({ manifest: BOARDS_MANIFEST, gatewayKey: service.key, gatewayUrl, port: podPort });
   });
 
   afterEach(async () => {
@@ -292,7 +292,7 @@ describe('deleting a Custom External Service', () => {
   let service: PublishedService;
   let roadmap: GateCallerFixture;
   let operations: GateCallerFixture;
-  let pod: Sdk2ServicePod;
+  let pod: ServicePod;
   let gatewayUrl: string;
 
   beforeAll(async () => {
@@ -317,7 +317,7 @@ describe('deleting a Custom External Service', () => {
   beforeEach(async () => {
     admin = await tenantAdmin(app);
     service = await publishCustomService(app, admin, storageRoot, { slug: 'boards' });
-    pod = await startSdk2ServicePod({ manifest: BOARDS_MANIFEST, gatewayKey: service.key, gatewayUrl, port: podPort });
+    pod = await startServicePod({ manifest: BOARDS_MANIFEST, gatewayKey: service.key, gatewayUrl, port: podPort });
     await saveCustomServiceConfiguration(app, admin, service.id, READY_BOARDS);
     roadmap = await consumerIn(app, admin.tenant);
     operations = await consumerIn(app, admin.tenant);
@@ -360,9 +360,9 @@ describe('deleting a Custom External Service', () => {
     return callThroughGate(app, { credential: `Bearer ${caller.key}`, slug: 'boards' }, `/boards/${boardId}/cards`);
   }
 
-  async function restartPodWith(handlers: Sdk2PodHandlers): Promise<void> {
+  async function restartPodWith(handlers: PodHandlers): Promise<void> {
     await pod.close();
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       manifest: BOARDS_MANIFEST,
       gatewayKey: service.key,
       gatewayUrl,
@@ -545,7 +545,7 @@ describe('deleting a Custom External Service', () => {
   async function developmentWithTestProject(builderChatId: string, serviceId: string) {
     const development = await runningDevelopment(app, storageRoot, builderChatId);
     await pod.close();
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       manifest: DEVELOPMENT_MANIFEST,
       gatewayKey: development.key,
       gatewayUrl,
@@ -683,7 +683,7 @@ describe("deleting a service whose Test Project's Development is asleep", () => 
   let app: NestFastifyApplication;
   let storageRoot: string;
   let podPort: number;
-  let pod: Sdk2ServicePod | undefined;
+  let pod: ServicePod | undefined;
   let gatewayUrl: string;
 
   beforeAll(async () => {
@@ -710,7 +710,7 @@ describe("deleting a service whose Test Project's Development is asleep", () => 
     const admin = await tenantAdmin(app);
     const draft = await createCustomService(app, admin, 'Draft boards', `draft-${crypto.randomUUID().slice(0, 6)}`);
     const development = await runningDevelopment(app, storageRoot, draft.builderChatId);
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       manifest: DEVELOPMENT_MANIFEST,
       gatewayKey: development.key,
       gatewayUrl,
@@ -731,7 +731,7 @@ describe("deleting a service whose Test Project's Development is asleep", () => 
     });
     await waitFor(() => pods.callsTo('waitForReady').some((call) => call.args.podName === podName));
     await new Promise((resolve) => setTimeout(resolve, WAKE_TAKES_MS));
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       manifest: DEVELOPMENT_MANIFEST,
       gatewayKey: development.key,
       gatewayUrl,

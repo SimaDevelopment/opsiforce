@@ -27,7 +27,7 @@ import {
   writeServiceFiles,
   type PublishedService,
 } from './support/published-services';
-import { environmentStateFile, startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { environmentStateFile, startServicePod, type ServicePod } from './support/service-pod';
 import { defaultEnvironmentReview, serviceEnvironments, switchDefaultEnvironment } from './support/service-publishing';
 
 const STAGING_MANIFEST = {
@@ -46,14 +46,14 @@ describe('switching the Default environment of a Custom External Service', () =>
   let staging: { environmentId: string; projectEnvironmentId: string; directory: string; key: string };
   let consumer: GateCallerFixture;
   let gatewayUrl: string;
-  let pod: Sdk2ServicePod;
+  let pod: ServicePod;
 
   const startPod = (
     copy: { key: string; directory: string },
     manifest: unknown,
     handle: RouteHandler = () => Response.json({})
   ) =>
-    startSdk2ServicePod({
+    startServicePod({
       manifest,
       gatewayKey: copy.key,
       gatewayUrl,

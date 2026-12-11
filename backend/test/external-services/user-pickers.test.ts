@@ -19,7 +19,7 @@ import {
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
-import { startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { startServicePod, type ServicePod } from './support/service-pod';
 
 const TENANT_USERS = '/api/external-services/users';
 
@@ -56,12 +56,12 @@ describe('User pickers and the user on platform calls', () => {
   let colleague: MemberFixture;
   let service: PublishedService;
   let project: ConfiguringProject;
-  let pod: Sdk2ServicePod | undefined;
+  let pod: ServicePod | undefined;
   let usersSeen: { handler: string; user: string | null }[];
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
-    storageRoot = await mkdtemp(join(tmpdir(), 'sdk2-user-pickers-'));
+    storageRoot = await mkdtemp(join(tmpdir(), 'user-pickers-'));
     podPort = await freePort();
     harness = await createExternalServicesTestApp({
       env: { STORAGE_MOUNT_PATH: storageRoot },
@@ -87,7 +87,7 @@ describe('User pickers and the user on platform calls', () => {
       ...consumer,
       configurer: await addMember(app, consumer.tenant, ['can_configure_project_external_services']),
     };
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       gatewayKey: service.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,

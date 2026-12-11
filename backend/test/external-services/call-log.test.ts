@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,9 @@ import {
   recordsFileInWorkspace,
   type CallRow,
 } from '@opsiforce/external-service-sdk/server';
+import type { Database } from 'sqlite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { readServiceRecords, RecordsSlow } from '../../src/external-services/calls/service-records-file';
 import { addMember } from '../support/project-fixtures';
 import { createExternalServicesTestApp, type ExternalServicesTestApp } from '../support/external-services-app';
 import { ensureExternalServiceBuilder, TENANT_SERVICES } from '../support/custom-services';
@@ -22,13 +25,14 @@ import {
   publishCustomService,
   saveConsumerConfiguration,
   saveCustomServiceConfiguration,
+  writeServiceFiles,
   type PublishedService,
 } from './support/published-services';
-import { SDK2_BOARDS_MANIFEST, startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { POD_BOARDS_MANIFEST, startServicePod, type ServicePod } from './support/service-pod';
 import { runningDevelopment } from './support/test-lane';
 
 const PUBLIC_URL = 'https://opsiforce.example.com';
-const READY_SDK2_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
+const READY_POD_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
 
 interface ListedCall {
   requestId: string;
@@ -59,7 +63,13 @@ interface CallLogPage {
   older: string | null;
 }
 
-describe('the Call log an SDK 2 service writes, read by the backend', () => {
+function endless(database: Database) {
+  return database.get(
+    `WITH RECURSIVE count(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM count) SELECT max(value) FROM count`
+  );
+}
+
+describe('the Call log a Custom service writes, read by the backend', () => {
   let harness: ExternalServicesTestApp;
   let app: NestFastifyApplication;
   let backendUrl: string;
@@ -69,11 +79,11 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
   let service: PublishedService;
   let first: GateCallerFixture;
   let second: GateCallerFixture;
-  let pods: Sdk2ServicePod[];
+  let pods: ServicePod[];
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
-    storageRoot = await mkdtemp(join(tmpdir(), 'sdk2-call-log-'));
+    storageRoot = await mkdtemp(join(tmpdir(), 'call-log-'));
     podPort = await freePort();
     harness = await createExternalServicesTestApp({
       env: { OPSIFORCE_PUBLIC_URL: PUBLIC_URL, STORAGE_MOUNT_PATH: storageRoot },
@@ -92,8 +102,8 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
   beforeEach(async () => {
     pods = [];
     admin = await tenantAdmin(app);
-    service = await publishCustomService(app, admin, storageRoot, { slug: 'boards', manifest: SDK2_BOARDS_MANIFEST });
-    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_SDK2_BOARDS);
+    service = await publishCustomService(app, admin, storageRoot, { slug: 'boards', manifest: POD_BOARDS_MANIFEST });
+    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_POD_BOARDS);
     expect(saved.statusCode, saved.body).toBe(200);
     first = await consumerIn(app, admin.tenant);
     second = await consumerIn(app, admin.tenant);
@@ -109,8 +119,8 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
     return join(storageRoot, directory, recordsFileInWorkspace);
   }
 
-  async function startPod(): Promise<Sdk2ServicePod> {
-    const pod = await startSdk2ServicePod({
+  async function startPod(): Promise<ServicePod> {
+    const pod = await startServicePod({
       gatewayKey: service.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,
@@ -255,6 +265,36 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
     expect((await read(serviceCallLog('?since=2h'))).statusCode).toBe(400);
   });
 
+  it('offers a Project as a filter only when one of its calls is listed', async () => {
+    const now = Date.now();
+    const quiet = await consumerIn(app, admin.tenant);
+    const gone = await consumerIn(app, admin.tenant);
+    stagedRows(
+      recordsFileOf(service.directory),
+      [
+        { path: '/listed' },
+        { path: '/listed-again' },
+        {
+          path: '/.well-known/opsiforce/options/listBoards',
+          callerKind: 'platform',
+          projectId: quiet.projectId,
+          projectEnvironmentId: quiet.projectEnvironmentId,
+        },
+        { path: '/no-project', projectId: null, projectEnvironmentId: null },
+      ],
+      now
+    );
+    stagedRows(
+      recordsFileOf(service.directory),
+      [{ path: '/too-old', projectId: gone.projectId, projectEnvironmentId: gone.projectEnvironmentId }],
+      now - 31 * 24 * 60 * 60 * 1000
+    );
+
+    const { projects } = await page(serviceCallLog('?since=1h&outcome=failed'));
+
+    expect(projects).toEqual([{ projectId: first.projectId, title: first.projectTitle }]);
+  });
+
   it("names no other Organization's Project or environment a service wrote into its records", async () => {
     const foreign = await consumerIn(app, (await tenantAdmin(app)).tenant);
     stagedRows(
@@ -309,7 +349,7 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
   });
 
   it('reads the Development copy’s own file with copy=development', async () => {
-    const development = await runningDevelopment(app, storageRoot, service.builderChatId, SDK2_BOARDS_MANIFEST);
+    const development = await runningDevelopment(app, storageRoot, service.builderChatId, POD_BOARDS_MANIFEST);
     stagedRows(recordsFileOf(development.directory), [{ path: '/from-the-test-project' }], Date.now());
     stagedRows(recordsFileOf(service.directory), [{ path: '/from-a-consumer' }], Date.now());
 
@@ -369,6 +409,23 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
       expect((await page(serviceCallLog())).calls.map((call) => call.path)).toEqual(['/committed']);
     });
 
+    it('gives up a read that outlasts its deadline, and says so', async () => {
+      const file = recordsFileOf(service.directory);
+      stagedRows(file, [{ path: '/committed' }], Date.now());
+      await expect(readServiceRecords(file, endless, undefined, 50)).rejects.toBeInstanceOf(RecordsSlow);
+      expect((await page(serviceCallLog())).calls.map((call) => call.path)).toEqual(['/committed']);
+    });
+
+    it('gives up a read whose next statement starts after its deadline', async () => {
+      const file = recordsFileOf(service.directory);
+      stagedRows(file, [{ path: '/committed' }], Date.now());
+      const startingLate = async (database: Database) => {
+        await sleep(150);
+        return endless(database);
+      };
+      await expect(readServiceRecords(file, startingLate, undefined, 50)).rejects.toBeInstanceOf(RecordsSlow);
+    });
+
     it('says the records cannot be read, with the copy’s pod state, when the file is not a database', async () => {
       const file = recordsFileOf(service.directory);
       await mkdir(join(file, '..'), { recursive: true });
@@ -378,6 +435,67 @@ describe('the Call log an SDK 2 service writes, read by the backend', () => {
 
       expect(res.statusCode, res.body).toBe(502);
       expect(res.json()).toMatchObject({ code: 'records-unreadable', podState: expect.any(String) });
+    });
+  });
+
+  describe('pausing the records', () => {
+    function pauseRecords(paused: unknown) {
+      return app.inject({
+        method: 'PUT',
+        url: `${TENANT_SERVICES}/${service.id}/records`,
+        headers: admin.headers,
+        payload: { paused },
+      });
+    }
+
+    it('answers callers and keeps no rows while paused, and the service page says so', async () => {
+      const paused = await pauseRecords(true);
+      const pod = await startPod();
+      const answer = await callAs(first, '/cards');
+      pod.flushRecords();
+
+      expect(paused.statusCode, paused.body).toBe(200);
+      expect(paused.json()).toEqual({ paused: true, switchable: true });
+      expect(answer.status).toBe(200);
+      expect((await page(serviceCallLog())).calls).toEqual([]);
+      expect((await read(`${TENANT_SERVICES}/${service.id}`)).json()).toMatchObject({
+        records: { paused: true, switchable: true },
+      });
+    });
+
+    it('keeps rows again once resumed', async () => {
+      await pauseRecords(true);
+      const resumed = await pauseRecords(false);
+      const pod = await startPod();
+      await callAs(first, '/cards');
+      pod.flushRecords();
+
+      expect(resumed.json()).toEqual({ paused: false, switchable: true });
+      expect((await page(serviceCallLog())).calls.map(({ path }) => path)).toEqual(['/cards']);
+    });
+
+    it('refuses to pause a service whose SDK always keeps its records', async () => {
+      await writeServiceFiles(storageRoot, service.directory, POD_BOARDS_MANIFEST, { sdkVersion: '2.5.0' });
+
+      const res = await pauseRecords(true);
+
+      expect(res.statusCode, res.body).toBe(409);
+      expect((await read(`${TENANT_SERVICES}/${service.id}`)).json()).toMatchObject({
+        records: { paused: false, switchable: false },
+      });
+    });
+
+    it('reports no pause while the published copy runs an SDK that ignores it', async () => {
+      await pauseRecords(true);
+      await writeServiceFiles(storageRoot, service.directory, POD_BOARDS_MANIFEST, { sdkVersion: '2.5.0' });
+
+      expect((await read(`${TENANT_SERVICES}/${service.id}`)).json()).toMatchObject({
+        records: { paused: false, switchable: false },
+      });
+    });
+
+    it('refuses anything but true or false', async () => {
+      expect((await pauseRecords('yes')).statusCode).toBe(400);
     });
   });
 });

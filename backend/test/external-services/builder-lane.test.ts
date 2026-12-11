@@ -20,7 +20,7 @@ import { ensureExternalServiceBuilder } from '../support/custom-services';
 import { tenantAdmin, type PersonFixture } from '../support/external-service-fixtures';
 import { gatewayUrlOf } from './support/gate-proxy';
 import { consumerIn, freePort, publishCustomService, type PublishedService } from './support/published-services';
-import { revealed, startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { revealed, startServicePod, type ServicePod } from './support/service-pod';
 import { committedWorkspace, publishReview, writeTestReport } from './support/service-publishing';
 import {
   builderLane,
@@ -73,11 +73,11 @@ describe("the External Service Builder's lane on the gateway", () => {
   let admin: PersonFixture;
   let service: PublishedService;
   let development: BuilderDevelopment;
-  let pod: Sdk2ServicePod | undefined;
+  let pod: ServicePod | undefined;
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
-    storageRoot = await mkdtemp(join(tmpdir(), 'sdk2-builder-lane-'));
+    storageRoot = await mkdtemp(join(tmpdir(), 'builder-lane-'));
     podPort = await freePort();
     harness = await createExternalServicesTestApp({
       env: {
@@ -209,7 +209,7 @@ describe("the External Service Builder's lane on the gateway", () => {
       const developmentFolder = join(storageRoot, development.directory);
       const stateFile = join(developmentFolder, stateFileInWorkspace);
       const recordsFile = join(developmentFolder, recordsFileInWorkspace);
-      pod = await startSdk2ServicePod({
+      pod = await startServicePod({
         gatewayKey: development.key,
         gatewayUrl: gatewayUrlOf(backendUrl),
         port: podPort,
@@ -312,7 +312,7 @@ describe("the External Service Builder's lane on the gateway", () => {
 
     beforeEach(async () => {
       seen = [];
-      pod = await startSdk2ServicePod({
+      pod = await startServicePod({
         gatewayKey: development.key,
         gatewayUrl: gatewayUrlOf(backendUrl),
         port: podPort,

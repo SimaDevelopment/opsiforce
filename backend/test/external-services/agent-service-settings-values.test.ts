@@ -26,7 +26,7 @@ import {
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
-import { startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { startServicePod, type ServicePod } from './support/service-pod';
 
 const REPOSITORIES_MANIFEST = {
   sdk: 2,
@@ -57,13 +57,13 @@ function settingsOf(detail: AgentDetail, skillId: string) {
     ?.serviceSettings;
 }
 
-describe("a Custom Agent's service settings for an SDK 2 service", () => {
+describe("a Custom Agent's service settings for a Custom service", () => {
   let harness: ExternalServicesTestApp;
   let app: NestFastifyApplication;
   let storageRoot: string;
   let backendUrl: string;
   let podPort: number;
-  let pod: Sdk2ServicePod | undefined;
+  let pod: ServicePod | undefined;
   let admin: PersonFixture;
   let manager: MemberFixture;
   let service: PublishedService;
@@ -96,7 +96,7 @@ describe("a Custom Agent's service settings for an SDK 2 service", () => {
     });
     const saved = await saveCustomServiceConfiguration(app, admin, service.id, { apiToken: 'repositories-token' });
     expect(saved.statusCode, saved.body).toBe(200);
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       gatewayKey: service.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,
@@ -285,7 +285,7 @@ describe("a Custom Agent's service settings for an SDK 2 service", () => {
       const here = await publishCustomService(app, importingAdmin, storageRoot, { slug: service.slug, manifest });
       await saveCustomServiceConfiguration(app, importingAdmin, here.id, { apiToken: 'here-token' });
       await pod?.close();
-      pod = await startSdk2ServicePod({
+      pod = await startServicePod({
         gatewayKey: here.key,
         gatewayUrl: gatewayUrlOf(backendUrl),
         port: podPort,

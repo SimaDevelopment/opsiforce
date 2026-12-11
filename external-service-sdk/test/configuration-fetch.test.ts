@@ -5,17 +5,20 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { allowAll, route, type Secret } from '@opsiforce/external-service-sdk';
 import {
+  createFileServiceRecords,
   createServiceHttpServer,
   gatewayConfigurations,
   mintCallerIdentity,
   type CallerIdentity,
 } from '@opsiforce/external-service-sdk/server';
 
-import { definedWith, privateKey, projectConfiguration, refusalSeen, serviceConfiguration } from './support/sdk2.ts';
+import { definedWith, privateKey, projectConfiguration, refusalSeen, serviceConfiguration } from './support/github.ts';
 
 const gatewayKey = 'gw-default-pod-key-0123456789';
 const settingsLink = 'https://opsiforce.example.com/projects/p-1?configure=github&tenant=example-org';
@@ -91,7 +94,7 @@ async function servedPod(t: TestContext, options: { gatewayUrl?: string; now?: (
       },
     }),
   ]);
-  const stateFile = join(mkdtempSync(join(tmpdir(), 'sdk2-state-')), 'service-state.db');
+  const stateFile = join(mkdtempSync(join(tmpdir(), 'service-state-')), 'service-state.db');
   const started =
     options.now === undefined
       ? createServiceHttpServer(defined, { gatewayKey, stateFile, gatewayUrl: options.gatewayUrl ?? '' })
@@ -292,4 +295,81 @@ test('an access question reads the configuration afresh and keeps it for the nex
   assert.equal(fresh.serviceConfiguration.revision, 2);
   assert.equal(kept.serviceConfiguration.revision, 2);
   assert.equal(gateway.asked.length, 2);
+});
+
+test('a service keeps no Call log and no Usage while the platform says not to, and resumes when it says so again', async (t) => {
+  let keepsRecords = false;
+  const gateway = await fakeGateway(t, (asked) => ({ ...(connected(asked) as object), keepsRecords }));
+  let clock = 1_000_000;
+  const recordsFile = join(mkdtempSync(join(tmpdir(), 'records-')), 'data', 'service-records.db');
+  const records = createFileServiceRecords({ file: recordsFile });
+  const defined = definedWith([
+    route('GET /**', { summary: 'Anything', allowedBy: [], check: allowAll, handle: () => Response.json({ ok: true }) }),
+  ]);
+  const { server } = createServiceHttpServer(defined, {
+    gatewayKey,
+    stateFile: join(mkdtempSync(join(tmpdir(), 'service-state-')), 'service-state.db'),
+    records,
+    configurations: gatewayConfigurations({ url: gateway.url, gatewayKey, now: () => clock }),
+  });
+  const url = await listening(t, server);
+  const stored = () => {
+    records.flush();
+    const database = new DatabaseSync(recordsFile, { readOnly: true });
+    try {
+      return {
+        calls: database.prepare('SELECT path FROM calls ORDER BY id').all().map((row) => row.path),
+        usage: database.prepare('SELECT name, value FROM usage').all().map((row) => ({ ...row })),
+      };
+    } finally {
+      database.close();
+    }
+  };
+
+  const paused = await call(url, '/while-paused');
+  keepsRecords = true;
+  clock += 5_000;
+  await call(url, '/after-resuming');
+
+  assert.equal(paused.status, 200);
+  assert.deepEqual(stored(), { calls: ['/after-resuming'], usage: [{ name: 'requests', value: 1 }] });
+});
+
+test('work no caller asked for follows the platform’s choice within five seconds, with no request arriving', async (t) => {
+  let keepsRecords = true;
+  const gateway = await fakeGateway(t, (asked) => ({ ...(connected(asked) as object), keepsRecords }));
+  let clock = 1_000_000;
+  const recordsFile = join(mkdtempSync(join(tmpdir(), 'records-')), 'data', 'service-records.db');
+  const records = createFileServiceRecords({ file: recordsFile });
+  const defined = definedWith([], { counters: { polls: { label: 'Polls' } } });
+  const { server, service } = createServiceHttpServer(defined, {
+    gatewayKey,
+    stateFile: join(mkdtempSync(join(tmpdir(), 'service-state-')), 'service-state.db'),
+    records,
+    configurations: gatewayConfigurations({ url: gateway.url, gatewayKey, now: () => clock }),
+  });
+  await listening(t, server);
+  const polls = () => {
+    records.flush();
+    const database = new DatabaseSync(recordsFile, { readOnly: true });
+    try {
+      return database.prepare("SELECT value FROM usage WHERE name = 'polls'").get()?.value ?? 0;
+    } finally {
+      database.close();
+    }
+  };
+  const countedAfter = async (milliseconds: number) => {
+    clock += milliseconds;
+    service.count('polls', 1);
+    await sleep(100);
+    return polls();
+  };
+
+  const whileKept = await countedAfter(0);
+  keepsRecords = false;
+  const whilePaused = await countedAfter(5_000);
+  keepsRecords = true;
+  const onceResumed = await countedAfter(5_000);
+
+  assert.deepEqual([whileKept, whilePaused, onceResumed], [1, 1, 2]);
 });
