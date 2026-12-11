@@ -234,7 +234,7 @@ test('a ProjectEnvironment without a Project configuration is refused as not con
 
   assert.equal(seen.status, 403);
   assert.equal(seen.outcome, 'not connected');
-  assert.equal(seen.body.link, 'https://opsiforce.test/projects/project_test?configure=service&tenant=example-org');
+  assert.equal(seen.body.link, 'https://opsiforce.test/projects/project_test?configure=service');
   assert.match(seen.body.message, /^This Project is not connected to GitHub\./);
 });
 
@@ -254,7 +254,7 @@ test('a Project configuration missing a required field is refused as incomplete 
   assert.equal(seen.status, 403);
   assert.equal(seen.outcome, 'incomplete');
   assert.equal(seen.setting, 'coAuthor');
-  assert.equal(seen.body.link, 'https://opsiforce.test/projects/project_test?configure=service&tenant=example-org&field=coAuthor');
+  assert.equal(seen.body.link, 'https://opsiforce.test/projects/project_test?configure=service&field=coAuthor');
   assert.match(seen.body.message, /missing "Co-author trailer"/);
 });
 

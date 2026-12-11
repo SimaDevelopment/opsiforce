@@ -21,7 +21,7 @@ import {
 import { definedWith, privateKey, projectConfiguration, refusalSeen, serviceConfiguration } from './support/github.ts';
 
 const gatewayKey = 'gw-default-pod-key-0123456789';
-const settingsLink = 'https://opsiforce.example.com/projects/p-1?configure=github&tenant=example-org';
+const settingsLink = 'https://opsiforce.example.com/projects/p-1?configure=github';
 
 const caller: CallerIdentity = {
   kind: 'call',

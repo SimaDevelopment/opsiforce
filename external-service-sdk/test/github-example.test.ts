@@ -32,9 +32,9 @@ test('merge is refused with pull request access', async () => {
   const body = (await answer.json()) as Record<string, unknown>;
   assert.equal(body.outcome, 'not allowed');
   assert.equal(body.setting, 'repositories');
-  assert.equal(body.link, 'https://opsiforce.test/projects/project_test?configure=service&tenant=example-org&field=repositories');
+  assert.equal(body.link, 'https://opsiforce.test/projects/project_test?configure=service&field=repositories');
   assert.equal(
     body.message,
-    'Merging a pull request needs write on acme/web in this Project\'s Repositories. Setting "Repositories": https://opsiforce.test/projects/project_test?configure=service&tenant=example-org&field=repositories'
+    'Merging a pull request needs write on acme/web in this Project\'s Repositories. Setting "Repositories": https://opsiforce.test/projects/project_test?configure=service&field=repositories'
   );
 });

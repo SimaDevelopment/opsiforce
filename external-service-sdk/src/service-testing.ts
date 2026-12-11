@@ -91,7 +91,7 @@ export function staticConfigurations(options: StaticConfigurationOptions): Confi
       },
       ...(caller.projectId === undefined
         ? {}
-        : { settingsLink: `${testSettingsBase}/${caller.projectId}?configure=${slug}&tenant=example-org` }),
+        : { settingsLink: `${testSettingsBase}/${caller.projectId}?configure=${slug}` }),
       ...(projectConfiguration === null || options.valueLabels === undefined
         ? {}
         : { valueLabels: options.valueLabels }),
