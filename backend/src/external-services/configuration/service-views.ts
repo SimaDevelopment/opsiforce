@@ -20,6 +20,7 @@ import { ConfigurationSaves } from './configuration-saves';
 import { isAvailable, ServiceAvailability } from './service-availability';
 import type { RevealedSecret } from './generated-values';
 import { rotationTarget } from './rotation';
+import { recordsSwitchOf, type RecordsSwitch } from '../calls/records-switch';
 import { serviceWebhookUrl } from './webhook-url';
 import { ServiceConfigurationSaveHooks } from './service-configuration-save-hooks';
 import { ServiceConfigurationStore, type ServiceConfigurationSave } from './service-configuration.store';
@@ -76,6 +77,7 @@ export interface CustomServiceView extends OperatorServiceView {
   disabled: boolean;
   sdkVersion: string | null;
   sdk: SdkStatus;
+  records: RecordsSwitch;
   defaultEnvironment: NamedEnvironment | null;
   hidesBuiltIn: boolean;
 }
@@ -153,6 +155,7 @@ function customViewOf(
     disabled: service.home?.disabled ?? false,
     sdkVersion: service.home?.sdkVersion ?? null,
     sdk: sdkStatusOf(service.home?.sdkVersion ?? null),
+    records: recordsSwitchOf(service),
     defaultEnvironment,
   };
 }

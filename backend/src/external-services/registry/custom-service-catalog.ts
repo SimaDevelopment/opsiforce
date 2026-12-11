@@ -15,6 +15,7 @@ export interface ServiceHome {
   environmentId: string;
   projectEnvironmentId: string;
   disabled: boolean;
+  recordsPaused: boolean;
   sdkVersion: string | null;
   lane: ServiceLane;
 }
@@ -59,6 +60,7 @@ const publishedColumns = {
   projectEnvironmentId: projectEnvironments.id,
   directory: projectEnvironments.directory,
   disabled: projects.disabled,
+  recordsPaused: externalServices.recordsPaused,
 };
 
 type HomeRow = {
@@ -71,6 +73,7 @@ type HomeRow = {
   projectEnvironmentId: string;
   directory: string;
   disabled: boolean;
+  recordsPaused: boolean;
 };
 
 function isCallersEnvironment(row: HomeRow, lane: ServiceLane): boolean {
@@ -217,6 +220,7 @@ export class CustomServiceCatalog {
         environmentId: row.environmentId ?? '',
         projectEnvironmentId: row.projectEnvironmentId,
         disabled: row.disabled,
+        recordsPaused: row.recordsPaused,
         sdkVersion: files.sdkVersion,
         lane,
       },

@@ -87,6 +87,11 @@ export interface DefaultEnvironment {
   name: string;
 }
 
+export interface RecordsSwitch {
+  paused: boolean;
+  switchable: boolean;
+}
+
 export interface CustomServiceView extends OperatorServiceView {
   origin: 'custom';
   builderChatId: string;
@@ -94,6 +99,7 @@ export interface CustomServiceView extends OperatorServiceView {
   disabled: boolean;
   sdkVersion: string | null;
   sdk: SdkStatus;
+  records: RecordsSwitch;
   defaultEnvironment: DefaultEnvironment | null;
   hidesBuiltIn: boolean;
 }

@@ -2,6 +2,10 @@
 
 Minor versions only add optional things; a service written for `2.0.0` runs on every `2.x`. A change that breaks the wire or the manifest is a new `sdk` major.
 
+## 2.6.0
+
+- The platform can pause a copy's records: while the configuration fetch answers `"keepsRecords": false`, the service answers its callers as before and writes neither Call log rows nor Usage counts, and it writes them again within five seconds of the platform leaving the field out. Service code needs no change.
+
 ## 2.5.0
 
 - `GET /.well-known/opsiforce` names what a Project picked: each field of `configuration` carries `valueLabels`, `{ value: label }` for each value picked from options whose label is known (a list field's keyed by item field first), so a calling Agent reads "the account `support@…`" beside the item's id. A static option is named by its label, an item of the Service configuration by its `labelKey` value, and an option an `options` handler listed by the label stored when it was picked, which the configuration fetch now answers as `valueLabels`. Service code needs no change; `testService(…, { valueLabels })` supplies the stored labels in a test.

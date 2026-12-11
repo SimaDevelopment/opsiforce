@@ -26,6 +26,7 @@ import {
   type DefaultEnvironment,
   type ExternalServiceSummary,
   type OperatorServiceView,
+  type RecordsSwitch,
   type SdkStatus,
 } from '~/api/external-service-views';
 import { callLogSources, type ServiceCopy } from '~/api/external-service-call-log';
@@ -33,6 +34,7 @@ import { usePermissions } from '~/api/permissions';
 import { ActionsMenu, ActionsMenuItem } from '~/components/actions-menu';
 import { AllowedUsersCard } from '~/components/external-service/allowed-users-card';
 import { CallLog } from '~/components/external-service/call-log';
+import { RecordsSwitchRow } from '~/components/external-service/records-switch';
 import { ConnectedProjects } from '~/components/external-service/connected-projects';
 import { ServiceUsage } from '~/components/external-service/service-usage';
 import { PublishServiceDialog } from '~/components/external-service/publish-service-dialog';
@@ -106,6 +108,7 @@ interface ServicePageModel extends ExternalServiceSummary {
   disabled: boolean;
   published: boolean;
   sdk: SdkStatus | null;
+  records?: RecordsSwitch;
   defaultEnvironment: DefaultEnvironment | null;
 }
 
@@ -308,7 +311,18 @@ function ServiceBody(props: {
         </Show>
         <Show when={canReadCalls()}>
           <TabsContent value="calls" class="mt-6">
-            <ServiceCallLog serviceId={props.service.id} showCopy={!builtInCallLog()} />
+            <div class="flex flex-col gap-4">
+              <Show when={props.canManage && props.service.records}>
+                {(records) => (
+                  <RecordsSwitchRow
+                    serviceId={props.service.id}
+                    serviceName={props.service.displayName}
+                    records={records()}
+                  />
+                )}
+              </Show>
+              <ServiceCallLog serviceId={props.service.id} showCopy={!builtInCallLog()} />
+            </div>
           </TabsContent>
         </Show>
         <Show when={props.canReadUsage}>

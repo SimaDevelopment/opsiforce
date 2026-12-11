@@ -56,6 +56,7 @@ export interface RequestConfiguration {
   missing?: { serviceForm?: readonly string[]; projectForm?: readonly string[] };
   settingsLink?: string;
   valueLabels?: ValueLabels;
+  keepsRecords?: boolean;
 }
 
 export interface ConfigurationSource {
@@ -64,6 +65,7 @@ export interface ConfigurationSource {
   service(): Promise<FormValues>;
   projectConfigurations(): Promise<ProjectConfigurationEntry[]>;
   forget?(caller: CallerIdentity): void;
+  keepsRecords?(): boolean;
 }
 
 export const callLogOutcomes = ['proxied', 'handled', 'not supported', 'not allowed', 'failed'] as const;
@@ -134,6 +136,17 @@ export interface ServicePipeline {
 }
 
 const noRecords: ServiceRecords = { call: () => undefined, count: () => undefined };
+
+function whileKept(records: ServiceRecords, kept: () => boolean): ServiceRecords {
+  return {
+    call(row) {
+      if (kept()) records.call(row);
+    },
+    count(entry) {
+      if (kept()) records.count(entry);
+    },
+  };
+}
 
 const eventsNotAvailable: EventDelivery = {
   deliver: () => Promise.reject(new Error('service.deliver is not available in this runtime yet')),
@@ -308,7 +321,7 @@ function countedStream(
 
 export function createServicePipeline(defined: DefinedService, platform: ServicePlatform): ServicePipeline {
   const { definition, manifest } = defined;
-  const records = platform.records ?? noRecords;
+  const records = whileKept(platform.records ?? noRecords, () => platform.configurations.keepsRecords?.() ?? true);
   const events = platform.events ?? eventsNotAvailable;
   const now = platform.now ?? Date.now;
   const counters = definition.counters ?? {};
