@@ -209,7 +209,7 @@ label and the link to that field in the Project's settings:
 
 ```ts
 ctx.notAllowed({ setting: 'boards', message: 'Moving a card needs Change cards on board Roadmap; this Project has Read' });
-// message: "Moving a card needs Change cards on board Roadmap; this Project has Read. Setting "Boards": https://<base>/projects/p-42?configure=boards-svc&field=boards"
+// message: "Moving a card needs Change cards on board Roadmap; this Project has Read. Setting "Boards": https://<base>/projects/p-42?configure=boards-svc&tenant=example-org&field=boards"
 ```
 
 - One message per reason, naming the ids involved and the level needed; the calling agent relays it to

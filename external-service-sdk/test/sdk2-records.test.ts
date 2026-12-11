@@ -272,7 +272,7 @@ test('each outcome is recorded with its reason, and a request without a Caller i
       outcome: 'not allowed',
       status: 403,
       reason:
-        'acme/api is not listed. Setting "Repositories": https://opsiforce.test/projects/project_test?configure=service&field=repositories',
+        'acme/api is not listed. Setting "Repositories": https://opsiforce.test/projects/project_test?configure=service&tenant=example-org&field=repositories',
     },
     { path: '/broken', route: 'Broken', outcome: 'failed', status: 502, reason: 'handle threw: boom' },
     {

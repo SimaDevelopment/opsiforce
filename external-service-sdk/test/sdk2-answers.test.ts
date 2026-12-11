@@ -201,7 +201,7 @@ test('GET /.well-known/opsiforce describes the upstreams, the ordered routes and
   assert.equal(answer.status, 200);
   assert.equal(described.sdk, sdkPackageVersion);
   assert.match(described.manifestHash as string, /^[0-9a-f]{64}$/);
-  assert.equal(described.settingsLink, 'https://opsiforce.test/projects/project_test?configure=service');
+  assert.equal(described.settingsLink, 'https://opsiforce.test/projects/project_test?configure=service&tenant=example-org');
   assert.deepEqual(described.configuration, {
     repositories: {
       label: 'Repositories',
