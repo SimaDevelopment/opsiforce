@@ -21,7 +21,7 @@ import {
 } from '@opsiforce/external-service-sdk/server';
 import { staticConfigurations, testServiceCaller } from '@opsiforce/external-service-sdk/testing';
 
-import { definedWith, githubManifest, privateKey, serviceConfiguration } from './support/sdk2.ts';
+import { definedWith, githubManifest, privateKey, serviceConfiguration } from './support/github.ts';
 
 const gatewayKey = 'gw-webhook-pod-key-0123456789';
 

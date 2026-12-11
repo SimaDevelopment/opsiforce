@@ -12,7 +12,7 @@ import {
   type BuilderSubject,
   type BuilderSubjectRef,
 } from '~/api/builder';
-import { useDevelopmentService, useTenantService } from '~/api/external-service-views';
+import { useDevelopmentService } from '~/api/external-service-views';
 import { Button } from '~/components/ui/button';
 import { Spinner } from '~/components/ui/spinner';
 import { PaneStrip } from '~/components/ui/pane-strip';
@@ -187,16 +187,8 @@ function DevelopmentConfigurationButton(props: {
 
 function PublishButton(props: { serviceId: string; displayName: string }) {
   const [open, setOpen] = createSignal(false);
-  const service = useTenantService(
-    () => props.serviceId,
-    () => true
-  );
-  const builtOnSdk1 = () => {
-    const view = service.data;
-    return view !== undefined && 'builtOnSdk1' in view && view.builtOnSdk1;
-  };
   return (
-    <Show when={!builtOnSdk1()}>
+    <>
       <Button size="sm" onClick={() => setOpen(true)}>
         <Rocket class="h-3.5 w-3.5" aria-hidden="true" />
         Publish
@@ -207,7 +199,7 @@ function PublishButton(props: { serviceId: string; displayName: string }) {
         open={open()}
         onOpenChange={setOpen}
       />
-    </Show>
+    </>
   );
 }
 

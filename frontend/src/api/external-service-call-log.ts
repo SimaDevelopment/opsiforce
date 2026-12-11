@@ -1,7 +1,7 @@
 import { keepPreviousData } from '@tanstack/solid-query';
 import { cursorQuery, type CursorPage, type PageCursor } from '~/components/pager';
 import { createAppQuery } from '~/lib/create-app-query';
-import { api } from './client';
+import { api, ApiError } from './client';
 import { TENANT_SERVICES } from './external-service-views';
 import type { ProjectEnvironmentRef } from './project-external-services';
 
@@ -36,9 +36,14 @@ export interface CallLogEntry {
   notes: Record<string, unknown>;
 }
 
+export interface CallLogProject {
+  projectId: string;
+  title: string | null;
+}
+
 export interface CallLogPage extends CursorPage {
   calls: CallLogEntry[];
-  projects: { projectId: string; title: string | null }[];
+  projects: CallLogProject[];
   retentionDays: number;
 }
 
@@ -52,6 +57,8 @@ export interface CallLogFilters {
 export const CALL_LOG_REFRESH_MS = 10_000;
 
 export const RECORDS_BUSY = 'records-busy';
+
+export const RECORDS_SLOW = 'records-slow';
 
 export const RECORDS_UNREADABLE = 'records-unreadable';
 
@@ -80,6 +87,6 @@ export function useCallLogPage(source: () => string, filters: () => CallLogFilte
     refetchInterval: filters().cursor === null ? CALL_LOG_REFRESH_MS : false,
     refetchIntervalInBackground: false,
     reconcile: false,
-    retry: false,
+    retry: (failures, error) => failures < 1 && error instanceof ApiError && error.code === RECORDS_BUSY,
   }));
 }

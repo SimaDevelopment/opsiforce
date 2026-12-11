@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { testService } from '@opsiforce/external-service-sdk/testing';
 
-import service from './fixtures/github-sdk2/service.ts';
+import service from './fixtures/github/service.ts';
 
 const serviceConfiguration = { appId: '1', privateKey: 'test-private-key' };
 const withAccess = (access: string) => ({ repositories: [{ id: 'r1', repositoryId: 'acme/web', access }] });

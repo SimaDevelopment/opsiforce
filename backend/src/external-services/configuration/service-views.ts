@@ -90,7 +90,6 @@ export interface UncallableCustomServiceView extends ServiceSummary {
   defaultEnvironment: NamedEnvironment | null;
   manifest: ServiceManifest | null;
   serviceSkill: string | null;
-  builtOnSdk1: boolean;
 }
 
 export interface SavedCustomServiceView extends CustomServiceView {
@@ -170,7 +169,6 @@ async function namedEnvironment(environmentId: string | null | undefined): Promi
 function uncallableViewOf(
   row: CustomServiceRow,
   development: RegisteredService | null,
-  builtOnSdk1: boolean,
   hidesBuiltIn: boolean,
   defaultEnvironment: NamedEnvironment | null
 ): UncallableCustomServiceView {
@@ -189,7 +187,6 @@ function uncallableViewOf(
     defaultEnvironment,
     manifest: development?.manifest ?? null,
     serviceSkill: development?.serviceSkill ?? null,
-    builtOnSdk1,
   };
 }
 
@@ -469,14 +466,10 @@ export class ServiceViews implements OnApplicationBootstrap {
   private async uncallableView(tenantId: string, id: string): Promise<UncallableCustomServiceView> {
     const row = await this.customServices.findInTenant(tenantId, id);
     if (!row) throw new NotFoundException(`No External Service ${id}`);
-    let builtOnSdk1 = false;
-    const development = await servableOrNone(this.registry.development(id), (error) => {
-      builtOnSdk1 = error.builtOnSdk1;
-    });
+    const development = await servableOrNone(this.registry.development(id));
     return uncallableViewOf(
       row,
       development,
-      builtOnSdk1,
       this.isBuiltInSlug(row.slug),
       await namedEnvironment(row.defaultEnvironmentId)
     );

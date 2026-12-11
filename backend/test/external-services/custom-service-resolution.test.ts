@@ -32,7 +32,7 @@ import {
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
-import { startSdk2ServicePod } from './support/sdk2-service-pod';
+import { startServicePod } from './support/service-pod';
 
 const PUBLIC_URL = 'https://opsiforce.example.com';
 
@@ -210,7 +210,7 @@ describe("an Organization's Custom External Services next to the built-ins", () 
 
       await saveCustomServiceConfiguration(app, admin, service.id, READY_BOARDS);
       const after = await app.inject({ method: 'GET', url: servicesUrl(), headers: configurer.headers });
-      const pod = await startSdk2ServicePod({
+      const pod = await startServicePod({
         gatewayKey: service.key,
         gatewayUrl: gatewayUrlOf(backendUrl),
         port: podPort,

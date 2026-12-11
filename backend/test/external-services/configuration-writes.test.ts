@@ -30,7 +30,7 @@ import {
   saveCustomServiceConfiguration,
   type PublishedService,
 } from './support/published-services';
-import { startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { startServicePod, type ServicePod } from './support/service-pod';
 import type { GateCallerFixture } from './support/gate';
 
 const WRITE_REFUSAL = 'This Project writes to Deploys, which you may not write to.';
@@ -73,7 +73,7 @@ describe('every write of a Project configuration asks for the user writing', () 
   let reader: MemberFixture;
   let service: PublishedService;
   let consumer: GateCallerFixture;
-  let pod: Sdk2ServicePod | undefined;
+  let pod: ServicePod | undefined;
   let behaviour: Behaviour;
   let asking: () => void = () => undefined;
   let answering: Promise<void> = Promise.resolve();
@@ -108,7 +108,7 @@ describe('every write of a Project configuration asks for the user writing', () 
     });
     expect(saved.statusCode, saved.body).toBe(200);
     consumer = await consumerIn(app, admin.tenant);
-    pod = await startSdk2ServicePod({
+    pod = await startServicePod({
       gatewayKey: service.key,
       gatewayUrl: gatewayUrlOf(backendUrl),
       port: podPort,

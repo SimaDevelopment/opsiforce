@@ -20,8 +20,7 @@ import { ServiceConfigurationStore, type ServiceConfigurationSave } from '../con
 import { CustomServiceRefusal } from '../custom/custom-service-refusal';
 import { CustomServiceRepository, type CustomServiceRow } from '../custom/custom-service.repository';
 import { servableOrNone } from '../registry/custom-service-catalog';
-import { BUILT_ON_SDK_1, isBuiltOnSdk1, PACKAGE_FILE, vendoredSdkVersion } from '../registry/published-service-files';
-import { readConfinedServiceFolder, readFileInFolder } from '../registry/service-folder-files';
+import { readConfinedServiceFolder } from '../registry/service-folder-files';
 import { ServiceDefaultEnvironments } from './service-default-environments';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
 import { checkReportOf, type CheckReport } from './check-report';
@@ -63,7 +62,6 @@ export interface PublishReview {
   impact: ConfigurationImpact | null;
   testReport: TestReportView;
   serviceConfiguration: ServiceConfigurationReview | null;
-  builtOnSdk1: boolean;
   testWarnings: TestWarning[];
   publishNote: string | null;
   formChanges: FormChanges | null;
@@ -73,15 +71,7 @@ export interface PublishReview {
 
 export interface DefaultEnvironmentReview extends Omit<
   PublishReview,
-  | 'target'
-  | 'testReport'
-  | 'changes'
-  | 'builtOnSdk1'
-  | 'testWarnings'
-  | 'publishNote'
-  | 'formChanges'
-  | 'codeDiff'
-  | 'skillDiff'
+  'target' | 'testReport' | 'changes' | 'testWarnings' | 'publishNote' | 'formChanges' | 'codeDiff' | 'skillDiff'
 > {
   target: NamedEnvironment;
 }
@@ -104,7 +94,6 @@ export interface ServiceSubmission {
 }
 
 interface CheckedFiles {
-  builtOnSdk1: boolean;
   check: CheckReport;
   manifest: ServiceManifest | null;
   manifestHash: string | null;
@@ -188,7 +177,6 @@ export class ServicePublishing {
     return {
       target: { ...target, firstPublish: !instance?.deployedCommitSha, becomesDefault },
       changes: files.manifest ? manifestDiff(published, files.manifest) : null,
-      builtOnSdk1: files.builtOnSdk1,
       formChanges: files.manifest ? formChanges(published, files.manifest) : null,
       testWarnings: testWarningsOf(testReport),
       ...(await this.changes.of(development.directory, await this.defaultCommitOf(service))),
@@ -209,7 +197,6 @@ export class ServicePublishing {
     const target = await this.requireTarget(tenantId, submission?.environmentId);
     const development = await this.developmentInstance(service.builderChatId);
     const files = await this.checkedFiles(development.directory);
-    if (files.builtOnSdk1) throw new CustomServiceRefusal(409, 'built-on-sdk-1', BUILT_ON_SDK_1);
     const next = files.check.ok ? await this.developmentOf(service) : null;
     if (!next) {
       throw new CustomServiceRefusal(409, 'check-failed', firstError(files.check), { problems: files.check.problems });
@@ -363,7 +350,6 @@ export class ServicePublishing {
     const folder = serviceAppFolder(this.storageMountPath, directory);
     const { json, check } = await readConfinedServiceFolder(folder);
     return {
-      builtOnSdk1: isBuiltOnSdk1(json, vendoredSdkVersion(await readFileInFolder(folder, PACKAGE_FILE))),
       check: checkReportOf(check),
       manifest: check.manifest ?? null,
       manifestHash: check.manifest ? computeManifestHash(json) : null,

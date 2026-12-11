@@ -17,7 +17,7 @@ import {
 } from '@opsiforce/external-service-sdk/server';
 import { staticConfigurations, testServiceCaller } from '@opsiforce/external-service-sdk/testing';
 
-import { definedWith, projectConfiguration, serviceConfiguration } from './support/sdk2.ts';
+import { definedWith, projectConfiguration, serviceConfiguration } from './support/github.ts';
 
 const gatewayKey = 'gw-records-pod-key-0123456789';
 
@@ -88,7 +88,7 @@ async function upstreamAnswering(t: TestContext, body: string, status = 200): Pr
 }
 
 function recordsFileIn(): string {
-  return join(mkdtempSync(join(tmpdir(), 'sdk2-records-')), 'data', 'service-records.db');
+  return join(mkdtempSync(join(tmpdir(), 'records-')), 'data', 'service-records.db');
 }
 
 async function recordingService(
@@ -101,7 +101,7 @@ async function recordingService(
   const defined = definedWith(routes, options.counters === undefined ? {} : { counters: options.counters });
   const { server, service } = createServiceHttpServer(defined, {
     gatewayKey,
-    stateFile: join(mkdtempSync(join(tmpdir(), 'sdk2-state-')), 'service-state.db'),
+    stateFile: join(mkdtempSync(join(tmpdir(), 'service-state-')), 'service-state.db'),
     records,
     configurations: staticConfigurations({
       manifest: definedWith([]).manifest,

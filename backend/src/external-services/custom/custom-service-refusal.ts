@@ -13,8 +13,7 @@ export type CustomServiceRefusalCode =
   | 'not-published'
   | 'service-busy'
   | 'probe-failed'
-  | 'nothing-committed'
-  | 'built-on-sdk-1';
+  | 'nothing-committed';
 
 export class CustomServiceRefusal extends Error {
   constructor(

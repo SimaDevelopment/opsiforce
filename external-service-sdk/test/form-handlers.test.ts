@@ -5,7 +5,7 @@ import { allowAll, route, Secret, upstream } from '@opsiforce/external-service-s
 import { mintCallerIdentity, type CallerIdentity } from '@opsiforce/external-service-sdk/server';
 import { testGatewayKey, testService, testServiceCaller } from '@opsiforce/external-service-sdk/testing';
 
-import { definedWith, privateKey, projectConfiguration, refusalSeen, serviceConfiguration } from './support/sdk2.ts';
+import { definedWith, privateKey, projectConfiguration, refusalSeen, serviceConfiguration } from './support/github.ts';
 
 function revealed(value: unknown): unknown {
   if (value instanceof Secret) return { secret: value.reveal() };

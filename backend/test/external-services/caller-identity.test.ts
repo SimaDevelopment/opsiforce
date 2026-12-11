@@ -19,7 +19,6 @@ import { tenantAdmin, type PersonFixture } from '../support/external-service-fix
 import { callAsGate, gatewayUrlOf, resolveCaller, resolved } from './support/gate-proxy';
 import { productionCaller, type GateCallerFixture } from './support/gate';
 import {
-  BOARDS_MANIFEST,
   consumerIn,
   freePort,
   publishCustomService,
@@ -29,7 +28,7 @@ import {
   suspendServicePod,
   type PublishedService,
 } from './support/published-services';
-import { revealed, SDK2_BOARDS_MANIFEST, startSdk2ServicePod, type Sdk2ServicePod } from './support/sdk2-service-pod';
+import { revealed, POD_BOARDS_MANIFEST, startServicePod, type ServicePod } from './support/service-pod';
 import {
   createTestProject,
   runningDevelopment,
@@ -41,15 +40,15 @@ import {
 
 const PUBLIC_URL = 'https://opsiforce.example.com';
 const START_HOLD_MS = 1_500;
-const READY_SDK2_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
-const DEVELOPMENT_SDK2_BOARDS = { apiToken: 'boards-development-token', region: 'us' };
+const READY_POD_BOARDS = { apiToken: 'boards-api-token-1', region: 'eu' };
+const DEVELOPMENT_POD_BOARDS = { apiToken: 'boards-development-token', region: 'us' };
 function basic(userAndPassword: string): string {
   return `Basic ${Buffer.from(userAndPassword).toString('base64')}`;
 }
 
-const SDK2_DEVELOPMENT_MANIFEST = { ...SDK2_BOARDS_MANIFEST, description: 'The board tool, as Development serves it.' };
+const POD_DEVELOPMENT_MANIFEST = { ...POD_BOARDS_MANIFEST, description: 'The board tool, as Development serves it.' };
 
-describe('an SDK 2 service reached through the Gate', () => {
+describe('a Custom service reached through the Gate', () => {
   let harness: ExternalServicesTestApp;
   let app: NestFastifyApplication;
   let backendUrl: string;
@@ -58,11 +57,11 @@ describe('an SDK 2 service reached through the Gate', () => {
   let admin: PersonFixture;
   let service: PublishedService;
   let consumer: GateCallerFixture;
-  let pods: Sdk2ServicePod[];
+  let pods: ServicePod[];
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
-    storageRoot = await mkdtemp(join(tmpdir(), 'sdk2-gate-'));
+    storageRoot = await mkdtemp(join(tmpdir(), 'gate-'));
     podPort = await freePort();
     harness = await createExternalServicesTestApp({
       env: { OPSIFORCE_PUBLIC_URL: PUBLIC_URL, STORAGE_MOUNT_PATH: storageRoot },
@@ -81,8 +80,8 @@ describe('an SDK 2 service reached through the Gate', () => {
   beforeEach(async () => {
     pods = [];
     admin = await tenantAdmin(app);
-    service = await publishCustomService(app, admin, storageRoot, { slug: 'boards', manifest: SDK2_BOARDS_MANIFEST });
-    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_SDK2_BOARDS);
+    service = await publishCustomService(app, admin, storageRoot, { slug: 'boards', manifest: POD_BOARDS_MANIFEST });
+    const saved = await saveCustomServiceConfiguration(app, admin, service.id, READY_POD_BOARDS);
     expect(saved.statusCode, saved.body).toBe(200);
     consumer = await consumerIn(app, admin.tenant);
   });
@@ -91,8 +90,8 @@ describe('an SDK 2 service reached through the Gate', () => {
     for (const pod of pods) await pod.close();
   });
 
-  async function startPod(gatewayKey = service.key): Promise<Sdk2ServicePod> {
-    const pod = await startSdk2ServicePod({ gatewayKey, gatewayUrl: gatewayUrlOf(backendUrl), port: podPort });
+  async function startPod(gatewayKey = service.key): Promise<ServicePod> {
+    const pod = await startServicePod({ gatewayKey, gatewayUrl: gatewayUrlOf(backendUrl), port: podPort });
     pods.push(pod);
     return pod;
   }
@@ -126,7 +125,7 @@ describe('an SDK 2 service reached through the Gate', () => {
       expect.objectContaining({
         path: '/cards',
         projectConfiguration: { boardIds: ['b1'] },
-        serviceConfiguration: READY_SDK2_BOARDS,
+        serviceConfiguration: READY_POD_BOARDS,
       }),
     ]);
   });
@@ -220,18 +219,6 @@ describe('an SDK 2 service reached through the Gate', () => {
 
       expect(await refusedWith404('boards')).toMatch(/no External Service "boards"/);
     });
-
-    it('for an SDK 1 service, which must be rebuilt or deleted', async () => {
-      await publishCustomService(app, admin, storageRoot, {
-        name: 'Legacy',
-        slug: 'legacy',
-        manifest: { ...BOARDS_MANIFEST, sdk: 1 },
-      });
-
-      expect(await refusedWith404('legacy')).toBe(
-        '"legacy" is built on SDK 1 and must be rebuilt on SDK 2 or deleted.'
-      );
-    });
   });
 
   describe("the caller's configurations, read by the service from the backend", () => {
@@ -310,11 +297,11 @@ describe('an SDK 2 service reached through the Gate', () => {
 
     it("names a pick the service listed by the label stored when it was picked, under the field's earlier key", async () => {
       const manifest = {
-        ...SDK2_BOARDS_MANIFEST,
+        ...POD_BOARDS_MANIFEST,
         projectForm: [{ key: 'listId', was: 'list', type: 'select', label: 'List', options: { call: 'lists' } }],
       };
       const lists = await publishCustomService(app, admin, storageRoot, { slug: 'lists', manifest });
-      const saved = await saveCustomServiceConfiguration(app, admin, lists.id, READY_SDK2_BOARDS);
+      const saved = await saveCustomServiceConfiguration(app, admin, lists.id, READY_POD_BOARDS);
       expect(saved.statusCode, saved.body).toBe(200);
       await saveConsumerConfiguration(app, consumer, 'lists', { listId: 'l_7' });
       await db
@@ -327,7 +314,7 @@ describe('an SDK 2 service reached through the Gate', () => {
           )
         );
       pods.push(
-        await startSdk2ServicePod({
+        await startServicePod({
           gatewayKey: lists.key,
           gatewayUrl: gatewayUrlOf(backendUrl),
           port: podPort,
@@ -403,8 +390,8 @@ describe('an SDK 2 service reached through the Gate', () => {
     let testProject: CreatedTestProject;
 
     beforeEach(async () => {
-      development = await runningDevelopment(app, storageRoot, service.builderChatId, SDK2_DEVELOPMENT_MANIFEST);
-      const saved = await saveDevelopmentConfiguration(app, admin, service.id, DEVELOPMENT_SDK2_BOARDS);
+      development = await runningDevelopment(app, storageRoot, service.builderChatId, POD_DEVELOPMENT_MANIFEST);
+      const saved = await saveDevelopmentConfiguration(app, admin, service.id, DEVELOPMENT_POD_BOARDS);
       expect(saved.statusCode, saved.body).toBe(200);
       testProject = await createTestProject(app, development.key);
       const configured = await saveTestProjectConfiguration(app, development.key, { boardIds: ['b2'] });
@@ -427,9 +414,9 @@ describe('an SDK 2 service reached through the Gate', () => {
       expect(res.status, await res.clone().text()).toBe(200);
       expect(pod.received[0]).toMatchObject({
         projectConfiguration: { boardIds: ['b2'] },
-        serviceConfiguration: DEVELOPMENT_SDK2_BOARDS,
+        serviceConfiguration: DEVELOPMENT_POD_BOARDS,
       });
-      expect(revealed(await pod.service.configuration())).toEqual(DEVELOPMENT_SDK2_BOARDS);
+      expect(revealed(await pod.service.configuration())).toEqual(DEVELOPMENT_POD_BOARDS);
     });
 
     it('keeps each lane to its own Projects in service.projectConfigurations()', async () => {
@@ -442,7 +429,7 @@ describe('an SDK 2 service reached through the Gate', () => {
 
       expect(developmentLane.map((entry) => entry.projectEnvironmentId)).toEqual([testProject.projectEnvironmentId]);
       expect(defaultLane.map((entry) => entry.projectEnvironmentId)).toEqual([consumer.projectEnvironmentId]);
-      expect(revealed(await defaultPod.service.configuration())).toEqual(READY_SDK2_BOARDS);
+      expect(revealed(await defaultPod.service.configuration())).toEqual(READY_POD_BOARDS);
     });
   });
 

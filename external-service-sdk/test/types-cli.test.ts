@@ -10,7 +10,7 @@ import { computeManifestHash } from '@opsiforce/external-service-sdk/server';
 import { runCli } from './support/cli.ts';
 import { fixtureFolder, fixtureManifest, serviceFolderWith, trelloManifest } from './support/fixtures.ts';
 
-const fixtures = ['trello', 'whatsapp', 'github-sdk2'];
+const fixtures = ['trello', 'whatsapp', 'github'];
 
 function generatedFor(name: string, manifest: unknown = fixtureManifest(name)): string {
   const files: Record<string, string> = { 'service.json': JSON.stringify(manifest) };
