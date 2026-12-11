@@ -65,7 +65,7 @@ export interface ConfigurationSource {
   service(): Promise<FormValues>;
   projectConfigurations(): Promise<ProjectConfigurationEntry[]>;
   forget?(caller: CallerIdentity): void;
-  keepsRecords?(): boolean;
+  keepsRecords?(): boolean | Promise<boolean>;
 }
 
 export const callLogOutcomes = ['proxied', 'handled', 'not supported', 'not allowed', 'failed'] as const;
@@ -137,14 +137,20 @@ export interface ServicePipeline {
 
 const noRecords: ServiceRecords = { call: () => undefined, count: () => undefined };
 
-function whileKept(records: ServiceRecords, kept: () => boolean): ServiceRecords {
+function whileKept(records: ServiceRecords, kept: () => boolean | Promise<boolean>): ServiceRecords {
+  const whenKept = (write: () => void) => {
+    const keeps = kept();
+    if (typeof keeps === 'boolean') {
+      if (keeps) write();
+      return;
+    }
+    void keeps.then((answer) => {
+      if (answer) write();
+    });
+  };
   return {
-    call(row) {
-      if (kept()) records.call(row);
-    },
-    count(entry) {
-      if (kept()) records.count(entry);
-    },
+    call: (row) => whenKept(() => records.call(row)),
+    count: (entry) => whenKept(() => records.count(entry)),
   };
 }
 

@@ -485,6 +485,15 @@ describe('the Call log a Custom service writes, read by the backend', () => {
       });
     });
 
+    it('reports no pause while the published copy runs an SDK that ignores it', async () => {
+      await pauseRecords(true);
+      await writeServiceFiles(storageRoot, service.directory, POD_BOARDS_MANIFEST, { sdkVersion: '2.5.0' });
+
+      expect((await read(`${TENANT_SERVICES}/${service.id}`)).json()).toMatchObject({
+        records: { paused: false, switchable: false },
+      });
+    });
+
     it('refuses anything but true or false', async () => {
       expect((await pauseRecords('yes')).statusCode).toBe(400);
     });

@@ -13,10 +13,8 @@ export interface RecordsSwitch {
 
 export function recordsSwitchOf(service: RegisteredService): RecordsSwitch {
   const vendored = service.home?.sdkVersion ?? null;
-  return {
-    paused: service.home?.recordsPaused ?? false,
-    switchable: vendored !== null && !builtOnSdkOlderThan(vendored, recordsSwitchSdk),
-  };
+  const switchable = vendored !== null && !builtOnSdkOlderThan(vendored, recordsSwitchSdk);
+  return { paused: switchable && (service.home?.recordsPaused ?? false), switchable };
 }
 
 export function keepsRecords(copy: RegisteredService): boolean {

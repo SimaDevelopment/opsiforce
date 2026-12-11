@@ -30,6 +30,7 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
   const configurations = new Map<string, Cached<RequestConfiguration>>();
   let projectConfigurations: Cached<ProjectConfigurationEntry[]> | null = null;
   let keepsRecords = true;
+  let recordsChoiceAskedAt = Number.NEGATIVE_INFINITY;
 
   const fresh = <T>(cached: Cached<T> | null | undefined): cached is Cached<T> =>
     cached !== undefined && cached !== null && now() - cached.fetchedAt < configurationCacheLifeMs;
@@ -48,9 +49,13 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
   };
 
   const askConfiguration = async (callerIdentity?: string) => {
-    const configuration = await ask<RequestConfiguration>(configurationPath, callerIdentity);
-    keepsRecords = configuration.keepsRecords !== false;
-    return configuration;
+    try {
+      const configuration = await ask<RequestConfiguration>(configurationPath, callerIdentity);
+      keepsRecords = configuration.keepsRecords !== false;
+      return configuration;
+    } finally {
+      recordsChoiceAskedAt = now();
+    }
   };
 
   const remembered = <T>(
@@ -107,7 +112,13 @@ export function gatewayConfigurations(options: GatewayConfigurationsOptions): Co
       }
       projectConfigurations = null;
     },
-    keepsRecords: () => keepsRecords,
+    keepsRecords() {
+      if (now() - recordsChoiceAskedAt < configurationCacheLifeMs) return keepsRecords;
+      return configurationFor(serviceEntry).then(
+        () => keepsRecords,
+        () => keepsRecords
+      );
+    },
     projectConfigurations() {
       return remembered(
         () => projectConfigurations,

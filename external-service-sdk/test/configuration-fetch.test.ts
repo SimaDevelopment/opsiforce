@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { allowAll, route, type Secret } from '@opsiforce/external-service-sdk';
 import {
@@ -332,4 +333,43 @@ test('a service keeps no Call log and no Usage while the platform says not to, a
 
   assert.equal(paused.status, 200);
   assert.deepEqual(stored(), { calls: ['/after-resuming'], usage: [{ name: 'requests', value: 1 }] });
+});
+
+test('work no caller asked for follows the platform’s choice within five seconds, with no request arriving', async (t) => {
+  let keepsRecords = true;
+  const gateway = await fakeGateway(t, (asked) => ({ ...(connected(asked) as object), keepsRecords }));
+  let clock = 1_000_000;
+  const recordsFile = join(mkdtempSync(join(tmpdir(), 'records-')), 'data', 'service-records.db');
+  const records = createFileServiceRecords({ file: recordsFile });
+  const defined = definedWith([], { counters: { polls: { label: 'Polls' } } });
+  const { server, service } = createServiceHttpServer(defined, {
+    gatewayKey,
+    stateFile: join(mkdtempSync(join(tmpdir(), 'service-state-')), 'service-state.db'),
+    records,
+    configurations: gatewayConfigurations({ url: gateway.url, gatewayKey, now: () => clock }),
+  });
+  await listening(t, server);
+  const polls = () => {
+    records.flush();
+    const database = new DatabaseSync(recordsFile, { readOnly: true });
+    try {
+      return database.prepare("SELECT value FROM usage WHERE name = 'polls'").get()?.value ?? 0;
+    } finally {
+      database.close();
+    }
+  };
+  const countedAfter = async (milliseconds: number) => {
+    clock += milliseconds;
+    service.count('polls', 1);
+    await sleep(100);
+    return polls();
+  };
+
+  const whileKept = await countedAfter(0);
+  keepsRecords = false;
+  const whilePaused = await countedAfter(5_000);
+  keepsRecords = true;
+  const onceResumed = await countedAfter(5_000);
+
+  assert.deepEqual([whileKept, whilePaused, onceResumed], [1, 1, 2]);
 });
