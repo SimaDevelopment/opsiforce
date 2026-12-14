@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { projectPublishJobs, type JsonValue } from '../../db/schema';
 import { GitService } from '../git/git.service';
+import { StartupRerun } from '../pod/startup-rerun';
 import { PublishService } from './publish.service';
 import { ProjectEventsService } from '../project/project-events.service';
 import {
@@ -87,7 +88,8 @@ export class PublishProcessor extends WorkerHost {
     private readonly environmentSkills: EnvironmentSkillsService,
     private readonly cancellations: PublishCancellations,
     private readonly backups: PublishBackups,
-    private readonly targetRecords: TargetRecords
+    private readonly targetRecords: TargetRecords,
+    private readonly startupRerun: StartupRerun
   ) {
     super();
     this.storageMountPath = this.configService.getOrThrow<string>('storageMountPath');
@@ -106,6 +108,11 @@ export class PublishProcessor extends WorkerHost {
     } finally {
       this.busyProjects.delete(projectId);
     }
+  }
+
+  private async deployedOnRunningPod(data: PublishJobData): Promise<boolean> {
+    if (data.isFirstPublish || !(await this.serviceDefaults.buildsService(data.projectId))) return false;
+    return this.startupRerun.on(data.projectEnvironmentId);
   }
 
   private async publish(data: PublishJobData): Promise<void> {
@@ -192,7 +199,9 @@ export class PublishProcessor extends WorkerHost {
       let appReady: boolean;
       try {
         await this.setStatus(data.publishJobId, PublishStatus.Building);
-        await this.projectService.recreatePodForDeploy(data.projectEnvironmentId, POD_READY_TIMEOUT_MS);
+        if (!(await this.deployedOnRunningPod(data))) {
+          await this.projectService.recreatePodForDeploy(data.projectEnvironmentId, POD_READY_TIMEOUT_MS);
+        }
 
         phase = PublishStatus.Migrating;
         await this.setStatus(data.publishJobId, PublishStatus.Migrating);

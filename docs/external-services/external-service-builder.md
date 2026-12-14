@@ -1,7 +1,7 @@
 ---
 kind: explanation
 terms: [External Service Builder, Custom External Service, Default environment (External Service)]
-adrs: [0081, 0083, 0086]
+adrs: [0081, 0083, 0086, 0118]
 ---
 
 # External Service Builder
@@ -34,7 +34,7 @@ adrs: [0081, 0083, 0086]
 ### The Default environment
 
 - Every caller but the Test Project reaches the Default environment: Service routes, form calls, hooks and webhooks. Its code keeps `ctx.state` in the Default environment's own file. Its manifest, Service skill text, icon and SDK version are read from its `app/` on the shared volume, cached by modification time, so a Publish is picked up without waking the pod ([ADR-0083](../adr/0083-a-custom-external-services-default-environment-never-sleeps-its-state-lives-in-that-environments-workspace-and-is-copied-on-a-switch-and-its-webhook-url-belongs-to-the-service.md)). A file there (or under a linked directory) that resolves outside `app/`, or isn't a regular file, counts as missing: a `service.json` or icon like that makes the service unservable, and a `SKILL.md` or `package.json` like that is ignored; the Publish review and the test report read the same way.
-- The Default environment never idle-sleeps; a down pod is woken and the call held up to 60 s. The webhook URL belongs to the service. A switch holds the platform's own new calls with `503 service-reloading` (a form call or hook routed to the old Default just before the switch is refused rather than run there), lets the calls in flight finish on the old pod (up to 30 s, else `409 service-busy`), copies the old Default's `ctx.state` file over the new one's and only then moves callers and inbound, so callers, state and inbound move at once. A caller's or webhook's resolve answer waits inside the Gate's 60 s hold while the switch holds the lane (`504` past it), the switch also copies `data/service-records.db` (opened read-only, retried while a commit is in flight; one that stays busy is left behind with a warning rather than failing the switch), and the Gate's cache for the slug is evicted (`POST /evict` on every replica behind `EXTERNAL_SERVICE_PROXY_CONTROL`) before the hold ends.
+- The Default environment never idle-sleeps; a down pod is woken and the call held up to 60 s. A Publish update keeps a running pod that is on the current agent image and has it run `startup.sh` again, so the service is away for an install and one process start; a first Publish, a pod that is down or on an older image, and a pod that refuses recreate the pod ([ADR-0118](../adr/0118-a-custom-external-services-publish-update-runs-startup-sh-again-on-the-running-pod.md)). The webhook URL belongs to the service. A switch holds the platform's own new calls with `503 service-reloading` (a form call or hook routed to the old Default just before the switch is refused rather than run there), lets the calls in flight finish on the old pod (up to 30 s, else `409 service-busy`), copies the old Default's `ctx.state` file over the new one's and only then moves callers and inbound, so callers, state and inbound move at once. A caller's or webhook's resolve answer waits inside the Gate's 60 s hold while the switch holds the lane (`504` past it), the switch also copies `data/service-records.db` (opened read-only, retried while a commit is in flight; one that stays busy is left behind with a warning rather than failing the switch), and the Gate's cache for the slug is evicted (`POST /evict` on every replica behind `EXTERNAL_SERVICE_PROXY_CONTROL`) before the hold ends.
 
 ### The service page
 

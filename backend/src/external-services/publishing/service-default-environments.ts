@@ -35,6 +35,14 @@ export class ServiceDefaultEnvironments {
     @Inject(SERVICE_SWITCH_DRAIN_MS) private readonly drainMs: number
   ) {}
 
+  async buildsService(projectId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: externalServices.id })
+      .from(externalServices)
+      .where(eq(externalServices.builderChatId, projectId));
+    return row !== undefined;
+  }
+
   async publishedTo(projectId: string, projectEnvironmentId: string): Promise<void> {
     const [target] = await db
       .select({ environmentId: projectEnvironments.environmentId, isDefault: projectEnvironments.isDefault })
