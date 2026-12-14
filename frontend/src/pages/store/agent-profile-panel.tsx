@@ -126,7 +126,9 @@ export function DevelopmentPanel(props: {
 
   const pickSpeed = (name: string) => {
     const speed = speeds().find((entry) => entry.name === name);
-    if (speed) pickModel(speed.model);
+    if (!speed) return;
+    setModel(speed.model.id);
+    setModelError(null);
   };
 
   const submit = async () => {
@@ -154,8 +156,8 @@ export function DevelopmentPanel(props: {
       <UnsavedChangesGuard dirty={() => props.canManage && dirty()} />
 
       <Show when={props.canManage}>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,18rem)_9rem_9rem]">
-          <div>
+        <div class="flex flex-wrap gap-3">
+          <div class="min-w-48 max-w-72 flex-[1_1_12rem]">
             <label for="agent-model" class="mb-1.5 block text-xs font-medium text-muted-foreground">
               Model
             </label>
@@ -191,7 +193,7 @@ export function DevelopmentPanel(props: {
               </p>
             </Show>
           </div>
-          <div>
+          <div class="max-w-36 flex-[1_1_7rem]">
             <label for="agent-speed" class="mb-1.5 block text-xs font-medium text-muted-foreground">
               Speed
             </label>
@@ -208,7 +210,7 @@ export function DevelopmentPanel(props: {
               <SelectContent />
             </Select>
           </div>
-          <div>
+          <div class="max-w-36 flex-[1_1_7rem]">
             <label for="agent-effort" class="mb-1.5 block text-xs font-medium text-muted-foreground">
               Effort
             </label>
