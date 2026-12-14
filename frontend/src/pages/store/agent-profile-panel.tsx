@@ -18,7 +18,7 @@ import { SectionTitle } from '~/components/store/store-list';
 import { formatDate } from '~/lib/format-date';
 import { cn } from '~/lib/cn';
 import { AgentSkillList } from './agent-skills';
-import { familiesOf, type ModelFamily } from './model-families';
+import { STANDARD_SPEED, familiesOf, type ModelFamily } from './model-families';
 
 function modelLabel(profile: AgentProfile): string {
   if (!profile.model) return '—';
@@ -120,8 +120,8 @@ export function DevelopmentPanel(props: {
   };
 
   const pickFamily = (family: ModelFamily) => {
-    const sameSpeed = family.speeds.find((speed) => speed.name === chosenSpeed());
-    pickModel((sameSpeed ?? family.speeds[0]).model);
+    const standard = family.speeds.find((speed) => speed.name === STANDARD_SPEED);
+    pickModel((standard ?? family.speeds[0]).model);
   };
 
   const pickSpeed = (name: string) => {
