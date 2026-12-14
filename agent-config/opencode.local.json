@@ -395,6 +395,133 @@
             }
           ]
         },
+        "gpt-6.3-astra": {
+          "limit": {
+            "context": 290400,
+            "output": 32000
+          },
+          "settings": {
+            "reasoningEffort": "high",
+            "textVerbosity": "medium"
+          },
+          "compatibility": {
+            "supportsEffortUpdates": false
+          },
+          "variants": [
+            {
+              "id": "low",
+              "settings": {
+                "reasoningEffort": "low"
+              }
+            },
+            {
+              "id": "medium",
+              "settings": {
+                "reasoningEffort": "medium"
+              }
+            },
+            {
+              "id": "high",
+              "settings": {
+                "reasoningEffort": "high"
+              }
+            },
+            {
+              "id": "xhigh",
+              "settings": {
+                "reasoningEffort": "xhigh"
+              }
+            }
+          ]
+        },
+        "gpt-6.3-astra-fast": {
+          "name": "GPT-6.3 Astra Fast",
+          "modelID": "gpt-6.3-astra",
+          "body": {
+            "service_tier": "priority"
+          },
+          "limit": {
+            "context": 290400,
+            "output": 32000
+          },
+          "settings": {
+            "reasoningEffort": "high",
+            "textVerbosity": "medium"
+          },
+          "compatibility": {
+            "supportsEffortUpdates": false
+          },
+          "variants": [
+            {
+              "id": "low",
+              "settings": {
+                "reasoningEffort": "low"
+              }
+            },
+            {
+              "id": "medium",
+              "settings": {
+                "reasoningEffort": "medium"
+              }
+            },
+            {
+              "id": "high",
+              "settings": {
+                "reasoningEffort": "high"
+              }
+            },
+            {
+              "id": "xhigh",
+              "settings": {
+                "reasoningEffort": "xhigh"
+              }
+            }
+          ]
+        },
+        "gpt-6.3-astra-ultrafast": {
+          "name": "GPT-6.3 Astra Ultrafast",
+          "modelID": "gpt-6.3-astra",
+          "body": {
+            "service_tier": "ultrafast"
+          },
+          "limit": {
+            "context": 290400,
+            "output": 32000
+          },
+          "settings": {
+            "reasoningEffort": "high",
+            "textVerbosity": "medium"
+          },
+          "compatibility": {
+            "supportsEffortUpdates": false
+          },
+          "variants": [
+            {
+              "id": "low",
+              "settings": {
+                "reasoningEffort": "low"
+              }
+            },
+            {
+              "id": "medium",
+              "settings": {
+                "reasoningEffort": "medium"
+              }
+            },
+            {
+              "id": "high",
+              "settings": {
+                "reasoningEffort": "high"
+              }
+            },
+            {
+              "id": "xhigh",
+              "settings": {
+                "reasoningEffort": "xhigh"
+              }
+            }
+          ]
+        },
         "gpt-6.2-sol": {
           "limit": {
             "context": 290400,
