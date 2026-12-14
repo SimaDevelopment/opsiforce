@@ -57,7 +57,12 @@ function SelectContent(props: ParentProps<ComponentProps<typeof Kobalte.Content>
         )}
         {...rest}
       >
-        <Kobalte.Listbox class={cn('p-1', local.listboxClass)} />
+        <Kobalte.Listbox
+          class={cn(
+            'max-h-[min(24rem,var(--kb-popper-content-available-height))] overflow-y-auto p-1',
+            local.listboxClass
+          )}
+        />
         {local.children}
       </Kobalte.Content>
     </Kobalte.Portal>
