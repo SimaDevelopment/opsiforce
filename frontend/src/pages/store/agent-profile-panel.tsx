@@ -120,6 +120,7 @@ export function DevelopmentPanel(props: {
   };
 
   const pickFamily = (family: ModelFamily) => {
+    if (family.id === chosenFamily()?.id) return;
     const standard = family.speeds.find((speed) => speed.name === STANDARD_SPEED);
     pickModel((standard ?? family.speeds[0]).model);
   };
