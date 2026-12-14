@@ -12,6 +12,12 @@ interface CatalogModel {
   name?: string;
   reasoning_options?: ReasoningOption[];
   experimental?: { modes?: Record<string, unknown> };
+  mode?: ModeOf;
+}
+
+interface ModeOf {
+  name: string;
+  of: string;
 }
 
 interface CatalogProvider {
@@ -72,17 +78,27 @@ interface SelectableModel {
   id: string;
   name: string;
   reasoning_options?: ReasoningOption[];
+  mode?: ModeOf;
 }
 
 function selectableModelsOf(provider: CatalogProvider | undefined): SelectableModel[] {
   return Object.entries(provider?.models ?? {}).flatMap(([id, model]) => {
-    const base: SelectableModel = { id, name: model.name ?? id, reasoning_options: model.reasoning_options };
+    const base: SelectableModel = {
+      id,
+      name: model.name ?? id,
+      reasoning_options: model.reasoning_options,
+      mode: model.mode,
+    };
     return [base].concat(
-      Object.keys(model.experimental?.modes ?? {}).map((mode) => ({
-        id: `${id}-${mode}`,
-        name: `${base.name} ${mode.charAt(0).toUpperCase()}${mode.slice(1)}`,
-        reasoning_options: base.reasoning_options,
-      }))
+      Object.keys(model.experimental?.modes ?? {}).map((mode) => {
+        const modeName = `${mode.charAt(0).toUpperCase()}${mode.slice(1)}`;
+        return {
+          id: `${id}-${mode}`,
+          name: `${base.name} ${modeName}`,
+          reasoning_options: base.reasoning_options,
+          mode: { name: modeName, of: id },
+        };
+      })
     );
   });
 }
@@ -109,6 +125,7 @@ export interface ModelCatalogModel {
   id: string;
   name: string;
   efforts: string[];
+  mode: { name: string; of: string } | null;
 }
 
 export interface ModelCatalogProvider {
@@ -123,7 +140,12 @@ export function modelCatalogResponse(catalog = readModelCatalog()): ModelCatalog
       id: providerId,
       name: provider.name ?? providerId,
       models: selectableModelsOf(provider)
-        .map((model) => ({ id: `${providerId}/${model.id}`, name: model.name, efforts: effortValues(model) }))
+        .map((model) => ({
+          id: `${providerId}/${model.id}`,
+          name: model.name,
+          efforts: effortValues(model),
+          mode: model.mode ? { name: model.mode.name, of: `${providerId}/${model.mode.of}` } : null,
+        }))
         .toSorted((left, right) => left.name.localeCompare(right.name)),
     }))
     .filter((provider) => provider.models.length > 0)

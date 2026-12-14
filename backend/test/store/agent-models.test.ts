@@ -65,12 +65,12 @@ describe('the model catalog the Store UI picks from', () => {
       bare: { models: { plain: {} } },
     });
     expect(named).toEqual([
-      { id: 'acme', name: 'Acme', models: [{ id: 'acme/rocket-1', name: 'Rocket One', efforts: [] }] },
-      { id: 'bare', name: 'bare', models: [{ id: 'bare/plain', name: 'plain', efforts: [] }] },
+      { id: 'acme', name: 'Acme', models: [{ id: 'acme/rocket-1', name: 'Rocket One', efforts: [], mode: null }] },
+      { id: 'bare', name: 'bare', models: [{ id: 'bare/plain', name: 'plain', efforts: [], mode: null }] },
     ]);
   });
 
-  it('offers each mode of a model as its own model, named and with the efforts of the model it runs on', () => {
+  it('offers each mode of a model as its own model, named, with the efforts of the model it runs on and that model named', () => {
     const offered = modelCatalogResponse({
       example: {
         name: 'Example',
@@ -84,9 +84,19 @@ describe('the model catalog the Store UI picks from', () => {
       },
     });
     expect(offered[0]?.models).toEqual([
-      { id: 'example/swift', name: 'Swift', efforts: ['low', 'high'] },
-      { id: 'example/swift-fast', name: 'Swift Fast', efforts: ['low', 'high'] },
-      { id: 'example/swift-ultrafast', name: 'Swift Ultrafast', efforts: ['low', 'high'] },
+      { id: 'example/swift', name: 'Swift', efforts: ['low', 'high'], mode: null },
+      {
+        id: 'example/swift-fast',
+        name: 'Swift Fast',
+        efforts: ['low', 'high'],
+        mode: { name: 'Fast', of: 'example/swift' },
+      },
+      {
+        id: 'example/swift-ultrafast',
+        name: 'Swift Ultrafast',
+        efforts: ['low', 'high'],
+        mode: { name: 'Ultrafast', of: 'example/swift' },
+      },
     ]);
   });
 
@@ -95,13 +105,21 @@ describe('the model catalog the Store UI picks from', () => {
     const efforts = (id: string) => offered.find((model) => model.id === id)?.efforts;
     expect(offered.filter((model) => model.id.startsWith('openai/gpt-6.2-'))).toEqual(
       expect.arrayContaining([
-        { id: 'openai/gpt-6.2-sol-fast', name: 'GPT-6.2 Sol Fast', efforts: efforts('openai/gpt-6.2-sol') },
-        { id: 'openai/gpt-6.2-sol-ultrafast', name: 'GPT-6.2 Sol Ultrafast', efforts: efforts('openai/gpt-6.2-sol') },
-        {
+        expect.objectContaining({
+          id: 'openai/gpt-6.2-sol-fast',
+          name: 'GPT-6.2 Sol Fast',
+          efforts: efforts('openai/gpt-6.2-sol'),
+        }),
+        expect.objectContaining({
+          id: 'openai/gpt-6.2-sol-ultrafast',
+          name: 'GPT-6.2 Sol Ultrafast',
+          efforts: efforts('openai/gpt-6.2-sol'),
+        }),
+        expect.objectContaining({
           id: 'openai/gpt-6.2-astra-ultrafast',
           name: 'GPT-6.2 Astra Ultrafast',
           efforts: efforts('openai/gpt-6.2-astra'),
-        },
+        }),
       ])
     );
   });
@@ -112,6 +130,13 @@ describe('the model catalog the Store UI picks from', () => {
       'openai/gpt-6.2-sol-fast',
     ]);
     expect(offeredIdsOf(['openai/gpt-6.2-sol-ultrafast'])).toEqual(['openai/gpt-6.2-sol-ultrafast']);
+  });
+
+  it('names the model a reachable mode model runs on, even when that model is unreachable', () => {
+    const [offered] = modelCatalogResponse(catalogOfModels(['openai/gpt-6.2-sol-ultrafast'])).flatMap(
+      (provider) => provider.models
+    );
+    expect(offered?.mode).toEqual({ name: 'Ultrafast', of: 'openai/gpt-6.2-sol' });
   });
 
   it('drops a provider that ships no models', () => {
