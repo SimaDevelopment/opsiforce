@@ -112,7 +112,9 @@ export class PublishProcessor extends WorkerHost {
 
   private async deployedOnRunningPod(data: PublishJobData): Promise<boolean> {
     if (data.isFirstPublish || !(await this.serviceDefaults.buildsService(data.projectId))) return false;
-    return this.startupRerun.on(data.projectEnvironmentId);
+    if (!(await this.startupRerun.on(data.projectEnvironmentId))) return false;
+    this.appReadiness.markDown(data.projectEnvironmentId);
+    return true;
   }
 
   private async publish(data: PublishJobData): Promise<void> {

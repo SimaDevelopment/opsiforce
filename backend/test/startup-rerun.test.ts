@@ -25,18 +25,17 @@ async function controlProcess(answer: { status: number; body: object }): Promise
   return { port: (server.address() as AddressInfo).port, asked };
 }
 
-function rerunOn(controlPort: number, pod: { image?: string; token?: string; ready?: boolean } | null): StartupRerun {
+function rerunOn(controlPort: number, pod: { image?: string; token?: string; deleted?: boolean } | null): StartupRerun {
   const config = {
     getOrThrow: (key: string) => ({ agentContainerImage: CURRENT_IMAGE, agentControlPort: controlPort })[key],
   } as unknown as ConfigService;
   const pods = {
     assignedPodName: (id: string) => `pod-${id}`,
-    isPodReady: () => pod?.ready ?? true,
     podFetch: (_id: string, port: number, path: string, init?: PodRequestInit) =>
       fetchAsLocalhost(new URL(`http://127.0.0.1:${port}${path}`), init),
     getPod: async () =>
       pod && {
-        metadata: {},
+        metadata: pod.deleted ? { deletionTimestamp: new Date() } : {},
         spec: {
           containers: [
             {
@@ -62,7 +61,7 @@ describe('Running startup.sh again on a running pod', () => {
   it.each([
     ['there is no pod', null],
     ['the pod runs an older image', { image: 'agent:1' }],
-    ['the pod is not ready', { ready: false }],
+    ['the pod is being deleted', { deleted: true }],
   ])('leaves the pod alone and reports no rerun when %s', async (_reason, pod) => {
     const control = await controlProcess({ status: 200, body: { rerun: true } });
 

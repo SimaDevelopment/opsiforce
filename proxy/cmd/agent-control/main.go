@@ -56,6 +56,9 @@ func main() {
 
 	mux.HandleFunc("POST /rerun-startup", authorized(token, func(w http.ResponseWriter, _ *http.Request) {
 		rerun := stopStartup()
+		if rerun {
+			reportAppStateAgain()
+		}
 		log.Printf("rerun-startup: stopped=%t", rerun)
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(map[string]bool{"rerun": rerun}); err != nil {

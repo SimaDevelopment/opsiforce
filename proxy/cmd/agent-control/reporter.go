@@ -50,6 +50,15 @@ func ptrEqual(a, b *string) bool {
 	return *a == *b
 }
 
+var appStateForgotten = make(chan struct{}, 1)
+
+func reportAppStateAgain() {
+	select {
+	case appStateForgotten <- struct{}{}:
+	default:
+	}
+}
+
 func runReporter() {
 	key := os.Getenv("SERVICE_GATEWAY_API_KEY")
 	base := os.Getenv("SERVICE_GATEWAY_URL")
@@ -123,6 +132,13 @@ func runReporter() {
 		case <-ticker.C:
 			evaluate()
 		case <-nudge:
+			evaluate()
+		case <-appStateForgotten:
+			last = appState{}
+			serving = false
+			downStrikes = 0
+			hasPushed = false
+			ticker.Reset(fastProbeInterval)
 			evaluate()
 		}
 	}

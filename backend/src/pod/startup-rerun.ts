@@ -16,28 +16,36 @@ export class StartupRerun {
 
   async on(environmentId: string): Promise<boolean> {
     try {
-      const pod = await this.podService.getPod(this.podService.assignedPodName(environmentId));
-      const agent = pod?.spec?.containers?.[0];
-      const token = agent?.env?.find((entry) => entry.name === CONTROL_TOKEN_ENV_NAME)?.value;
-      const runsCurrentImage = agent?.image === this.configService.getOrThrow<string>('agentContainerImage');
-      if (!pod || !token || !runsCurrentImage || pod.metadata?.deletionTimestamp || !this.podService.isPodReady(pod)) {
-        return false;
-      }
-      const response = await this.podService.podFetch(
-        environmentId,
-        this.configService.getOrThrow<number>('agentControlPort'),
-        '/rerun-startup',
-        {
-          method: 'POST',
-          headers: { 'x-control-token': token },
-          signal: AbortSignal.timeout(STARTUP_RERUN_TIMEOUT_MS),
-        }
-      );
-      if (!response.ok) return false;
-      return ((await response.json()) as { rerun?: boolean }).rerun === true;
+      const refusal = await this.refusalOf(environmentId);
+      if (refusal) this.logger.log(`No startup rerun for environment ${environmentId}: ${refusal}`);
+      return refusal === null;
     } catch (err) {
       this.logger.warn(`Startup rerun unavailable for environment ${environmentId}: ${(err as Error).message}`);
       return false;
     }
+  }
+
+  private async refusalOf(environmentId: string): Promise<string | null> {
+    const pod = await this.podService.getPod(this.podService.assignedPodName(environmentId));
+    const agent = pod?.spec?.containers?.[0];
+    const token = agent?.env?.find((entry) => entry.name === CONTROL_TOKEN_ENV_NAME)?.value;
+    if (!pod || !token) return 'it has no pod with a control token';
+    if (agent?.image !== this.configService.getOrThrow<string>('agentContainerImage')) {
+      return `its pod runs ${agent?.image}`;
+    }
+    if (pod.metadata?.deletionTimestamp) return 'its pod is being deleted';
+    const response = await this.podService.podFetch(
+      environmentId,
+      this.configService.getOrThrow<number>('agentControlPort'),
+      '/rerun-startup',
+      {
+        method: 'POST',
+        headers: { 'x-control-token': token },
+        signal: AbortSignal.timeout(STARTUP_RERUN_TIMEOUT_MS),
+      }
+    );
+    if (!response.ok) return `its pod answered ${response.status}`;
+    const { rerun } = (await response.json()) as { rerun?: boolean };
+    return rerun === true ? null : 'no startup.sh was running in its pod';
   }
 }
