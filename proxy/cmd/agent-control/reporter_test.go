@@ -83,3 +83,12 @@ func TestProbeAppIgnoresMalformedMeta(t *testing.T) {
 		t.Fatalf("got serving=%v live=%v, want serving without live", state.Serving, state.Live)
 	}
 }
+
+func TestTheLatestStartupRerunIsTheOneReported(t *testing.T) {
+	reportAppStateOfRerun("first")
+	reportAppStateOfRerun("second")
+
+	if rerun := <-startupReruns; rerun != "second" {
+		t.Fatalf("reported rerun %q, want the latest", rerun)
+	}
+}

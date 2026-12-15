@@ -30,6 +30,7 @@ type appState struct {
 	Live        bool    `json:"live"`
 	Name        *string `json:"name,omitempty"`
 	Description *string `json:"description,omitempty"`
+	Rerun       string  `json:"rerun,omitempty"`
 }
 
 func (s appState) positive() bool {
@@ -50,11 +51,15 @@ func ptrEqual(a, b *string) bool {
 	return *a == *b
 }
 
-var appStateForgotten = make(chan struct{}, 1)
+var startupReruns = make(chan string, 1)
 
-func reportAppStateAgain() {
+func reportAppStateOfRerun(rerun string) {
 	select {
-	case appStateForgotten <- struct{}{}:
+	case <-startupReruns:
+	default:
+	}
+	select {
+	case startupReruns <- rerun:
 	default:
 	}
 }
@@ -86,6 +91,7 @@ func runReporter() {
 		serving     bool
 		downStrikes int
 		hasPushed   bool
+		rerun       string
 	)
 
 	ticker := time.NewTicker(fastProbeInterval)
@@ -117,6 +123,7 @@ func runReporter() {
 			return
 		}
 
+		current.Rerun = rerun
 		if !pushState(pushClient, pushURL, key, current) {
 			return
 		}
@@ -133,7 +140,7 @@ func runReporter() {
 			evaluate()
 		case <-nudge:
 			evaluate()
-		case <-appStateForgotten:
+		case rerun = <-startupReruns:
 			last = appState{}
 			serving = false
 			downStrikes = 0

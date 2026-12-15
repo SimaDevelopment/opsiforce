@@ -64,8 +64,8 @@ func runAppRestartCommand(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 
-	startup := runningStartup()
-	if !stopStartup() {
+	startup := stopStartup()
+	if startup == 0 {
 		fmt.Fprintln(stderr, "Nothing to restart: "+startupScript+" is not running yet. It starts by itself once it exists and is executable.")
 		return 1
 	}
@@ -83,18 +83,12 @@ func runAppRestartCommand(args []string, stdout, stderr io.Writer) int {
 	return 3
 }
 
-func runningStartup() int {
-	_, startup := startupRerunTargets(listProcs(), os.Getpid())
-	return startup
-}
-
-func stopStartup() bool {
+func stopStartup() int {
 	targets, startup := startupRerunTargets(listProcs(), os.Getpid())
-	if startup == 0 {
-		return false
+	if startup != 0 {
+		stop(targets)
 	}
-	stop(targets)
-	return true
+	return startup
 }
 
 func startupRerunTargets(procs map[int]*proc, self int) (map[int]bool, int) {

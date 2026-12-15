@@ -54,10 +54,17 @@ func main() {
 		}
 	}))
 
-	mux.HandleFunc("POST /rerun-startup", authorized(token, func(w http.ResponseWriter, _ *http.Request) {
-		rerun := stopStartup()
+	mux.HandleFunc("POST /rerun-startup", authorized(token, func(w http.ResponseWriter, r *http.Request) {
+		var asked struct {
+			Rerun string `json:"rerun"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil || asked.Rerun == "" {
+			http.Error(w, "rerun id required", http.StatusBadRequest)
+			return
+		}
+		rerun := stopStartup() != 0
 		if rerun {
-			reportAppStateAgain()
+			reportAppStateOfRerun(asked.Rerun)
 		}
 		log.Printf("rerun-startup: stopped=%t", rerun)
 		w.Header().Set("Content-Type", "application/json")

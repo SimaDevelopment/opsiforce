@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConflictException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DelayedError, Job } from 'bullmq';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
@@ -112,9 +113,11 @@ export class PublishProcessor extends WorkerHost {
 
   private async deployedOnRunningPod(data: PublishJobData): Promise<boolean> {
     if (data.isFirstPublish || !(await this.serviceDefaults.buildsService(data.projectId))) return false;
-    if (!(await this.startupRerun.on(data.projectEnvironmentId))) return false;
-    this.appReadiness.markDown(data.projectEnvironmentId);
-    return true;
+    const rerun = randomUUID();
+    this.appReadiness.awaitRerun(data.projectEnvironmentId, rerun);
+    if (await this.startupRerun.on(data.projectEnvironmentId, rerun)) return true;
+    this.appReadiness.forgetRerun(data.projectEnvironmentId);
+    return false;
   }
 
   private async publish(data: PublishJobData): Promise<void> {
@@ -212,6 +215,7 @@ export class PublishProcessor extends WorkerHost {
           this.appReadiness.awaitReady(data.projectEnvironmentId, APP_READY_TIMEOUT_MS)
         );
       } finally {
+        this.appReadiness.forgetRerun(data.projectEnvironmentId);
         this.cancellations.end(data.publishJobId);
       }
       if (!appReady) {

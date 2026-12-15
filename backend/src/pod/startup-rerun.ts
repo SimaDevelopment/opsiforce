@@ -14,9 +14,9 @@ export class StartupRerun {
     private readonly podService: PodService
   ) {}
 
-  async on(environmentId: string): Promise<boolean> {
+  async on(environmentId: string, rerun: string): Promise<boolean> {
     try {
-      const refusal = await this.refusalOf(environmentId);
+      const refusal = await this.refusalOf(environmentId, rerun);
       if (refusal) this.logger.log(`No startup rerun for environment ${environmentId}: ${refusal}`);
       return refusal === null;
     } catch (err) {
@@ -25,7 +25,7 @@ export class StartupRerun {
     }
   }
 
-  private async refusalOf(environmentId: string): Promise<string | null> {
+  private async refusalOf(environmentId: string, rerun: string): Promise<string | null> {
     const pod = await this.podService.getPod(this.podService.assignedPodName(environmentId));
     const agent = pod?.spec?.containers?.[0];
     const token = agent?.env?.find((entry) => entry.name === CONTROL_TOKEN_ENV_NAME)?.value;
@@ -34,18 +34,20 @@ export class StartupRerun {
       return `its pod runs ${agent?.image}`;
     }
     if (pod.metadata?.deletionTimestamp) return 'its pod is being deleted';
+    if (!this.podService.isPodReady(pod)) return 'its pod is not ready';
     const response = await this.podService.podFetch(
       environmentId,
       this.configService.getOrThrow<number>('agentControlPort'),
       '/rerun-startup',
       {
         method: 'POST',
-        headers: { 'x-control-token': token },
+        headers: { 'x-control-token': token, 'content-type': 'application/json' },
+        body: JSON.stringify({ rerun }),
         signal: AbortSignal.timeout(STARTUP_RERUN_TIMEOUT_MS),
       }
     );
     if (!response.ok) return `its pod answered ${response.status}`;
-    const { rerun } = (await response.json()) as { rerun?: boolean };
-    return rerun === true ? null : 'no startup.sh was running in its pod';
+    const answer = (await response.json()) as { rerun?: boolean };
+    return answer.rerun === true ? null : 'no startup.sh was running in its pod';
   }
 }

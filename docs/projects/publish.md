@@ -1,7 +1,7 @@
 ---
 kind: explanation
 terms: [Publish, Publish with data, Publish backup, Restore backup, Environment Variables, Restart (environment)]
-adrs: [0004, 0107, 0114]
+adrs: [0004, 0107, 0114, 0118]
 ---
 
 # Publish
@@ -52,8 +52,8 @@ Publish job stages in order, during which the target ProjectEnvironment holds st
 | `queued` | The job waits for the publish worker |
 | `committing` | Development's working tree is committed |
 | `swapping` | First Publish: the target directory is cloned and reset to the commit, and the backend-owned `.opencode/` files are copied in. Update: when a Publish backup is taken the target's pod stops and the backup is written first; then the diff is synced and the previous variables are backed up. With data, Development's `app/data/` replaces the target's. Variables are written |
-| `building` | The target pod is recreated on the new tree; a Custom External Service's running pod is kept and runs `startup.sh` again, and the Publish waits for the pod's fresh App state report ([ADR-0118](../adr/0118-a-custom-external-services-publish-update-runs-startup-sh-again-on-the-running-pod.md)) |
-| `migrating` | The backend waits for the App to report ready ([Go-live](../../GLOSSARY.md)) |
+| `building` | The target pod is recreated on the new tree; a Custom External Service's update keeps a pod that is running, Ready and on the current agent image and has it run `startup.sh` again, and recreates it when the pod is on an older image or refuses ([ADR-0118](../adr/0118-a-custom-external-services-publish-update-runs-startup-sh-again-on-the-running-pod.md)) |
+| `migrating` | The backend waits for the App to report ready ([Go-live](../../GLOSSARY.md)); after a kept pod's rerun it waits for the serving report of that rerun |
 | `done` | The deployed commit is recorded; the target serves the new App; a Publish backup taken on the way is kept |
 | `failed` | Update: files, variables and any replaced `app/data/` go back to what the target held. First Publish: nothing to roll back to |
 

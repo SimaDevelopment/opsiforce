@@ -2,7 +2,7 @@
 
 A Publish update ends by deleting the target's pod and creating it again on the new tree. For a Custom External Service the target is usually the Default environment, which every caller reaches and which never sleeps, so each Publish, an SDK upgrade included, took the service away for a whole pod start: scheduling, the init container, OpenCode, then the service's own install and start.
 
-**A Publish update of a Custom External Service whose pod is running on the current agent image asks the pod's control process to run `startup.sh` again (`POST /rerun-startup`) and keeps the pod. `startup.sh` installs the dependencies and starts the service on the new tree, so the service is away for an install and one process start. The pod then reports its App state afresh and the Publish waits for that report, so it finishes only once the service answers on the new tree. Every other case recreates the pod as before: a first Publish, a Publish with data or a backup, a pod that is down, being deleted or on an older image, and a control process that refuses or finds no `startup.sh` running.**
+**A Publish update of a Custom External Service whose pod is running on the current agent image asks the pod's control process to run `startup.sh` again (`POST /rerun-startup`) and keeps the pod. `startup.sh` installs the dependencies and starts the service on the new tree, so the service is away for an install and one process start. The Publish names the rerun with an id, the pod then reports its App state afresh under that id, and from the moment it asks until the wait ends the Publish takes a serving report only under that id, so it finishes only once the service answers on the new tree, whichever of the pod's answer and its report arrives first. Every other case recreates the pod as before: a first Publish, a Publish with data or a backup, a pod that is down, being deleted, not Ready or on an older image, and a control process that refuses or finds no `startup.sh` running.**
 
 ## Considered Options
 
@@ -13,6 +13,7 @@ A Publish update ends by deleting the target's pod and creating it again on the 
 
 ## Consequences
 
+- Kubernetes marks a pod Ready some seconds after its service first answers, so a Publish that soon after a pod start recreates the pod. A pod that is not Ready is one the Gate would send through recovery, which is why it is not kept.
 - A pod on an older agent image has no `/rerun-startup`, so its next Publish recreates it and brings the image with it; the Publish after that keeps the pod.
 - A `startup.sh` that fails on the new tree fails the Publish as an App that never becomes ready does, and the rollback recreates the pod on the previous commit.
 - The pod keeps its settings across such a Publish. A change to them reaches it at its next recreate.

@@ -15,6 +15,7 @@ interface AppStateDto {
   live?: boolean;
   name?: string | null;
   description?: string | null;
+  rerun?: string;
 }
 
 interface AppPublicUrlAnswer {
@@ -55,17 +56,18 @@ export class AppAgentController {
     const key = projectEnvironmentId ?? projectId;
     const serving = dto.serving === true;
     const live = dto.live === true;
+    const rerun = typeof dto.rerun === 'string' ? dto.rerun : undefined;
 
     if (live) {
       const name = typeof dto.name === 'string' ? dto.name : null;
       const description = typeof dto.description === 'string' ? dto.description : null;
       const changed = await this.appService.upsertProjectApp(key, projectId, { name, description });
-      this.appReadiness.markServing(key, projectId);
+      this.appReadiness.markServing(key, projectId, rerun);
       if (changed) {
         await this.projectEventsService.publish(projectId);
       }
     } else if (serving) {
-      this.appReadiness.markServing(key, projectId);
+      this.appReadiness.markServing(key, projectId, rerun);
     } else {
       this.appReadiness.markDown(key);
     }

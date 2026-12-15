@@ -1,7 +1,7 @@
 ---
 kind: explanation
 terms: [Go-live]
-adrs: [0015]
+adrs: [0015, 0118]
 ---
 
 # App Readiness
@@ -16,7 +16,8 @@ adrs: [0015]
 - `live` means serving **and** `app.meta.json` present; agent-control reads `name` and `description` out of the file it already watches, not out of a response body. The push reuses the pod's gateway token, so the backend resolves the environment from the caller ([Service Gateway](../gateways/service-gateway.md)).
 - The backend's readiness service is the single owner of per-environment app state: it records identity into the App row ([App](app.md)), notifies the open workspace over SSE so the app pane appears, and resolves `awaitReady` for whatever [Publish](publish.md), [Duplication](duplication.md) or [Schedule](schedule.md) run is waiting.
 - Delivery is at least once: agent-control retries until acknowledged and resyncs at startup; identity persists in the App row, so a backend restart loses no detection.
-- Pushes happen only on edges (Go-live, serving up, serving down), never on a timer; every `awaitReady` consumer recreates or wakes the pod and marks `serving` down first, so it always waits for the next edge on a fresh pod ([ADR-0015](../adr/0015-app-liveness-pushed-not-polled.md)).
+- Pushes happen only on edges (Go-live, serving up, serving down), never on a timer; every `awaitReady` consumer recreates or wakes the pod and marks `serving` down first, so it waits for the next edge on a fresh pod ([ADR-0015](../adr/0015-app-liveness-pushed-not-polled.md)).
+- A Custom External Service's Publish update that keeps the pod is the one consumer without a fresh pod: it names its `startup.sh` rerun with an id and marks `serving` down before it asks, agent-control forgets what it last pushed and pushes its state again under that id, and until the wait ends a serving push counts only under that id ([ADR-0118](../adr/0118-a-custom-external-services-publish-update-runs-startup-sh-again-on-the-running-pod.md)).
 - Identity is durable in the App row while `serving` is an in-memory edge the backend marks down at every pod boundary it controls (pod create, idle suspend, project disable) and clears on delete.
 - Each time a push or a pod boundary turns `serving` up or down, the change goes out on the project-events bus, which the agent-status stream carries to the open workspace to reload its App preview ([Agent Status](../agent-system/agent-status.md)).
 - The link the agent shares at Go-live is asked for, not pushed: `app-url` (`agent-control app-url`) calls `GET /api/gateway/app/public-url` with the pod's gateway token every second for up to 30 seconds, and when no call is answered it says it couldn't reach the platform rather than that the App isn't live. The answer is `{publicUrl, servesAnExternalService}`: `publicUrl` is `null` until the App row exists and then the environment's current Public URL, so it is right after an [Edit URL](../../GLOSSARY.md) too, and `servesAnExternalService: true` makes the command refuse, since such a Project has no public App ([ADR-0012](../adr/0012-a-public-url-reads-as-app-slug-environment-slug-and-app-short-id-and-old-hosts-keep-serving.md)).

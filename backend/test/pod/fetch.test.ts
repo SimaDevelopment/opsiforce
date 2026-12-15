@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { brotliCompressSync, deflateSync, gzipSync, zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fetchAsLocalhost } from '../src/pod/pod-fetch';
+import { fetchAsLocalhost } from '../../src/pod/pod-fetch';
 
 interface Seen {
   method: string;

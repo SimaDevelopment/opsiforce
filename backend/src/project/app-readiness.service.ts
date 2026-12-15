@@ -10,10 +10,14 @@ interface Waiter {
 export class AppReadinessService {
   private readonly servingProjects = new Map<string, string>();
   private readonly waiters = new Map<string, Set<Waiter>>();
+  private readonly awaitedReruns = new Map<string, string>();
 
   constructor(private readonly projectEvents: ProjectEventsService) {}
 
-  markServing(key: string, projectId: string): void {
+  markServing(key: string, projectId: string, rerun?: string): void {
+    const awaitedRerun = this.awaitedReruns.get(key);
+    if (awaitedRerun !== undefined && awaitedRerun !== rerun) return;
+    this.awaitedReruns.delete(key);
     if (!this.servingProjects.has(key)) {
       this.servingProjects.set(key, projectId);
       void this.projectEvents.publish(projectId);
@@ -28,7 +32,17 @@ export class AppReadinessService {
     void this.projectEvents.publish(projectId);
   }
 
+  awaitRerun(key: string, rerun: string): void {
+    this.awaitedReruns.set(key, rerun);
+    this.markDown(key);
+  }
+
+  forgetRerun(key: string): void {
+    this.awaitedReruns.delete(key);
+  }
+
   clear(key: string): void {
+    this.awaitedReruns.delete(key);
     this.servingProjects.delete(key);
     const waiters = this.waiters.get(key);
     if (!waiters) return;
