@@ -1885,6 +1885,7 @@ export class ProjectService implements OnApplicationBootstrap {
     }
     this.startupRetries.delete(envId);
     await Promise.allSettled([
+      this.agentStatusService.readAgain(envId),
       this.timeoutService.touch(envId).catch(() => undefined),
       this.projectEventsService.publish(updated.projectId).catch(() => undefined),
     ]);

@@ -1,7 +1,7 @@
 ---
 kind: explanation
 terms: [Go-live]
-adrs: [0015, 0118]
+adrs: [0015]
 ---
 
 # App Readiness

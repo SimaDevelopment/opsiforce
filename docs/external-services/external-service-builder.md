@@ -1,7 +1,7 @@
 ---
 kind: explanation
 terms: [External Service Builder, Custom External Service, Default environment (External Service)]
-adrs: [0081, 0083, 0086, 0118]
+adrs: [0081, 0083, 0086]
 ---
 
 # External Service Builder

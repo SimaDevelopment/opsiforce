@@ -51,9 +51,23 @@ func ptrEqual(a, b *string) bool {
 	return *a == *b
 }
 
-var startupReruns = make(chan string, 1)
+var (
+	startupReruns = make(chan string, 1)
+	rerunFile     = filepath.Join(os.TempDir(), "agent-control.rerun")
+)
+
+func latestRerun() string {
+	rerun, err := os.ReadFile(rerunFile)
+	if err != nil {
+		return ""
+	}
+	return string(rerun)
+}
 
 func reportAppStateOfRerun(rerun string) {
+	if err := os.WriteFile(rerunFile, []byte(rerun), 0o600); err != nil {
+		log.Printf("app-reporter: keeping rerun %s failed: %v", rerun, err)
+	}
 	select {
 	case <-startupReruns:
 	default:
@@ -91,7 +105,7 @@ func runReporter() {
 		serving     bool
 		downStrikes int
 		hasPushed   bool
-		rerun       string
+		rerun       = latestRerun()
 	)
 
 	ticker := time.NewTicker(fastProbeInterval)

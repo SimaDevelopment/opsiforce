@@ -84,7 +84,22 @@ func TestProbeAppIgnoresMalformedMeta(t *testing.T) {
 	}
 }
 
+func TestAReporterStartedAfterARerunStillReportsUnderIt(t *testing.T) {
+	rerunFile = filepath.Join(t.TempDir(), "rerun")
+	if rerun := latestRerun(); rerun != "" {
+		t.Fatalf("a pod with no rerun reports under %q", rerun)
+	}
+
+	reportAppStateOfRerun("asked-before-the-restart")
+	<-startupReruns
+
+	if rerun := latestRerun(); rerun != "asked-before-the-restart" {
+		t.Fatalf("a new reporter reports under %q", rerun)
+	}
+}
+
 func TestTheLatestStartupRerunIsTheOneReported(t *testing.T) {
+	rerunFile = filepath.Join(t.TempDir(), "rerun")
 	reportAppStateOfRerun("first")
 	reportAppStateOfRerun("second")
 

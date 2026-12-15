@@ -13,7 +13,8 @@ A Publish update ends by deleting the target's pod and creating it again on the 
 
 ## Consequences
 
-- Kubernetes marks a pod Ready some seconds after its service first answers, so a Publish that soon after a pod start recreates the pod. A pod that is not Ready is one the Gate would send through recovery, which is why it is not kept.
+- Ready and serving are separate checks. Kubernetes marks a pod Ready when OpenCode answers its readiness probe, which says nothing about the service; the service serving is the pod's own report of an answer on `$APP_PORT`. A pod that is not Ready is one the Gate would send through recovery, so it is recreated, which also holds for the first seconds after a pod start. A Ready pod whose service is still installing is kept, and the rerun starts that install again.
+- The control process keeps the id of the latest rerun on the pod's disk, so a control process that restarts between the rerun and the service's first answer still reports under it.
 - A pod on an older agent image has no `/rerun-startup`, so its next Publish recreates it and brings the image with it; the Publish after that keeps the pod.
 - A `startup.sh` that fails on the new tree fails the Publish as an App that never becomes ready does, and the rollback recreates the pod on the previous commit.
 - The pod keeps its settings across such a Publish. A change to them reaches it at its next recreate.
