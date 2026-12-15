@@ -2,14 +2,12 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConflictException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DelayedError, Job } from 'bullmq';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { projectPublishJobs, type JsonValue } from '../../db/schema';
 import { GitService } from '../git/git.service';
-import { StartupRerun } from '../pod/startup-rerun';
 import { PublishService } from './publish.service';
 import { ProjectEventsService } from '../project/project-events.service';
 import {
@@ -43,6 +41,7 @@ import {
 } from './app-data';
 import { publishJobDone } from './publish-job-done';
 import { keepingAppDetails } from './app-details-file';
+import { RunningPodDeploy } from './running-pod-deploy';
 import { PublishCancellations, PublishCancelledError, unlessCancelled } from './publish-cancellations';
 import { PublishBackups } from '../publish-backup/publish-backups';
 import { TargetRecords, type TargetRecordsSnapshot } from './target-records';
@@ -90,7 +89,7 @@ export class PublishProcessor extends WorkerHost {
     private readonly cancellations: PublishCancellations,
     private readonly backups: PublishBackups,
     private readonly targetRecords: TargetRecords,
-    private readonly startupRerun: StartupRerun
+    private readonly runningPodDeploy: RunningPodDeploy
   ) {
     super();
     this.storageMountPath = this.configService.getOrThrow<string>('storageMountPath');
@@ -109,15 +108,6 @@ export class PublishProcessor extends WorkerHost {
     } finally {
       this.busyProjects.delete(projectId);
     }
-  }
-
-  private async deployedOnRunningPod(data: PublishJobData): Promise<boolean> {
-    if (data.isFirstPublish || !(await this.serviceDefaults.buildsService(data.projectId))) return false;
-    const rerun = randomUUID();
-    this.appReadiness.awaitRerun(data.projectEnvironmentId, rerun);
-    if (await this.startupRerun.on(data.projectEnvironmentId, rerun)) return true;
-    this.appReadiness.forgetRerun(data.projectEnvironmentId);
-    return false;
   }
 
   private async publish(data: PublishJobData): Promise<void> {
@@ -204,7 +194,7 @@ export class PublishProcessor extends WorkerHost {
       let appReady: boolean;
       try {
         await this.setStatus(data.publishJobId, PublishStatus.Building);
-        if (!(await this.deployedOnRunningPod(data))) {
+        if (!(await this.runningPodDeploy.startedOn(data))) {
           await this.projectService.recreatePodForDeploy(data.projectEnvironmentId, POD_READY_TIMEOUT_MS);
         }
 

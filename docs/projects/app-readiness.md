@@ -42,7 +42,7 @@ consumers of awaitReady: publish · duplicate · schedule
 - When `app.meta.json` is written by the backend (a human edit), the in-pod watch does not fire; the edit path updates the App row and SSE directly, so the watch only ever needs the agent's in-pod write.
 - When the App is a multi-process stack, the first process to answer on `$APP_PORT` makes it serving — for the App Builder template that is Vite, seconds before NestJS finishes booting — so Publish can report ready slightly early and a backend-only crash is not visible as *serving down*; this gap is accepted ([ADR-0061](../adr/0061-the-platform-harness-is-a-built-in-skill-and-an-agents-prompt-is-the-authors-body-alone.md)).
 - When the App stops and answers again before the two failed probes that report it down, no edge is pushed, so the open preview is not reloaded for it.
-- When the agent-control binary changes, the feature lands only as pods are recreated onto the new image, delivered by an agent-update migration that requires pod recreation ([Agent Updates](../agent-system/agent-updates.md)).
+- When the agent-control binary changes, the feature lands only as pods are recreated onto the new image. A change every running pod must have is delivered by an agent-update migration that requires pod recreation ([Agent Updates](../agent-system/agent-updates.md)). The `startup.sh` rerun ships without one: a running service keeps the old control process until its pod is next recreated, and a Publish onto a pod on an older image is such a recreate ([ADR-0118](../adr/0118-a-custom-external-services-publish-update-runs-startup-sh-again-on-the-running-pod.md)).
 
 ## Code
 
