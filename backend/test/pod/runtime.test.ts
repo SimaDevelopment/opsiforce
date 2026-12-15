@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildPodSpec, type PodTemplateOptions } from '../src/pod/pod.template';
-import { JOB_POD_RESOURCES, resourceBoundsFrom, toK8sResources } from '../src/pod/pod-classes';
-import { podSettingsOn, type PresetCatalog } from '../src/pod/resource-presets';
+import { buildPodSpec, type PodTemplateOptions } from '../../src/pod/pod.template';
+import { JOB_POD_RESOURCES, resourceBoundsFrom, toK8sResources } from '../../src/pod/pod-classes';
+import { podSettingsOn, type PresetCatalog } from '../../src/pod/resource-presets';
 
 const options: PodTemplateOptions = {
   podName: 'app-test',

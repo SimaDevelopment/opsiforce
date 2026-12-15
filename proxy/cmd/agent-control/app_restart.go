@@ -64,13 +64,11 @@ func runAppRestartCommand(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 
-	targets, startup := startupRerunTargets(listProcs(), os.Getpid())
+	startup := stopStartup()
 	if startup == 0 {
 		fmt.Fprintln(stderr, "Nothing to restart: "+startupScript+" is not running yet. It starts by itself once it exists and is executable.")
 		return 1
 	}
-
-	stop(targets)
 
 	deadline := time.Now().Add(appRestartWaitLimit)
 	for time.Now().Before(deadline) {
@@ -83,6 +81,14 @@ func runAppRestartCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "startup.sh did not start again within %ds. Read why with: process-logs webapp\n", int(appRestartWaitLimit.Seconds()))
 	return 3
+}
+
+func stopStartup() int {
+	targets, startup := startupRerunTargets(listProcs(), os.Getpid())
+	if startup != 0 {
+		stop(targets)
+	}
+	return startup
 }
 
 func startupRerunTargets(procs map[int]*proc, self int) (map[int]bool, int) {

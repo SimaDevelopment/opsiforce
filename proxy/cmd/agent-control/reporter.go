@@ -30,6 +30,7 @@ type appState struct {
 	Live        bool    `json:"live"`
 	Name        *string `json:"name,omitempty"`
 	Description *string `json:"description,omitempty"`
+	Rerun       string  `json:"rerun,omitempty"`
 }
 
 func (s appState) positive() bool {
@@ -48,6 +49,33 @@ func ptrEqual(a, b *string) bool {
 		return a == b
 	}
 	return *a == *b
+}
+
+var (
+	startupReruns = make(chan string, 1)
+	rerunFile     = filepath.Join(os.TempDir(), "agent-control.rerun")
+)
+
+func latestRerun() string {
+	rerun, err := os.ReadFile(rerunFile)
+	if err != nil {
+		return ""
+	}
+	return string(rerun)
+}
+
+func reportAppStateOfRerun(rerun string) {
+	if err := os.WriteFile(rerunFile, []byte(rerun), 0o600); err != nil {
+		log.Printf("app-reporter: keeping rerun %s failed: %v", rerun, err)
+	}
+	select {
+	case <-startupReruns:
+	default:
+	}
+	select {
+	case startupReruns <- rerun:
+	default:
+	}
 }
 
 func runReporter() {
@@ -77,6 +105,7 @@ func runReporter() {
 		serving     bool
 		downStrikes int
 		hasPushed   bool
+		rerun       = latestRerun()
 	)
 
 	ticker := time.NewTicker(fastProbeInterval)
@@ -108,6 +137,7 @@ func runReporter() {
 			return
 		}
 
+		current.Rerun = rerun
 		if !pushState(pushClient, pushURL, key, current) {
 			return
 		}
@@ -123,6 +153,13 @@ func runReporter() {
 		case <-ticker.C:
 			evaluate()
 		case <-nudge:
+			evaluate()
+		case rerun = <-startupReruns:
+			last = appState{}
+			serving = false
+			downStrikes = 0
+			hasPushed = false
+			ticker.Reset(fastProbeInterval)
 			evaluate()
 		}
 	}

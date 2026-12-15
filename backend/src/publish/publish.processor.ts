@@ -41,6 +41,7 @@ import {
 } from './app-data';
 import { publishJobDone } from './publish-job-done';
 import { keepingAppDetails } from './app-details-file';
+import { RunningPodDeploy } from './running-pod-deploy';
 import { PublishCancellations, PublishCancelledError, unlessCancelled } from './publish-cancellations';
 import { PublishBackups } from '../publish-backup/publish-backups';
 import { TargetRecords, type TargetRecordsSnapshot } from './target-records';
@@ -87,7 +88,8 @@ export class PublishProcessor extends WorkerHost {
     private readonly environmentSkills: EnvironmentSkillsService,
     private readonly cancellations: PublishCancellations,
     private readonly backups: PublishBackups,
-    private readonly targetRecords: TargetRecords
+    private readonly targetRecords: TargetRecords,
+    private readonly runningPodDeploy: RunningPodDeploy
   ) {
     super();
     this.storageMountPath = this.configService.getOrThrow<string>('storageMountPath');
@@ -192,7 +194,9 @@ export class PublishProcessor extends WorkerHost {
       let appReady: boolean;
       try {
         await this.setStatus(data.publishJobId, PublishStatus.Building);
-        await this.projectService.recreatePodForDeploy(data.projectEnvironmentId, POD_READY_TIMEOUT_MS);
+        if (!(await this.runningPodDeploy.startedOn(data))) {
+          await this.projectService.recreatePodForDeploy(data.projectEnvironmentId, POD_READY_TIMEOUT_MS);
+        }
 
         phase = PublishStatus.Migrating;
         await this.setStatus(data.publishJobId, PublishStatus.Migrating);
@@ -201,6 +205,7 @@ export class PublishProcessor extends WorkerHost {
           this.appReadiness.awaitReady(data.projectEnvironmentId, APP_READY_TIMEOUT_MS)
         );
       } finally {
+        this.appReadiness.forgetRerun(data.projectEnvironmentId);
         this.cancellations.end(data.publishJobId);
       }
       if (!appReady) {

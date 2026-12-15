@@ -20,6 +20,7 @@ import { ExternalServicesModule } from '../external-services';
 import { PublishBackupModule } from '../publish-backup/publish-backup.module';
 import { StorageModule } from '../storage/storage.module';
 import { TargetRecords } from './target-records';
+import { RunningPodDeploy } from './running-pod-deploy';
 
 @Module({
   imports: [
@@ -39,7 +40,7 @@ import { TargetRecords } from './target-records';
     StorageModule,
   ],
   controllers: [PublishController],
-  providers: [PublishService, PublishProcessor, PublishCancellations, TargetRecords],
+  providers: [PublishService, PublishProcessor, PublishCancellations, RunningPodDeploy, TargetRecords],
   exports: [PublishService],
 })
 export class PublishModule {}

@@ -34,6 +34,7 @@ describe('The publish worker', () => {
       unused,
       new PublishCancellations(),
       unused,
+      unused,
       unused
     );
 

@@ -154,6 +154,22 @@ describe('the re-read resyncs pending input', () => {
 });
 
 describe('the lifecycle clears', () => {
+  it('tracks a run waiting for input again once a Publish that kept the pod is done', async () => {
+    const project = await seam.createRunningProject();
+    await seam.runStarted(project, 'ses_a');
+    await seam.inputRequested(project, 'per_1');
+    seam.pod.setActive(['ses_a']);
+    seam.pod.setPendingInput({ permissions: ['per_1'] });
+    const projects = seam.app.get(ProjectService);
+
+    await projects.beginPublishDeploy(project.environmentId);
+    expect(await seam.waitingForInputOf(project)).toBe(false);
+    await projects.finishPublishDeploy(project.environmentId, 'deployed-sha');
+
+    expect(await seam.waitingForInputOf(project)).toBe(true);
+    expect(await seam.agentStatusOf(project)).toBe('working');
+  });
+
   it('stops waiting when the Project is disabled', async () => {
     const project = await seam.createRunningProject();
     await seam.inputRequested(project, 'per_1');
