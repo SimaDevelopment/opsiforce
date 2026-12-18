@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -90,44 +90,26 @@ function pragma(database: DatabaseSync, name: string): number {
   return Object.values(database.prepare(`PRAGMA ${name}`).get() as Record<string, number>)[0];
 }
 
-it('rebuilds an older request log as an incremental one beside it, keeping its newer rows and indexes', async () => {
+it('converts an older request log in place, keeping its other tables and its id high-water mark', async () => {
   const database = await requestLogOfNewProject(
-    `${APP_REQUESTS}; CREATE INDEX idx_app_requests_created_at ON app_requests(created_at)`
+    `${APP_REQUESTS}; CREATE TABLE process_logs (id INTEGER PRIMARY KEY, line TEXT); INSERT INTO process_logs (line) VALUES ('kept')`
   );
   fillWithExpiredRequests(database);
-  database.prepare("INSERT INTO app_requests (method, url) VALUES ('GET', '/kept/now')").run();
   const pagesBefore = pragma(database, 'page_count');
   const location = database.location() as string;
+  const inodeBefore = statSync(location).ino;
 
   await runCleanup();
 
+  database.prepare("INSERT INTO app_requests (method, url) VALUES ('GET', '/next')").run();
+  expect(database.prepare("SELECT id FROM app_requests WHERE url = '/next'").get()).toEqual({ id: 2001 });
+  expect(database.prepare('SELECT line FROM process_logs').all()).toEqual([{ line: 'kept' }]);
   database.close();
-  const rebuilt = new DatabaseSync(location);
-  expect(pragma(rebuilt, 'auto_vacuum')).toBe(2);
-  expect(pragma(rebuilt, 'page_count')).toBeLessThan(pagesBefore / 100);
-  expect(rebuilt.prepare('SELECT id, url FROM app_requests').all()).toEqual([{ id: 2001, url: '/kept/now' }]);
-  expect(rebuilt.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all()).toEqual([
-    { name: 'idx_app_requests_created_at' },
-  ]);
-  rebuilt.prepare("INSERT INTO app_requests (method, url) VALUES ('GET', '/next')").run();
-  expect(rebuilt.prepare("SELECT id FROM app_requests WHERE url = '/next'").get()).toEqual({ id: 2002 });
-  rebuilt.close();
-  expect(existsSync(`${location}.rebuild`)).toBe(false);
-});
-
-it('still deletes expired requests when the rebuild cannot run', async () => {
-  const database = await requestLogOfNewProject(APP_REQUESTS);
-  fillWithExpiredRequests(database);
-  const location = database.location() as string;
-  database.close();
-  mkdirSync(path.join(`${location}.rebuild`, 'blocked'), { recursive: true });
-
-  await runCleanup();
-
-  const cleaned = new DatabaseSync(location);
-  expect(cleaned.prepare('SELECT COUNT(*) AS count FROM app_requests').get()).toEqual({ count: 0 });
-  expect(pragma(cleaned, 'auto_vacuum')).toBe(0);
-  cleaned.close();
+  const reopened = new DatabaseSync(location);
+  expect(pragma(reopened, 'auto_vacuum')).toBe(2);
+  expect(pragma(reopened, 'page_count')).toBeLessThan(pagesBefore / 100);
+  reopened.close();
+  expect(statSync(location).ino).toBe(inodeBefore);
 });
 
 it('gives the deleted space of an incremental request log back', async () => {

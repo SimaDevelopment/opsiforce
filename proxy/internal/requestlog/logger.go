@@ -10,11 +10,13 @@ import (
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
-	idleTTL = 5 * time.Minute
+	idleTTL   = 5 * time.Minute
+	busyPause = time.Minute
 )
 
 type Entry struct {
@@ -102,6 +104,7 @@ func (l *Logger) run() {
 
 	cache := make(map[string]*cachedDB)
 	lastFailure := make(map[string]string)
+	pausedUntil := make(map[string]time.Time)
 
 	for {
 		select {
@@ -111,7 +114,16 @@ func (l *Logger) run() {
 				return
 			}
 
-			reportFailure(lastFailure, task.directory, l.handleTask(cache, task))
+			if time.Now().Before(pausedUntil[task.directory]) {
+				continue
+			}
+			delete(pausedUntil, task.directory)
+
+			err := l.handleTask(cache, task)
+			if isBusy(err) {
+				pausedUntil[task.directory] = time.Now().Add(busyPause)
+			}
+			reportFailure(lastFailure, task.directory, err)
 		case <-ticker.C:
 			closeIdle(cache)
 		}
@@ -282,6 +294,11 @@ func nullIfEmpty(value string) any {
 	}
 
 	return value
+}
+
+func isBusy(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY
 }
 
 func IsClosed(err error) bool {
