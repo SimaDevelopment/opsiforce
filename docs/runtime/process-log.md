@@ -33,7 +33,7 @@ adrs: [0091]
 
 - When the log directory cannot be written, `log-writer` reports it once on stderr, keeps passing output through and tries again on the next flush.
 - When a Process Log file is deleted by another writer's age sweep while its process is idle, the lines of at most one flush are lost.
-- When a workspace's `data/database.db` holds `process_logs` and `process_events` tables, nothing reads or writes them; [Migrate process logs to files](../operations/migrate-process-logs-to-files.md) moves their rows into the log directory and drops them.
+- When a workspace's `data/database.db` holds `process_logs` and `process_events` tables, no log writer uses them, and the request-log cleanup's one-time `VACUUM` of the file keeps their rows; [Migrate process logs to files](../operations/migrate-process-logs-to-files.md) moves their rows into the log directory and drops them.
 
 ## Code
 
