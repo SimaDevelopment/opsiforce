@@ -136,6 +136,13 @@
   overflow: hidden;
 }
 
+.oc-chat-only [data-component='subagent-bar'] > div > .capitalize {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @container (max-width: 480px) {
   .oc-chat-only [data-component='subagent-bar'] [data-slot='subagent-model'],
   .oc-chat-only [data-component='subagent-bar'] span[aria-hidden='true']:has(+ [data-slot='subagent-model']) {
