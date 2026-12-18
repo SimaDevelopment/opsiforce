@@ -251,6 +251,8 @@ export function ProjectAuthTab(props: ProjectAuthTabProps) {
   const reset = () => {
     setDraftMode(serverMode());
     setDraftConfig(serverConfig());
+    setDraftAuthorizationParams(formatAuthorizationParams(serverConfig().authorizationParams));
+    setDraftSessionLifetime(String(serverConfig().sessionLifetimeDays ?? DEFAULT_SESSION_LIFETIME_DAYS));
     setDraftBypassPaths(serverBypassPaths());
     setDraftProviderId(serverProviderId());
     setDraftProviderForward(serverProviderForward());

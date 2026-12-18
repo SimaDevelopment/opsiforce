@@ -1,4 +1,4 @@
-import { Show } from 'solid-js';
+import { Show, createUniqueId } from 'solid-js';
 import {
   formatAuthorizationParams,
   parseAuthorizationParams,
@@ -16,6 +16,7 @@ export function SignInParametersField(props: {
   discoveryUrl: string | undefined;
   disabled?: boolean;
 }) {
+  const id = createUniqueId();
   const parsed = () => parseAuthorizationParams(props.value);
 
   const addStaySignedIn = () => {
@@ -26,10 +27,12 @@ export function SignInParametersField(props: {
 
   return (
     <FieldWithTooltip
+      for={id}
       label="Sign-in parameters (optional)"
       tooltip="Extra parameters added to the request that sends someone to the identity provider to sign in. The platform sets response_type, response_mode, client_id, redirect_uri, state, scope, nonce and the PKCE parameters itself."
     >
       <Textarea
+        id={id}
         value={props.value}
         onInput={(e) => props.onInput(e.currentTarget.value)}
         placeholder="name=value"

@@ -27,6 +27,7 @@
 - [Export and Import](projects/export-import.md) — carrying a Project to another deployment as a file
 - [App](projects/app.md) — per-environment App Details and runtime identity
 - [App User](projects/app-user.md) — the Project's own sign-in accounts for its Apps and the provider behind them
+- [App sign-in sessions](projects/app-sign-in-sessions.md) — how long a visitor signed in through a Sign-in provider or Manual App Auth stays signed in, renewal and signing out
 - [App Readiness](projects/app-readiness.md) — how Go-live and serving are pushed from the pod
 - [Schedule](projects/schedule.md) — agent-registered recurring or one-time work owned by one environment
 - [Agent Schedule](projects/agent-schedule.md) — how a Schedule's run sends its Prompt into a Session, and when it skips

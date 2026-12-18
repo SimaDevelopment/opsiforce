@@ -277,6 +277,37 @@ describe('an App protected by its own identity provider (manual)', () => {
     expect((await auth.getConfig('env-a')).config?.sessionLifetimeDays).toBe(1);
   });
 
+  it('keeps the stored sign-in parameters and lifetime when a later save leaves them out', async () => {
+    const auth = service();
+    await auth.apply(ENV_A, { ...manual, authorizationParams: STAYS_SIGNED_IN, sessionLifetimeDays: 0 });
+    kube.getNamespacedCustomObject.mockResolvedValue(written('Middleware'));
+
+    kube.createNamespacedCustomObject.mockClear();
+    await auth.apply(ENV_A, { ...manual, scope: 'openid email' });
+    expect(plugin().AuthorizationParams).toEqual(STAYS_SIGNED_IN);
+    expect(plugin().SessionCookie).toEqual({ Secure: true });
+
+    kube.getNamespacedCustomObject.mockResolvedValue(written('Middleware'));
+    kube.createNamespacedCustomObject.mockClear();
+    await auth.apply(ENV_A, { ...manual, authorizationParams: {}, sessionLifetimeDays: 3 });
+    expect(plugin().AuthorizationParams).toBeUndefined();
+    expect(plugin().SessionCookie).toEqual({ Secure: true, MaxAge: 3 * 24 * 60 * 60 });
+  });
+
+  it("starts a gate switched over from a Sign-in provider at 7 days, not at the provider's settings", async () => {
+    const auth = service();
+    await auth.applyProvider(
+      ENV_A,
+      { ...provider, authorizationParams: STAYS_SIGNED_IN, sessionLifetimeDays: 0 },
+      false
+    );
+    kube.getNamespacedCustomObject.mockResolvedValue(written('Middleware'));
+    kube.createNamespacedCustomObject.mockClear();
+    await auth.apply(ENV_A, manual);
+    expect(plugin().AuthorizationParams).toBeUndefined();
+    expect(plugin().SessionCookie).toEqual({ Secure: true, MaxAge: SEVEN_DAYS });
+  });
+
   it.each([-1, 1.5, 91, '7'])('refuses a session lifetime of %j days', async (sessionLifetimeDays) => {
     await expect(
       service().apply(ENV_A, { ...manual, sessionLifetimeDays: sessionLifetimeDays as number })

@@ -320,10 +320,7 @@ export class ProjectAuthService {
   }
 
   async apply(env: AppAuthRouteTarget, config: ProjectAuthOidcConfig, bypassAuthPaths?: string[]): Promise<void> {
-    const effectiveConfig = {
-      ...(await this.preserveClientSecret(env.id, config)),
-      sessionLifetimeDays: normalizeSessionLifetimeDays(config.sessionLifetimeDays),
-    };
+    const effectiveConfig = await this.withStoredManualSettings(env.id, config);
     const extras: MiddlewareExtras = {
       headers: this.validatedAppHeaders(env.id, config.forwardAccessToken, bypassAuthPaths),
       bypassAuthPaths,
@@ -523,13 +520,23 @@ export class ProjectAuthService {
     });
   }
 
-  private async preserveClientSecret(routingId: string, config: ProjectAuthOidcConfig): Promise<ProjectAuthOidcConfig> {
-    if (config.clientSecret?.trim()) return config;
+  private async withStoredManualSettings(
+    routingId: string,
+    config: ProjectAuthOidcConfig
+  ): Promise<ProjectAuthOidcConfig> {
     const existing = await this.readPluginSpec(routingId);
-    if (existing?.CookieNamePrefix?.startsWith(SIGN_IN_COOKIE_PREFIX)) return config;
-    const preserved = existing?.Provider?.ClientSecret;
-    if (!preserved) return config;
-    return { ...config, clientSecret: preserved };
+    const fromProvider = existing?.CookieNamePrefix?.startsWith(SIGN_IN_COOKIE_PREFIX) ?? false;
+    const wasManual = !!existing && !fromProvider && existing.Provider.Url !== this.appUsersProviderUrl;
+    return {
+      ...config,
+      clientSecret:
+        config.clientSecret?.trim() || fromProvider ? config.clientSecret : existing?.Provider?.ClientSecret,
+      authorizationParams: config.authorizationParams ?? (wasManual ? existing?.AuthorizationParams : undefined),
+      sessionLifetimeDays:
+        config.sessionLifetimeDays === undefined && wasManual
+          ? sessionLifetimeDaysOf(existing?.SessionCookie?.MaxAge)
+          : normalizeSessionLifetimeDays(config.sessionLifetimeDays),
+    };
   }
 
   async reconcileRoute(env: AppAuthRouteTarget): Promise<void> {
