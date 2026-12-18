@@ -249,6 +249,14 @@ describe('an App protected by its own identity provider (manual)', () => {
     discoveryUrl: 'https://id.example-org.com/.well-known/openid-configuration',
   };
 
+  it('sends a space-separated value, such as a list of authentication contexts, as one parameter', async () => {
+    await service().apply(ENV_A, {
+      ...manual,
+      authorizationParams: { acr_values: 'urn:example:mfa urn:example:password' },
+    });
+    expect(plugin().AuthorizationParams).toEqual({ acr_values: 'urn:example:mfa urn:example:password' });
+  });
+
   it('sends the sign-in parameters its owner set and reads them back', async () => {
     const auth = service();
     await auth.apply(ENV_A, { ...manual, authorizationParams: STAYS_SIGNED_IN });
@@ -279,7 +287,9 @@ describe('an App protected by its own identity provider (manual)', () => {
     [{ redirect_uri: 'https://elsewhere.example' }, 'set by the platform'],
     [{ Scope: 'openid' }, 'set by the platform'],
     [{ code_challenge: 'x' }, 'set by the platform'],
-    [{ prompt: 'select account' }, 'without spaces'],
+    [{ response_mode: 'form_post' }, 'set by the platform'],
+    [{ prompt: 'login\nconsent' }, 'without line breaks'],
+    [{ prompt: '   ' }, 'without line breaks'],
     [{ 'bad key': 'x' }, 'may only use'],
     [Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`p${i}`, 'x'])), 'At most 10'],
   ])('refuses %j', async (authorizationParams, message) => {

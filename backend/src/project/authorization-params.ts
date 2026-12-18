@@ -5,7 +5,7 @@ export type AuthorizationParams = Record<string, string>;
 const MAX_PARAMS = 10;
 const MAX_VALUE_LENGTH = 512;
 const KEY_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
-const VALUE_PATTERN = /^[^\s\p{Cc}]+$/u;
+const VALUE_PATTERN = /^[^\p{Cc}]+$/u;
 
 const RESERVED_KEYS = new Set([
   'response_type',
@@ -14,6 +14,7 @@ const RESERVED_KEYS = new Set([
   'state',
   'scope',
   'resource',
+  'response_mode',
   'nonce',
   'code_challenge',
   'code_challenge_method',
@@ -36,12 +37,13 @@ export function normalizeAuthorizationParams(raw: unknown): AuthorizationParams 
     if (RESERVED_KEYS.has(key.toLowerCase())) {
       throw new BadRequestException(`Sign-in parameter "${key}" is set by the platform and cannot be overridden`);
     }
-    if (typeof value !== 'string' || !VALUE_PATTERN.test(value) || value.length > MAX_VALUE_LENGTH) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (!VALUE_PATTERN.test(text) || text.length > MAX_VALUE_LENGTH) {
       throw new BadRequestException(
-        `Sign-in parameter "${key}" needs a value of up to ${MAX_VALUE_LENGTH} characters without spaces`
+        `Sign-in parameter "${key}" needs a value of up to ${MAX_VALUE_LENGTH} characters without line breaks or control characters`
       );
     }
-    params[key] = value;
+    params[key] = text;
   }
   return params;
 }

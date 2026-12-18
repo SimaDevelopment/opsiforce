@@ -4,7 +4,7 @@ export function SessionLifetimeField(props: { value: string; onInput: (value: st
   return (
     <FieldWithTooltip
       label="Stay signed in for (days)"
-      tooltip="How long the session cookie lasts after the session was last renewed with the identity provider. The session renews only while the identity provider gives out refresh tokens; without them it ends when the ID token expires, whatever this says."
+      tooltip="How long the session cookie lasts after the session was last renewed with the identity provider. The session renews only while the identity provider gives out refresh tokens; without them it ends once three quarters of the identity provider's token lifetime has passed, whatever this says. The browser enforces this lifetime, so a shorter one reaches visitors already signed in at their next renewal."
     >
       <TextInput value={props.value} onInput={props.onInput} type="number" placeholder="7" disabled={props.disabled} />
       <p class="text-xs text-muted-foreground">

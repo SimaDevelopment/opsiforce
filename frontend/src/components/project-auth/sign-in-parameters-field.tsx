@@ -7,7 +7,8 @@ import {
   STAY_SIGNED_IN_WITH_GOOGLE,
 } from '~/lib/authorization-params';
 import { Button } from '~/components/ui/button';
-import { FieldWithTooltip, TextInput } from './field-with-tooltip';
+import { Textarea } from '~/components/ui/textarea';
+import { FieldWithTooltip } from './field-with-tooltip';
 
 export function SignInParametersField(props: {
   value: string;
@@ -15,22 +16,33 @@ export function SignInParametersField(props: {
   discoveryUrl: string | undefined;
   disabled?: boolean;
 }) {
+  const parsed = () => parseAuthorizationParams(props.value);
+
   const addStaySignedIn = () => {
-    const parsed = parseAuthorizationParams(props.value);
-    const current = 'params' in parsed ? parsed.params : {};
-    props.onInput(formatAuthorizationParams({ ...current, ...STAY_SIGNED_IN_WITH_GOOGLE }));
+    const current = parsed();
+    if ('error' in current) return;
+    props.onInput(formatAuthorizationParams({ ...current.params, ...STAY_SIGNED_IN_WITH_GOOGLE }));
   };
 
   return (
     <FieldWithTooltip
       label="Sign-in parameters (optional)"
-      tooltip="Extra parameters added to the request that sends someone to the identity provider to sign in. The platform sets response_type, client_id, redirect_uri, state, scope, nonce and the PKCE parameters itself."
+      tooltip="Extra parameters added to the request that sends someone to the identity provider to sign in. The platform sets response_type, response_mode, client_id, redirect_uri, state, scope, nonce and the PKCE parameters itself."
     >
-      <TextInput value={props.value} onInput={props.onInput} placeholder="name=value" disabled={props.disabled} />
+      <Textarea
+        value={props.value}
+        onInput={(e) => props.onInput(e.currentTarget.value)}
+        placeholder="name=value"
+        rows={2}
+        spellcheck={false}
+        autocomplete="off"
+        disabled={props.disabled}
+        class="font-mono"
+      />
       <p class="text-xs text-muted-foreground">
-        Space-separated <span class="font-mono">name=value</span> pairs. Visitors stay signed in only while the identity
-        provider gives out refresh tokens, which most do once <span class="font-mono">offline_access</span> is in the
-        scope.
+        One <span class="font-mono">name=value</span> per line; a value may contain spaces. Visitors stay signed in only
+        while the identity provider gives out refresh tokens, which most do once{' '}
+        <span class="font-mono">offline_access</span> is in the scope.
       </p>
       <Show when={signsInWithGoogle(props.discoveryUrl) && !staysSignedInWithGoogle(props.value)}>
         <div class="of-note of-tone-needs-you flex items-start justify-between gap-3 text-xs">
@@ -38,7 +50,12 @@ export function SignInParametersField(props: {
             Google gives out refresh tokens only with <span class="font-mono">access_type=offline</span> and{' '}
             <span class="font-mono">prompt=consent</span>. Without them, visitors are signed out within an hour.
           </span>
-          <Button size="sm" variant="outline" disabled={props.disabled} onClick={addStaySignedIn}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={props.disabled || 'error' in parsed()}
+            onClick={addStaySignedIn}
+          >
             Add both
           </Button>
         </div>

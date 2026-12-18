@@ -13,7 +13,11 @@ import { ForwardAccessTokenToggle } from './forward-access-token-toggle';
 import { useAppUsers } from '~/api/app-users';
 import { useSignInProviderOptions } from '~/api/sign-in-providers';
 import { useProjectAuth } from './use-project-auth';
-import { formatAuthorizationParams, parseAuthorizationParams } from '~/lib/authorization-params';
+import {
+  formatAuthorizationParams,
+  normalizedAuthorizationParams,
+  parseAuthorizationParams,
+} from '~/lib/authorization-params';
 import { DEFAULT_SESSION_LIFETIME_DAYS, parseSessionLifetimeDays } from '~/lib/session-lifetime';
 
 export interface ProjectAuthTabProps {
@@ -131,7 +135,8 @@ export function ProjectAuthTab(props: ProjectAuthTabProps) {
     if (draftMode() === 'manual' && !configsEqual(draftConfig(), serverConfig())) return true;
     if (
       draftMode() === 'manual' &&
-      draftAuthorizationParams().trim() !== formatAuthorizationParams(serverConfig().authorizationParams)
+      normalizedAuthorizationParams(draftAuthorizationParams()) !==
+        formatAuthorizationParams(serverConfig().authorizationParams)
     )
       return true;
     if (

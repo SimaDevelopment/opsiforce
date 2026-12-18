@@ -5,19 +5,29 @@ export const STAY_SIGNED_IN_WITH_GOOGLE: AuthorizationParams = { access_type: 'o
 export function formatAuthorizationParams(params: AuthorizationParams | undefined): string {
   return Object.entries(params ?? {})
     .map(([key, value]) => `${key}=${value}`)
-    .join(' ');
+    .join('\n');
 }
 
 export function parseAuthorizationParams(text: string): { params: AuthorizationParams } | { error: string } {
   const params: AuthorizationParams = {};
-  for (const pair of text.split(/\s+/).filter(Boolean)) {
-    const separator = pair.indexOf('=');
-    if (separator <= 0 || separator === pair.length - 1) {
-      return { error: `Write each sign-in parameter as name=value, not "${pair}"` };
+  for (const line of text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)) {
+    const separator = line.indexOf('=');
+    const key = line.slice(0, separator).trim();
+    const value = line.slice(separator + 1).trim();
+    if (separator <= 0 || !key || !value) {
+      return { error: `Write each sign-in parameter on its own line as name=value, not "${line}"` };
     }
-    params[pair.slice(0, separator)] = pair.slice(separator + 1);
+    params[key] = value;
   }
   return { params };
+}
+
+export function normalizedAuthorizationParams(text: string): string {
+  const parsed = parseAuthorizationParams(text);
+  return 'params' in parsed ? formatAuthorizationParams(parsed.params) : text;
 }
 
 export function signsInWithGoogle(discoveryUrl: string | undefined): boolean {
