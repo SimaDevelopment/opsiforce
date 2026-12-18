@@ -12,7 +12,8 @@
 .oc-chat-only [data-component='composer-suggestions'] [data-suggestion-id='automations.open'],
 .oc-chat-only button[aria-label='More options'],
 .oc-chat-only button[aria-label='Session details'],
-.oc-chat-only div[data-session-title] h1,
+.oc-chat-only [data-session-title],
+.oc-chat-only [data-slot='session-location-bar'],
 .oc-chat-only [data-slot='session-project-trigger'],
 .oc-chat-only [data-slot='session-review-toggle'],
 .oc-chat-only [data-action='composer-attach'],
@@ -120,6 +121,21 @@
 
 @media (max-width: 639px) {
   .oc-chat-only [data-action='composer-model'] [data-component='provider-icon'] {
+    display: none;
+  }
+}
+
+.oc-chat-only [data-component='subagent-bar'] {
+  container-type: inline-size;
+}
+
+.oc-chat-only [data-component='subagent-bar'] > div {
+  overflow: hidden;
+}
+
+@container (max-width: 480px) {
+  .oc-chat-only [data-component='subagent-bar'] [data-slot='subagent-model'],
+  .oc-chat-only [data-component='subagent-bar'] span[aria-hidden='true']:has(+ [data-slot='subagent-model']) {
     display: none;
   }
 }
