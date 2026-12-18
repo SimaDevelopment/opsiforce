@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -57,12 +57,15 @@ it('deletes requests past the retention in batches and keeps newer ones', async 
   for (let index = 0; index < expired; index++) insert.run(`/old/${index}`, `-${4 + (index % 20)} days`);
   insert.run('/kept/two-days', '-2 days');
   insert.run('/kept/now', '-0 days');
+  const location = database.location() as string;
+  database.close();
 
   await runCleanup();
 
-  const urls = database.prepare('SELECT url FROM app_requests ORDER BY id').all() as { url: string }[];
+  const cleaned = new DatabaseSync(location);
+  const urls = cleaned.prepare('SELECT url FROM app_requests ORDER BY id').all() as { url: string }[];
   expect(urls.map((row) => row.url)).toEqual(['/kept/two-days', '/kept/now']);
-  database.close();
+  cleaned.close();
 });
 
 it('leaves a database without a request log untouched', async () => {
@@ -87,19 +90,44 @@ function pragma(database: DatabaseSync, name: string): number {
   return Object.values(database.prepare(`PRAGMA ${name}`).get() as Record<string, number>)[0];
 }
 
-it('turns an older request log into an incremental one and gives the deleted space back', async () => {
-  const database = await requestLogOfNewProject(APP_REQUESTS);
+it('rebuilds an older request log as an incremental one beside it, keeping its newer rows and indexes', async () => {
+  const database = await requestLogOfNewProject(
+    `${APP_REQUESTS}; CREATE INDEX idx_app_requests_created_at ON app_requests(created_at)`
+  );
   fillWithExpiredRequests(database);
+  database.prepare("INSERT INTO app_requests (method, url) VALUES ('GET', '/kept/now')").run();
   const pagesBefore = pragma(database, 'page_count');
+  const location = database.location() as string;
 
   await runCleanup();
 
-  const reopened = new DatabaseSync(database.location() as string);
-  expect(pragma(reopened, 'auto_vacuum')).toBe(2);
-  reopened.close();
-  expect(pragma(database, 'freelist_count')).toBe(0);
-  expect(pragma(database, 'page_count')).toBeLessThan(pagesBefore / 100);
   database.close();
+  const rebuilt = new DatabaseSync(location);
+  expect(pragma(rebuilt, 'auto_vacuum')).toBe(2);
+  expect(pragma(rebuilt, 'page_count')).toBeLessThan(pagesBefore / 100);
+  expect(rebuilt.prepare('SELECT id, url FROM app_requests').all()).toEqual([{ id: 2001, url: '/kept/now' }]);
+  expect(rebuilt.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all()).toEqual([
+    { name: 'idx_app_requests_created_at' },
+  ]);
+  rebuilt.prepare("INSERT INTO app_requests (method, url) VALUES ('GET', '/next')").run();
+  expect(rebuilt.prepare("SELECT id FROM app_requests WHERE url = '/next'").get()).toEqual({ id: 2002 });
+  rebuilt.close();
+  expect(existsSync(`${location}.rebuild`)).toBe(false);
+});
+
+it('still deletes expired requests when the rebuild cannot run', async () => {
+  const database = await requestLogOfNewProject(APP_REQUESTS);
+  fillWithExpiredRequests(database);
+  const location = database.location() as string;
+  database.close();
+  mkdirSync(path.join(`${location}.rebuild`, 'blocked'), { recursive: true });
+
+  await runCleanup();
+
+  const cleaned = new DatabaseSync(location);
+  expect(cleaned.prepare('SELECT COUNT(*) AS count FROM app_requests').get()).toEqual({ count: 0 });
+  expect(pragma(cleaned, 'auto_vacuum')).toBe(0);
+  cleaned.close();
 });
 
 it('gives the deleted space of an incremental request log back', async () => {
