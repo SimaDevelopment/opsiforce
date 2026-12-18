@@ -40,7 +40,7 @@ adrs: [0097]
 - When an Organization has no Sign-in provider, the App Auth dialog says an admin adds one under Settings, and the mode cannot be saved.
 - When a provider id belongs to another Organization, choosing or editing it answers not found.
 - When the identity provider doesn't allow the provider's redirect URI, every App using it fails with the identity provider's redirect URI error until its admin adds it.
-- When a visitor signs out of one App, they are signed out of every App that uses the same provider.
+- When a visitor signs out of one App on the apps domain, they are signed out of every App there that uses the same provider, but not of a Custom domain, which holds its own session.
 - When the identity provider doesn't allow the redirect URI as a post-logout redirect URI, signing out stops at the identity provider's redirect URI error.
 - When a script on another origin, such as another App, sends a credentialed request to a signed-in App, the answer carries no CORS permission, so the script cannot read it. A WebSocket it opens to a signed-in App is refused before reaching the App, since browsers apply no CORS to an upgrade.
 - When an [Agent Caller](../../GLOSSARY.md) calls a Sign-in provider route, it is refused.

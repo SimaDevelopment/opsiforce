@@ -18,7 +18,9 @@ export function SessionLifetimeField(props: { value: string; onInput: (value: st
         disabled={props.disabled}
       />
       <p class="text-xs text-muted-foreground">
-        Visitors are signed out after this many days without visiting. 0 signs them out when the browser closes.
+        Counted from the session's last renewal, which happens on a visit once most of the identity provider's token
+        lifetime has passed (45 minutes for Google); earlier visits don't reset it. 0 signs visitors out when the
+        browser closes.
       </p>
     </FieldWithTooltip>
   );

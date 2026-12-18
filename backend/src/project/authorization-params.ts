@@ -29,7 +29,7 @@ export function normalizeAuthorizationParams(raw: unknown): AuthorizationParams 
   if (entries.length > MAX_PARAMS) {
     throw new BadRequestException(`At most ${MAX_PARAMS} sign-in parameters are allowed`);
   }
-  const params: AuthorizationParams = {};
+  const params: Array<[string, string]> = [];
   for (const [key, value] of entries) {
     if (!KEY_PATTERN.test(key)) {
       throw new BadRequestException(`Sign-in parameter name "${key}" may only use letters, digits, _, . and -`);
@@ -43,7 +43,7 @@ export function normalizeAuthorizationParams(raw: unknown): AuthorizationParams 
         `Sign-in parameter "${key}" needs a value of up to ${MAX_VALUE_LENGTH} characters without line breaks or control characters`
       );
     }
-    params[key] = text;
+    params.push([key, text]);
   }
-  return params;
+  return Object.fromEntries(params);
 }

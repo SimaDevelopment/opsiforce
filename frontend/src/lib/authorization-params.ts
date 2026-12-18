@@ -9,7 +9,7 @@ export function formatAuthorizationParams(params: AuthorizationParams | undefine
 }
 
 export function parseAuthorizationParams(text: string): { params: AuthorizationParams } | { error: string } {
-  const params: AuthorizationParams = {};
+  const params: Array<[string, string]> = [];
   for (const line of text
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -20,9 +20,9 @@ export function parseAuthorizationParams(text: string): { params: AuthorizationP
     if (separator <= 0 || !key || !value) {
       return { error: `Write each sign-in parameter on its own line as name=value, not "${line}"` };
     }
-    params[key] = value;
+    params.push([key, value]);
   }
-  return { params };
+  return { params: Object.fromEntries(params) };
 }
 
 export function normalizedAuthorizationParams(text: string): string {

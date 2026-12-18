@@ -21,20 +21,21 @@ kind: explanation
 
 ### Lifetime
 
-- The session lifetime, 0 to 90 days, is the session cookie's max age. The plugin writes the cookie again at every renewal, so the days count from the last renewal: a visitor who keeps coming back stays signed in, one away longer is signed out, and 0 makes it a browser session.
+- The session lifetime, 0 to 90 days, is the session cookie's max age. The plugin writes the cookie again at every renewal, so the days count from the last renewal, not the last visit: a visit before the renewal point leaves the clock alone, a visitor who keeps coming back stays signed in, and 0 makes it a browser session.
 - A new Sign-in provider or `manual` setup starts at 7 days; ones saved before the setting existed keep 0, the browser sessions their Apps already had, until an admin or owner changes it. A `manual` save that leaves either setting out keeps the stored one. App Users sessions stay browser sessions ([App User](app-user.md)).
 - The browser alone enforces the lifetime: the gate never checks a session's age, so a shorter lifetime reaches a visitor already signed in at their next renewal, when the cookie is written again, and a copied cookie works until its tokens can no longer be renewed.
 
 ### Signing out
 
-- An App's `/logout` hands the visitor to the identity provider's end-session endpoint, which clears the session on the way back. A Sign-in provider's session is shared, so signing out of one App signs the visitor out of every App that uses the provider ([Sign-in provider](../organization/sign-in-provider.md)).
+- An App's `/logout` hands the visitor to the identity provider's end-session endpoint, which clears the session on the way back. A Sign-in provider's session is shared on the apps domain, so signing out of one App there signs the visitor out of every App that uses the provider; a Custom domain holds its own session, which a sign-out elsewhere leaves in place ([Sign-in provider](../organization/sign-in-provider.md)).
 
 ## Edge cases
 
 - When the identity provider publishes no end-session endpoint, as Google does, `/logout` does not sign the visitor out, and the session lasts until its lifetime runs out or the browser drops the cookie; a provider for shared computers sets the lifetime to 0.
-- When a visitor adds a sign-in parameter to an App's address, such as `?prompt=none`, the plugin sends their value instead of the configured one for that sign-in. That gives them nothing they could not do by editing the identity provider's address on the way, so a rule that must hold, such as a stronger sign-in, belongs in the required claim, which the gate checks on every request.
+- When a visitor adds a sign-in parameter to an App's address, such as `?prompt=none`, the plugin sends their value instead of the configured one for that sign-in, which gives them nothing they could not do by editing the identity provider's address on the way, so a rule that must hold, such as a stronger sign-in, belongs in the required claim, which the gate checks on every request.
 - When an admin adds sign-in parameters that bring refresh tokens, visitors already signed in keep their session without one until it next ends; their next sign-in carries the parameters.
 - When Google signs a visitor in with `prompt=consent`, it shows its consent screen at every sign-in, which with refresh tokens happens only once the lifetime has run out or the visitor's cookie is gone.
+- When an identity provider hands out a new refresh token at every renewal and makes the old one unusable, two requests that reach the renewal point together each try the old one, and the one that fails can send the visitor back to sign in; the pinned plugin does not share a renewal between requests.
 - When the identity provider revokes the refresh token, such as after the account is disabled or its password changes, the next renewal fails and the visitor is sent to sign in, whatever the lifetime.
 
 ## Code
