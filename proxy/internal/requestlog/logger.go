@@ -200,6 +200,7 @@ func getOrOpen(rootPath string, cache map[string]*cachedDB, directory string) (*
 
 	for _, statement := range []string{
 		"PRAGMA busy_timeout = 5000",
+		"PRAGMA auto_vacuum = INCREMENTAL",
 		"PRAGMA journal_mode = TRUNCATE",
 		"PRAGMA synchronous = NORMAL",
 		`CREATE TABLE IF NOT EXISTS app_requests (

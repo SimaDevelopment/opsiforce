@@ -76,3 +76,28 @@ func waitForURL(t *testing.T, path, url string) {
 	}
 	t.Fatalf("%s never reached %s", url, path)
 }
+
+func TestLoggerCreatesTheFileWithIncrementalAutoVacuum(t *testing.T) {
+	root := t.TempDir()
+	directory := "projects/env-1"
+	dbPath := filepath.Join(root, directory, "data", "database.db")
+
+	logger := New(root, 1)
+	logger.Log(directory, Entry{Method: "GET", URL: "/first", Status: 200})
+	if err := logger.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var mode int
+	if err := db.QueryRow("PRAGMA auto_vacuum").Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	if mode != 2 {
+		t.Fatalf("expected auto_vacuum INCREMENTAL (2), got %d", mode)
+	}
+}

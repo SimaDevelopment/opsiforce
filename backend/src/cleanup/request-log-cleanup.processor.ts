@@ -19,12 +19,15 @@ export const REQUEST_LOG_CLEANUP_QUEUE = 'request-log-cleanup';
 export const REQUEST_LOG_CLEANUP_BATCH_SIZE = 1000;
 
 const REQUEST_LOG_CLEANUP_BATCH_PAUSE_MS = 25;
+const REQUEST_LOG_RECLAIM_BATCH_PAGES = 1000;
+const INCREMENTAL_AUTO_VACUUM = 2;
 const REQUEST_LOG_DATABASE_FILE = 'database.db';
 const REQUEST_LOG_PRAGMAS: SqlitePragmaProfile = { busyTimeoutMs: 5000 };
 
-interface DeletedRows {
+interface CleanedDatabase {
   deleted: number;
   batches: number;
+  reclaimedBytes: number;
 }
 
 @Processor(REQUEST_LOG_CLEANUP_QUEUE)
@@ -49,6 +52,7 @@ export class RequestLogCleanupProcessor extends WorkerHost {
     let skipped = 0;
     let totalDeleted = 0;
     let totalBatches = 0;
+    let totalReclaimedBytes = 0;
 
     for (const row of rows) {
       const envDirectory = path.join(this.storageMountPath, row.directory);
@@ -63,9 +67,10 @@ export class RequestLogCleanupProcessor extends WorkerHost {
       }
 
       try {
-        const { deleted, batches } = await this.cleanupDatabase(envDirectory);
+        const { deleted, batches, reclaimedBytes } = await this.cleanupDatabase(envDirectory);
         totalDeleted += deleted;
         totalBatches += batches;
+        totalReclaimedBytes += reclaimedBytes;
         scanned++;
       } catch (err) {
         this.logger.warn(
@@ -75,21 +80,23 @@ export class RequestLogCleanupProcessor extends WorkerHost {
     }
 
     this.logger.log(
-      `Request log cleanup finished: scanned=${scanned} skipped=${skipped} deleted=${totalDeleted} batches=${totalBatches} retentionDays=${this.retentionDays} durationMs=${Date.now() - startedAt}`
+      `Request log cleanup finished: scanned=${scanned} skipped=${skipped} deleted=${totalDeleted} batches=${totalBatches} reclaimedBytes=${totalReclaimedBytes} retentionDays=${this.retentionDays} durationMs=${Date.now() - startedAt}`
     );
   }
 
-  private async cleanupDatabase(envDirectory: string): Promise<DeletedRows> {
+  private async cleanupDatabase(envDirectory: string): Promise<CleanedDatabase> {
     const connection = await openEnvironmentDatabase(envDirectory, REQUEST_LOG_DATABASE_FILE, REQUEST_LOG_PRAGMAS);
     try {
-      if (!(await hasRequestLog(connection))) return { deleted: 0, batches: 0 };
-      return await this.deleteExpiredInBatches(connection);
+      if (!(await hasRequestLog(connection))) return { deleted: 0, batches: 0, reclaimedBytes: 0 };
+      const { deleted, batches } = await this.deleteExpiredInBatches(connection);
+      const reclaimedBytes = await reclaimFreePages(connection);
+      return { deleted, batches, reclaimedBytes };
     } finally {
       await connection.close().catch(() => {});
     }
   }
 
-  private async deleteExpiredInBatches(connection: Database): Promise<DeletedRows> {
+  private async deleteExpiredInBatches(connection: Database): Promise<Omit<CleanedDatabase, 'reclaimedBytes'>> {
     const cutoff = `-${this.retentionDays} days`;
     let deleted = 0;
     let batches = 0;
@@ -116,4 +123,27 @@ async function hasRequestLog(connection: Database): Promise<boolean> {
     "SELECT COUNT(*) as count FROM sqlite_master WHERE type = 'table' AND name = 'app_requests'"
   );
   return (row?.count ?? 0) > 0;
+}
+
+async function reclaimFreePages(connection: Database): Promise<number> {
+  const sizeBefore = await fileSize(connection);
+  if ((await pragmaValue(connection, 'auto_vacuum')) !== INCREMENTAL_AUTO_VACUUM) {
+    await connection.exec('PRAGMA auto_vacuum = INCREMENTAL');
+    await connection.exec('VACUUM');
+  } else {
+    while ((await pragmaValue(connection, 'freelist_count')) > 0) {
+      await connection.exec(`PRAGMA incremental_vacuum(${REQUEST_LOG_RECLAIM_BATCH_PAGES})`);
+      await sleep(REQUEST_LOG_CLEANUP_BATCH_PAUSE_MS);
+    }
+  }
+  return sizeBefore - (await fileSize(connection));
+}
+
+async function fileSize(connection: Database): Promise<number> {
+  return (await pragmaValue(connection, 'page_count')) * (await pragmaValue(connection, 'page_size'));
+}
+
+async function pragmaValue(connection: Database, pragma: string): Promise<number> {
+  const row = await connection.get<Record<string, number>>(`PRAGMA ${pragma}`);
+  return row?.[pragma] ?? 0;
 }

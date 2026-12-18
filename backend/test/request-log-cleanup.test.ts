@@ -75,3 +75,41 @@ it('leaves a database without a request log untouched', async () => {
   expect(database.prepare('SELECT COUNT(*) AS count FROM process_logs').get()).toEqual({ count: 1 });
   database.close();
 });
+
+function fillWithExpiredRequests(database: DatabaseSync): void {
+  const insert = database.prepare(
+    "INSERT INTO app_requests (method, url, created_at) VALUES ('GET', ?, datetime('now', '-9 days'))"
+  );
+  for (let index = 0; index < 2000; index++) insert.run(`/old/${index}/${'x'.repeat(2000)}`);
+}
+
+function pragma(database: DatabaseSync, name: string): number {
+  return Object.values(database.prepare(`PRAGMA ${name}`).get() as Record<string, number>)[0];
+}
+
+it('turns an older request log into an incremental one and gives the deleted space back', async () => {
+  const database = await requestLogOfNewProject(APP_REQUESTS);
+  fillWithExpiredRequests(database);
+  const pagesBefore = pragma(database, 'page_count');
+
+  await runCleanup();
+
+  const reopened = new DatabaseSync(database.location() as string);
+  expect(pragma(reopened, 'auto_vacuum')).toBe(2);
+  reopened.close();
+  expect(pragma(database, 'freelist_count')).toBe(0);
+  expect(pragma(database, 'page_count')).toBeLessThan(pagesBefore / 100);
+  database.close();
+});
+
+it('gives the deleted space of an incremental request log back', async () => {
+  const database = await requestLogOfNewProject(`PRAGMA auto_vacuum = INCREMENTAL; ${APP_REQUESTS}`);
+  fillWithExpiredRequests(database);
+  const pagesBefore = pragma(database, 'page_count');
+
+  await runCleanup();
+
+  expect(pragma(database, 'freelist_count')).toBe(0);
+  expect(pragma(database, 'page_count')).toBeLessThan(pagesBefore / 100);
+  database.close();
+});
