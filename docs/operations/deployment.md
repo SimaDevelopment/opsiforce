@@ -13,8 +13,8 @@ kind: operations
 
 ## Steps
 
-1. Push. A push to `main` deploys to the development namespace, a push to `production-opsiforce` deploys to production, and a pull request builds only.
-2. Images build in parallel: backend, frontend, agent, runtime-proxies and linked-account-proxy, all in one GHCR repository distinguished by tag prefix. Each gets `{component}-{env}-{sha7}` and a stable `{component}-{env}` pointer; pull requests tag `{component}-pr-{n}-{sha7}` and are not pushed. The agent image tag is injected into the backend chart as `AGENT_CONTAINER_IMAGE`, so a deploy pins every new pod to that build ([Pod Lifecycle](../runtime/pod-lifecycle.md)).
+1. Push. A push to `main` deploys to the development namespace, a push to `production-opsiforce` deploys to production, and a pull request builds only the images whose inputs it changes: each image's path filter in the `opsiforce-pr-changes` job mirrors what its Dockerfile copies, so a new `COPY` source needs a matching filter line.
+2. Images build in parallel (on a pull request, only the ones its path filters match): backend, frontend, agent, runtime-proxies and linked-account-proxy, all in one GHCR repository distinguished by tag prefix. Each gets `{component}-{env}-{sha7}` and a stable `{component}-{env}` pointer; pull requests tag `{component}-pr-{n}-{sha7}` and are not pushed. The agent image tag is injected into the backend chart as `AGENT_CONTAINER_IMAGE`, so a deploy pins every new pod to that build ([Pod Lifecycle](../runtime/pod-lifecycle.md)).
 3. Charts deploy sequentially, each depending on the one before:
 
    ```
