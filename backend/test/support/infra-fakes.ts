@@ -316,6 +316,7 @@ export class FakeProjectAuthService extends RecordingFake {
       providerId: provider.id,
       clientSecret: provider.clientSecret,
       requiredClaim: provider.requiredClaim ? { ...provider.requiredClaim } : null,
+      authorizationParams: provider.authorizationParams,
     });
   }
 

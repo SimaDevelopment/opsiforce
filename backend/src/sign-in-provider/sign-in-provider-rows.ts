@@ -27,6 +27,8 @@ export function connectionOf(sealer: SecretSealer, row: SignInProviderRow): Sign
     scope: row.scope,
     requiredClaim: row.requiredClaimName ? { name: row.requiredClaimName, values: row.requiredClaimValues } : undefined,
     groupsClaim: row.groupsClaim ?? undefined,
+    authorizationParams: row.authorizationParams,
+    sessionLifetimeDays: row.sessionLifetimeDays,
   };
 }
 

@@ -159,6 +159,8 @@ export class SignInProvidersService {
       requiredClaimName: row.requiredClaimName,
       requiredClaimValues: row.requiredClaimValues,
       groupsClaim: row.groupsClaim,
+      authorizationParams: row.authorizationParams,
+      sessionLifetimeDays: row.sessionLifetimeDays,
       redirectUri: this.projectAuthService.signInCallbackUrl(row.id),
       environmentCount,
       createdAt: row.createdAt,

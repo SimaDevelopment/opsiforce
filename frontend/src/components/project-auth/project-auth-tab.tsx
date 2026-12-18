@@ -13,6 +13,8 @@ import { ForwardAccessTokenToggle } from './forward-access-token-toggle';
 import { useAppUsers } from '~/api/app-users';
 import { useSignInProviderOptions } from '~/api/sign-in-providers';
 import { useProjectAuth } from './use-project-auth';
+import { formatAuthorizationParams, parseAuthorizationParams } from '~/lib/authorization-params';
+import { DEFAULT_SESSION_LIFETIME_DAYS, parseSessionLifetimeDays } from '~/lib/session-lifetime';
 
 export interface ProjectAuthTabProps {
   projectId: string;
@@ -46,6 +48,8 @@ function arraysEqual(a: string[], b: string[]): boolean {
 function validationError(
   mode: ProjectAuthMode,
   config: ProjectAuthOidcConfig,
+  authorizationParams: string,
+  sessionLifetimeDays: string,
   serverHasExistingConfig: boolean,
   signInProviderId: string | null
 ): string | null {
@@ -58,7 +62,10 @@ function validationError(
   if (!config.discoveryUrl?.trim()) {
     return 'Discovery URL is required';
   }
-  return null;
+  const params = parseAuthorizationParams(authorizationParams);
+  if ('error' in params) return params.error;
+  const lifetime = parseSessionLifetimeDays(sessionLifetimeDays);
+  return 'error' in lifetime ? lifetime.error : null;
 }
 
 export function ProjectAuthTab(props: ProjectAuthTabProps) {
@@ -68,6 +75,8 @@ export function ProjectAuthTab(props: ProjectAuthTabProps) {
 
   const [draftMode, setDraftMode] = createSignal<ProjectAuthMode>('public');
   const [draftConfig, setDraftConfig] = createSignal<ProjectAuthOidcConfig>(EMPTY_CONFIG);
+  const [draftAuthorizationParams, setDraftAuthorizationParams] = createSignal('');
+  const [draftSessionLifetime, setDraftSessionLifetime] = createSignal(String(DEFAULT_SESSION_LIFETIME_DAYS));
   const [draftBypassPaths, setDraftBypassPaths] = createSignal<string[]>([]);
   const [draftProviderId, setDraftProviderId] = createSignal<string | null>(null);
   const [draftProviderForward, setDraftProviderForward] = createSignal(false);
@@ -80,6 +89,8 @@ export function ProjectAuthTab(props: ProjectAuthTabProps) {
     if (!data) return;
     setDraftMode(data.mode);
     setDraftConfig(data.config ?? EMPTY_CONFIG);
+    setDraftAuthorizationParams(formatAuthorizationParams(data.config?.authorizationParams));
+    setDraftSessionLifetime(String(data.config?.sessionLifetimeDays ?? DEFAULT_SESSION_LIFETIME_DAYS));
     setDraftBypassPaths(data.bypassAuthPaths ?? []);
     setDraftProviderId(data.signInProviderId ?? null);
     setDraftProviderForward(data.mode === 'provider' && (data.config?.forwardAccessToken ?? false));
@@ -118,6 +129,16 @@ export function ProjectAuthTab(props: ProjectAuthTabProps) {
   const dirty = createMemo(() => {
     if (draftMode() !== serverMode()) return true;
     if (draftMode() === 'manual' && !configsEqual(draftConfig(), serverConfig())) return true;
+    if (
+      draftMode() === 'manual' &&
+      draftAuthorizationParams().trim() !== formatAuthorizationParams(serverConfig().authorizationParams)
+    )
+      return true;
+    if (
+      draftMode() === 'manual' &&
+      draftSessionLifetime().trim() !== String(serverConfig().sessionLifetimeDays ?? DEFAULT_SESSION_LIFETIME_DAYS)
+    )
+      return true;
     if (draftMode() === 'provider' && draftProviderId() !== serverProviderId()) return true;
     if (draftMode() === 'provider' && draftProviderForward() !== serverProviderForward()) return true;
     if (draftMode() !== 'public' && !arraysEqual(draftBypassPaths(), serverBypassPaths())) return true;
@@ -126,7 +147,14 @@ export function ProjectAuthTab(props: ProjectAuthTabProps) {
 
   const serverHasExistingConfig = () => query.data?.mode === 'manual';
   const error = createMemo(() =>
-    validationError(draftMode(), draftConfig(), serverHasExistingConfig(), draftProviderId())
+    validationError(
+      draftMode(),
+      draftConfig(),
+      draftAuthorizationParams(),
+      draftSessionLifetime(),
+      serverHasExistingConfig(),
+      draftProviderId()
+    )
   );
 
   const requestSave = () => {
@@ -152,6 +180,16 @@ export function ProjectAuthTab(props: ProjectAuthTabProps) {
     tabs?.openTab('users');
   };
 
+  const manualAuthorizationParams = () => {
+    const parsed = parseAuthorizationParams(draftAuthorizationParams());
+    return 'params' in parsed ? parsed.params : {};
+  };
+
+  const manualSessionLifetimeDays = () => {
+    const parsed = parseSessionLifetimeDays(draftSessionLifetime());
+    return 'days' in parsed ? parsed.days : DEFAULT_SESSION_LIFETIME_DAYS;
+  };
+
   const confirmSave = () => {
     const mode = draftMode();
     const turnedOnAppUsers = mode === 'app_users' && serverMode() !== 'app_users';
@@ -161,7 +199,11 @@ export function ProjectAuthTab(props: ProjectAuthTabProps) {
         signInProviderId: mode === 'provider' ? (draftProviderId() ?? undefined) : undefined,
         config:
           mode === 'manual'
-            ? draftConfig()
+            ? {
+                ...draftConfig(),
+                authorizationParams: manualAuthorizationParams(),
+                sessionLifetimeDays: manualSessionLifetimeDays(),
+              }
             : mode === 'provider'
               ? { forwardAccessToken: draftProviderForward() }
               : undefined,
@@ -231,6 +273,10 @@ export function ProjectAuthTab(props: ProjectAuthTabProps) {
             <OidcForm
               value={draftConfig()}
               onChange={setDraftConfig}
+              authorizationParams={draftAuthorizationParams()}
+              onAuthorizationParamsChange={setDraftAuthorizationParams}
+              sessionLifetimeDays={draftSessionLifetime()}
+              onSessionLifetimeDaysChange={setDraftSessionLifetime}
               disabled={props.disabled || mutation.isPending}
               secretAlreadySet={serverHasExistingConfig()}
               callbackUrls={query.data?.callbackUrls}

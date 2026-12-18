@@ -8,7 +8,13 @@ vi.mock('../../src/common/k8s-client', () => ({ loadKubeConfig: () => ({ makeApi
 
 const ENV = { id: 'env-a', shortId: 'enva00000000' };
 const oidc = { clientId: 'client', clientSecret: 'secret', discoveryUrl: 'https://issuer.example' };
-const provider = { id: '7d1c2c4e-1b8e-4d0a-9a51-2f6a2c0f9d11', scope: 'openid', ...oidc };
+const provider = {
+  id: '7d1c2c4e-1b8e-4d0a-9a51-2f6a2c0f9d11',
+  scope: 'openid',
+  authorizationParams: {},
+  sessionLifetimeDays: 7,
+  ...oidc,
+};
 
 function service() {
   return new ProjectAuthService(

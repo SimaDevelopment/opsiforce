@@ -1,0 +1,47 @@
+import { BadRequestException } from '@nestjs/common';
+
+export type AuthorizationParams = Record<string, string>;
+
+const MAX_PARAMS = 10;
+const MAX_VALUE_LENGTH = 512;
+const KEY_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
+const VALUE_PATTERN = /^[^\s\p{Cc}]+$/u;
+
+const RESERVED_KEYS = new Set([
+  'response_type',
+  'client_id',
+  'redirect_uri',
+  'state',
+  'scope',
+  'resource',
+  'nonce',
+  'code_challenge',
+  'code_challenge_method',
+]);
+
+export function normalizeAuthorizationParams(raw: unknown): AuthorizationParams {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new BadRequestException('authorizationParams must be an object of parameter names to values');
+  }
+  const entries = Object.entries(raw).map(([key, value]) => [key.trim(), value] as const);
+  if (entries.length > MAX_PARAMS) {
+    throw new BadRequestException(`At most ${MAX_PARAMS} sign-in parameters are allowed`);
+  }
+  const params: AuthorizationParams = {};
+  for (const [key, value] of entries) {
+    if (!KEY_PATTERN.test(key)) {
+      throw new BadRequestException(`Sign-in parameter name "${key}" may only use letters, digits, _, . and -`);
+    }
+    if (RESERVED_KEYS.has(key.toLowerCase())) {
+      throw new BadRequestException(`Sign-in parameter "${key}" is set by the platform and cannot be overridden`);
+    }
+    if (typeof value !== 'string' || !VALUE_PATTERN.test(value) || value.length > MAX_VALUE_LENGTH) {
+      throw new BadRequestException(
+        `Sign-in parameter "${key}" needs a value of up to ${MAX_VALUE_LENGTH} characters without spaces`
+      );
+    }
+    params[key] = value;
+  }
+  return params;
+}

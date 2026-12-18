@@ -18,6 +18,8 @@ import {
   OIDC_CALLBACK_PATH,
   type AppAuthRouteTarget,
 } from './app-auth-route';
+import { normalizeAuthorizationParams } from './authorization-params';
+import { normalizeSessionLifetimeDays, sessionCookieMaxAge, sessionLifetimeDaysOf } from './session-lifetime';
 import type { SignInProviderConnection } from '../sign-in-provider/sign-in-provider.types';
 import { ProjectAuthOidcConfig } from './project.types';
 
@@ -54,8 +56,9 @@ interface TraefikOidcPluginSpec {
   PostLogoutRedirectUri?: string;
   CookieNamePrefix?: string;
   Scopes?: string[];
+  AuthorizationParams?: Record<string, string>;
   Authorization?: { AssertClaims: TraefikOidcAssertClaim[]; CheckOnEveryRequest?: boolean };
-  SessionCookie?: { Secure: boolean; Domain?: string };
+  SessionCookie?: { Secure: boolean; Domain?: string; MaxAge?: number };
   Headers?: Array<{ Name: string; Value: string }>;
   BypassAuthenticationRule?: string;
 }
@@ -150,7 +153,10 @@ export function signInOnEachHost(environmentMiddleware: unknown) {
   const onEachHost: TraefikOidcPluginSpec = {
     ...plugin,
     CallbackUri: OIDC_CALLBACK_PATH,
-    SessionCookie: { Secure: true },
+    SessionCookie: {
+      Secure: true,
+      ...(plugin.SessionCookie?.MaxAge ? { MaxAge: plugin.SessionCookie.MaxAge } : {}),
+    },
   };
   return { plugin: { [OIDC_PLUGIN]: onEachHost } };
 }
@@ -206,8 +212,17 @@ export class ProjectAuthService {
       Provider: provider,
       CallbackUri: extras.signIn?.callbackUri ?? OIDC_CALLBACK_PATH,
       Scopes: (config.scope ?? 'openid profile email').split(/\s+/).filter(Boolean),
-      SessionCookie: extras.signIn ? { Secure: true, Domain: extras.signIn.cookieDomain } : { Secure: true },
+      SessionCookie: {
+        Secure: true,
+        ...(extras.signIn ? { Domain: extras.signIn.cookieDomain } : {}),
+        ...(config.sessionLifetimeDays ? { MaxAge: sessionCookieMaxAge(config.sessionLifetimeDays) } : {}),
+      },
     };
+
+    const authorizationParams = normalizeAuthorizationParams(config.authorizationParams);
+    if (Object.keys(authorizationParams).length > 0) {
+      plugin.AuthorizationParams = authorizationParams;
+    }
 
     if (extras.signIn) {
       plugin.CookieNamePrefix = extras.signIn.cookieNamePrefix;
@@ -287,6 +302,8 @@ export class ProjectAuthService {
         clientId: plugin.Provider.ClientId,
         discoveryUrl: plugin.Provider.Url ? `${plugin.Provider.Url}/.well-known/openid-configuration` : undefined,
         scope: plugin.Scopes?.join(' '),
+        authorizationParams: plugin.AuthorizationParams ?? {},
+        sessionLifetimeDays: sessionLifetimeDaysOf(plugin.SessionCookie?.MaxAge),
         forwardAccessToken: plugin.Headers?.some((h) => h.Name === 'X-Opsiforce-Access-Token') ?? false,
       },
       bypassAuthPaths: pathsFromBypassRule(plugin.BypassAuthenticationRule),
@@ -303,7 +320,10 @@ export class ProjectAuthService {
   }
 
   async apply(env: AppAuthRouteTarget, config: ProjectAuthOidcConfig, bypassAuthPaths?: string[]): Promise<void> {
-    const effectiveConfig = await this.preserveClientSecret(env.id, config);
+    const effectiveConfig = {
+      ...(await this.preserveClientSecret(env.id, config)),
+      sessionLifetimeDays: normalizeSessionLifetimeDays(config.sessionLifetimeDays),
+    };
     const extras: MiddlewareExtras = {
       headers: this.validatedAppHeaders(env.id, config.forwardAccessToken, bypassAuthPaths),
       bypassAuthPaths,
@@ -389,6 +409,8 @@ export class ProjectAuthService {
       clientSecret: provider.clientSecret,
       discoveryUrl: provider.discoveryUrl,
       scope: provider.scope,
+      authorizationParams: provider.authorizationParams,
+      sessionLifetimeDays: provider.sessionLifetimeDays,
     };
   }
 
