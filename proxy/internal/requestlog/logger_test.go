@@ -152,3 +152,43 @@ func TestLoggerPausesADirectoryWhoseFileIsLockedWithoutStallingOthers(t *testing
 		t.Fatalf("expected the other directory to keep logging, got %v", got)
 	}
 }
+
+func TestLoggerWritesToAReplacedFileDuringAPause(t *testing.T) {
+	root := t.TempDir()
+	locked, other := "projects/locked", "projects/other"
+	lockedPath := filepath.Join(root, locked, "data", "database.db")
+	otherPath := filepath.Join(root, other, "data", "database.db")
+
+	logger := New(root, 8)
+	logger.Log(locked, Entry{Method: "GET", URL: "/before-lock", Status: 200})
+	waitForURL(t, lockedPath, "/before-lock")
+
+	db, err := sql.Open("sqlite", lockedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lock, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lock.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+
+	logger.Log(locked, Entry{Method: "GET", URL: "/during-lock", Status: 200})
+	logger.Log(other, Entry{Method: "GET", URL: "/other-during-lock", Status: 200})
+	waitForURLWithin(t, otherPath, "/other-during-lock", 10*time.Second)
+
+	if err := os.Rename(lockedPath, lockedPath+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	logger.Log(locked, Entry{Method: "GET", URL: "/after-replace", Status: 200})
+	if err := logger.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := urlsIn(t, lockedPath); len(got) != 1 || got[0] != "/after-replace" {
+		t.Fatalf("expected the replacement file to receive /after-replace, got %v", got)
+	}
+}

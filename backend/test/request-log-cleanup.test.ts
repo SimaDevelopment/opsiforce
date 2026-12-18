@@ -4,12 +4,25 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { ConfigService } from '@nestjs/config';
 import type { Job } from 'bullmq';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import {
   REQUEST_LOG_CLEANUP_BATCH_SIZE,
   RequestLogCleanupProcessor,
 } from '../src/cleanup/request-log-cleanup.processor';
 import { createDomainTestingModule, type DomainTestHarness } from './support/domain';
+
+const volume = vi.hoisted(() => ({ nearlyFull: false }));
+
+vi.mock('fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  return {
+    ...actual,
+    statfs: async (target: string) => {
+      const stats = await actual.statfs(target);
+      return volume.nearlyFull ? { ...stats, bavail: 0 } : stats;
+    },
+  };
+});
 
 let harness: DomainTestHarness;
 let storageMountPath: string;
@@ -122,4 +135,21 @@ it('gives the deleted space of an incremental request log back', async () => {
   expect(pragma(database, 'freelist_count')).toBe(0);
   expect(pragma(database, 'page_count')).toBeLessThan(pagesBefore / 100);
   database.close();
+});
+
+it('defers converting an older request log when the volume lacks room for it', async () => {
+  const database = await requestLogOfNewProject(APP_REQUESTS);
+  fillWithExpiredRequests(database);
+  const location = database.location() as string;
+  database.close();
+  volume.nearlyFull = true;
+
+  await runCleanup().finally(() => {
+    volume.nearlyFull = false;
+  });
+
+  const cleaned = new DatabaseSync(location);
+  expect(cleaned.prepare('SELECT COUNT(*) AS count FROM app_requests').get()).toEqual({ count: 0 });
+  expect(pragma(cleaned, 'auto_vacuum')).toBe(0);
+  cleaned.close();
 });

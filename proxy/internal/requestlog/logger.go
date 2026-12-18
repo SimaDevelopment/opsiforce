@@ -45,6 +45,11 @@ type task struct {
 	entry     Entry
 }
 
+type pause struct {
+	until time.Time
+	file  os.FileInfo
+}
+
 type cachedDB struct {
 	db       *sql.DB
 	path     string
@@ -104,7 +109,7 @@ func (l *Logger) run() {
 
 	cache := make(map[string]*cachedDB)
 	lastFailure := make(map[string]string)
-	pausedUntil := make(map[string]time.Time)
+	paused := make(map[string]pause)
 
 	for {
 		select {
@@ -114,14 +119,17 @@ func (l *Logger) run() {
 				return
 			}
 
-			if time.Now().Before(pausedUntil[task.directory]) {
+			path := databasePath(l.rootPath, task.directory)
+			if p, ok := paused[task.directory]; ok && p.holds(path) {
 				continue
 			}
-			delete(pausedUntil, task.directory)
+			delete(paused, task.directory)
 
 			err := l.handleTask(cache, task)
 			if isBusy(err) {
-				pausedUntil[task.directory] = time.Now().Add(busyPause)
+				if file, statErr := os.Stat(path); statErr == nil {
+					paused[task.directory] = pause{until: time.Now().Add(busyPause), file: file}
+				}
 			}
 			reportFailure(lastFailure, task.directory, err)
 		case <-ticker.C:
@@ -161,6 +169,15 @@ func (l *Logger) handleTask(cache map[string]*cachedDB, task task) error {
 	return nil
 }
 
+func (p pause) holds(path string) bool {
+	current, err := os.Stat(path)
+	return time.Now().Before(p.until) && err == nil && os.SameFile(p.file, current)
+}
+
+func databasePath(rootPath, directory string) string {
+	return filepath.Join(rootPath, directory, "data", "database.db")
+}
+
 func (c *cachedDB) stillAtPath() bool {
 	current, err := os.Stat(c.path)
 	return err == nil && os.SameFile(c.file, current)
@@ -197,7 +214,7 @@ func getOrOpen(rootPath string, cache map[string]*cachedDB, directory string) (*
 		return existing, nil
 	}
 
-	dbPath := filepath.Join(rootPath, directory, "data", "database.db")
+	dbPath := databasePath(rootPath, directory)
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil, err
 	}

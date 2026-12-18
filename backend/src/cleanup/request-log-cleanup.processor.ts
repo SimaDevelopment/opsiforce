@@ -2,17 +2,13 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Job } from 'bullmq';
-import { access } from 'fs/promises';
+import { access, statfs } from 'fs/promises';
 import path from 'path';
 import { setTimeout as sleep } from 'timers/promises';
 import type { Database } from 'sqlite';
 import { db } from '../../db';
 import { projectEnvironments } from '../../db/schema';
-import {
-  environmentDatabasePath,
-  openDatabaseFile,
-  type SqlitePragmaProfile,
-} from '../common/environment-database';
+import { environmentDatabasePath, openDatabaseFile, type SqlitePragmaProfile } from '../common/environment-database';
 
 export const REQUEST_LOG_CLEANUP_QUEUE = 'request-log-cleanup';
 
@@ -21,6 +17,7 @@ export const REQUEST_LOG_CLEANUP_BATCH_SIZE = 1000;
 const REQUEST_LOG_CLEANUP_BATCH_PAUSE_MS = 25;
 const REQUEST_LOG_RECLAIM_BATCH_PAGES = 1000;
 const INCREMENTAL_AUTO_VACUUM = 2;
+const VACUUM_VOLUME_HEADROOM_SHARE = 0.1;
 const REQUEST_LOG_DATABASE_FILE = 'database.db';
 const REQUEST_LOG_PRAGMAS: SqlitePragmaProfile = { busyTimeoutMs: 5000 };
 
@@ -147,11 +144,29 @@ async function reclaimFreePages(connection: Database, dbPath: string): Promise<n
       await sleep(REQUEST_LOG_CLEANUP_BATCH_PAUSE_MS);
     }
   } else {
+    await assertVacuumFits(connection, dbPath);
     await connection.exec(`PRAGMA temp_store_directory = '${path.dirname(dbPath).replaceAll("'", "''")}'`);
-    await connection.exec('PRAGMA auto_vacuum = INCREMENTAL');
-    await connection.exec('VACUUM');
+    try {
+      await connection.exec('PRAGMA auto_vacuum = INCREMENTAL');
+      await connection.exec('VACUUM');
+    } finally {
+      await connection.exec("PRAGMA temp_store_directory = ''");
+    }
   }
   return sizeBefore - (await fileSize(connection));
+}
+
+async function assertVacuumFits(connection: Database, dbPath: string): Promise<void> {
+  const livePages = (await pragmaValue(connection, 'page_count')) - (await pragmaValue(connection, 'freelist_count'));
+  const scratchBytes = 2 * livePages * (await pragmaValue(connection, 'page_size'));
+  const volume = await statfs(path.dirname(dbPath));
+  const freeBytes = volume.bavail * volume.bsize;
+  const headroomBytes = volume.blocks * volume.bsize * VACUUM_VOLUME_HEADROOM_SHARE;
+  if (freeBytes - scratchBytes < headroomBytes) {
+    throw new Error(
+      `conversion deferred: needs ${scratchBytes} bytes and ${Math.round(headroomBytes)} bytes of headroom, ${freeBytes} bytes free`
+    );
+  }
 }
 
 async function fileSize(connection: Database): Promise<number> {
