@@ -133,12 +133,21 @@
 }
 
 .oc-chat-only [data-component='subagent-bar'] > div {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.oc-chat-only [data-component='subagent-bar'] > button {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 50%;
   overflow: hidden;
+  justify-content: flex-start;
 }
 
 .oc-chat-only [data-component='subagent-bar'] > div > .capitalize {
   flex-shrink: 1;
-  min-width: 0;
+  min-width: 4ch;
   overflow: hidden;
   text-overflow: ellipsis;
 }
