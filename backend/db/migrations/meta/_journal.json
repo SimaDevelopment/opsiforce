@@ -729,6 +729,13 @@
       "when": 1796990243298,
       "tag": "0103_service-records-paused",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1797577081000,
+      "tag": "0104_sign-in-provider-session-settings",
+      "breakpoints": true
     }
   ]
 }

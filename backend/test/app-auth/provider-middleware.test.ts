@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { createHmac } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ProjectAuthService } from '../../src/project/project-auth.service';
+import { ProjectAuthService, signInOnEachHost } from '../../src/project/project-auth.service';
 import type { SignInProviderConnection } from '../../src/sign-in-provider/sign-in-provider.types';
 
 const kube = vi.hoisted(() => ({
@@ -25,7 +25,13 @@ const provider: SignInProviderConnection = {
   clientId: 'example-client',
   clientSecret: 'example-secret',
   scope: 'openid profile email',
+  authorizationParams: {},
+  sessionLifetimeDays: 7,
 };
+
+const SEVEN_DAYS = 7 * 24 * 60 * 60;
+
+const STAYS_SIGNED_IN = { access_type: 'offline', prompt: 'consent' };
 
 function service() {
   return new ProjectAuthService(
@@ -63,7 +69,7 @@ describe('an App protected by a Sign-in provider', () => {
     });
     expect(plugin().CallbackUri).toBe(CALLBACK);
     expect(plugin().CookieNamePrefix).toBe(`_opsiforce_sp_${PROVIDER_ID}`);
-    expect(plugin().SessionCookie).toEqual({ Secure: true, Domain: '.apps.example' });
+    expect(plugin().SessionCookie).toEqual({ Secure: true, Domain: '.apps.example', MaxAge: SEVEN_DAYS });
     expect(plugin().Scopes).toEqual(['openid', 'profile', 'email']);
     expect(plugin().Authorization).toBeUndefined();
     expect(written('IngressRoute').metadata.name).toBe('opsiforce-project-env-a');
@@ -137,6 +143,30 @@ describe('an App protected by a Sign-in provider', () => {
     expect(plugin().Headers).toContainEqual({ Name: 'X-Opsiforce-Access-Token', Value: '{{ .accessToken }}' });
   });
 
+  it("asks the identity provider for the provider's sign-in parameters, and for none by default", async () => {
+    await service().applyProvider(ENV_A, provider, false);
+    expect(plugin().AuthorizationParams).toBeUndefined();
+
+    kube.createNamespacedCustomObject.mockClear();
+    await service().applyProvider(ENV_A, { ...provider, authorizationParams: STAYS_SIGNED_IN }, false);
+    expect(plugin().AuthorizationParams).toEqual(STAYS_SIGNED_IN);
+  });
+
+  it("keeps the session cookie for the provider's lifetime, or until the browser closes when it is 0", async () => {
+    await service().applyProvider(ENV_A, { ...provider, sessionLifetimeDays: 30 }, false);
+    expect(plugin().SessionCookie.MaxAge).toBe(30 * 24 * 60 * 60);
+
+    kube.createNamespacedCustomObject.mockClear();
+    await service().applyProvider(ENV_A, { ...provider, sessionLifetimeDays: 0 }, false);
+    expect(plugin().SessionCookie).toEqual({ Secure: true, Domain: '.apps.example' });
+  });
+
+  it("gives a Custom domain's own copy of the gate the same session lifetime", async () => {
+    await service().applyProvider(ENV_A, provider, false);
+    const onEachHost = signInOnEachHost(written('Middleware'));
+    expect(onEachHost?.plugin['traefik-oidc-auth'].SessionCookie).toEqual({ Secure: true, MaxAge: SEVEN_DAYS });
+  });
+
   it('refuses token forwarding together with bypass paths', async () => {
     await expect(service().applyProvider(ENV_A, provider, true, ['/public'])).rejects.toThrow(
       'Token forwarding cannot be combined with authentication bypass paths'
@@ -151,11 +181,16 @@ describe("a Sign-in provider's callback route", () => {
     expect(plugin()).toMatchObject({
       CallbackUri: CALLBACK,
       CookieNamePrefix: `_opsiforce_sp_${PROVIDER_ID}`,
-      SessionCookie: { Secure: true, Domain: '.apps.example' },
+      SessionCookie: { Secure: true, Domain: '.apps.example', MaxAge: SEVEN_DAYS },
     });
     const route = written('IngressRoute').spec.routes[0];
     expect(route.match).toBe(`Host(\`auth.apps.example\`) && PathPrefix(\`/p/${PROVIDER_ID}/\`)`);
     expect(route.services).toEqual([{ name: 'proxy-app', namespace: 'opsiforce', port: 3002 }]);
+  });
+
+  it('sends the same sign-in parameters from the sign-in host', async () => {
+    await service().applySignInHost({ ...provider, authorizationParams: STAYS_SIGNED_IN });
+    expect(plugin().AuthorizationParams).toEqual(STAYS_SIGNED_IN);
   });
 
   it('leaves the required claim to the App, so a refused visitor gets the 403 where its Logout works', async () => {
@@ -184,6 +219,16 @@ describe("a Sign-in provider's callback route", () => {
     ]);
   });
 
+  it('keeps the sign-in parameters when a published environment clones the middleware', async () => {
+    const auth = service();
+    await auth.applyProvider(ENV_A, { ...provider, authorizationParams: STAYS_SIGNED_IN }, false);
+    const original = plugin();
+    kube.createNamespacedCustomObject.mockClear();
+    kube.getNamespacedCustomObject.mockResolvedValue({ spec: { plugin: { 'traefik-oidc-auth': original } } });
+    await auth.inheritAuth('env-a', ENV_B);
+    expect(plugin().AuthorizationParams).toEqual(STAYS_SIGNED_IN);
+  });
+
   it('stays the callback when a published environment clones the middleware', async () => {
     const auth = service();
     await auth.applyProvider(ENV_A, provider, false);
@@ -194,5 +239,103 @@ describe("a Sign-in provider's callback route", () => {
     expect(written('Middleware').metadata.name).toBe('opsiforce-project-env-b-oidc');
     expect(plugin().CallbackUri).toBe(CALLBACK);
     expect(plugin().CookieNamePrefix).toBe(`_opsiforce_sp_${PROVIDER_ID}`);
+  });
+});
+
+describe('an App protected by its own identity provider (manual)', () => {
+  const manual = {
+    clientId: 'example-client',
+    clientSecret: 'example-secret',
+    discoveryUrl: 'https://id.example-org.com/.well-known/openid-configuration',
+  };
+
+  it('sends a space-separated value, such as a list of authentication contexts, as one parameter', async () => {
+    await service().apply(ENV_A, {
+      ...manual,
+      authorizationParams: { acr_values: 'urn:example:mfa urn:example:password' },
+    });
+    expect(plugin().AuthorizationParams).toEqual({ acr_values: 'urn:example:mfa urn:example:password' });
+  });
+
+  it('keeps a parameter named like an object property as its own entry', async () => {
+    await service().apply(ENV_A, {
+      ...manual,
+      authorizationParams: JSON.parse('{"__proto__":"x","hd":"example.org"}'),
+    });
+    expect(Object.entries(plugin().AuthorizationParams)).toEqual([
+      ['__proto__', 'x'],
+      ['hd', 'example.org'],
+    ]);
+  });
+
+  it('sends the sign-in parameters its owner set and reads them back', async () => {
+    const auth = service();
+    await auth.apply(ENV_A, { ...manual, authorizationParams: STAYS_SIGNED_IN });
+    expect(plugin().AuthorizationParams).toEqual(STAYS_SIGNED_IN);
+
+    kube.getNamespacedCustomObject.mockResolvedValue(written('Middleware'));
+    expect((await auth.getConfig('env-a')).config?.authorizationParams).toEqual(STAYS_SIGNED_IN);
+  });
+
+  it('keeps visitors signed in for 7 days unless its owner sets another lifetime, and reads it back', async () => {
+    const auth = service();
+    await auth.apply(ENV_A, manual);
+    expect(plugin().SessionCookie).toEqual({ Secure: true, MaxAge: SEVEN_DAYS });
+
+    kube.createNamespacedCustomObject.mockClear();
+    await auth.apply(ENV_A, { ...manual, sessionLifetimeDays: 1 });
+    kube.getNamespacedCustomObject.mockResolvedValue(written('Middleware'));
+    expect((await auth.getConfig('env-a')).config?.sessionLifetimeDays).toBe(1);
+  });
+
+  it('keeps the stored sign-in parameters and lifetime when a later save leaves them out', async () => {
+    const auth = service();
+    await auth.apply(ENV_A, { ...manual, authorizationParams: STAYS_SIGNED_IN, sessionLifetimeDays: 0 });
+    kube.getNamespacedCustomObject.mockResolvedValue(written('Middleware'));
+
+    kube.createNamespacedCustomObject.mockClear();
+    await auth.apply(ENV_A, { ...manual, scope: 'openid email' });
+    expect(plugin().AuthorizationParams).toEqual(STAYS_SIGNED_IN);
+    expect(plugin().SessionCookie).toEqual({ Secure: true });
+
+    kube.getNamespacedCustomObject.mockResolvedValue(written('Middleware'));
+    kube.createNamespacedCustomObject.mockClear();
+    await auth.apply(ENV_A, { ...manual, authorizationParams: {}, sessionLifetimeDays: 3 });
+    expect(plugin().AuthorizationParams).toBeUndefined();
+    expect(plugin().SessionCookie).toEqual({ Secure: true, MaxAge: 3 * 24 * 60 * 60 });
+  });
+
+  it("starts a gate switched over from a Sign-in provider at 7 days, not at the provider's settings", async () => {
+    const auth = service();
+    await auth.applyProvider(
+      ENV_A,
+      { ...provider, authorizationParams: STAYS_SIGNED_IN, sessionLifetimeDays: 0 },
+      false
+    );
+    kube.getNamespacedCustomObject.mockResolvedValue(written('Middleware'));
+    kube.createNamespacedCustomObject.mockClear();
+    await auth.apply(ENV_A, manual);
+    expect(plugin().AuthorizationParams).toBeUndefined();
+    expect(plugin().SessionCookie).toEqual({ Secure: true, MaxAge: SEVEN_DAYS });
+  });
+
+  it.each([-1, 1.5, 91, '7'])('refuses a session lifetime of %j days', async (sessionLifetimeDays) => {
+    await expect(
+      service().apply(ENV_A, { ...manual, sessionLifetimeDays: sessionLifetimeDays as number })
+    ).rejects.toThrow('Session lifetime');
+  });
+
+  it.each([
+    [{ redirect_uri: 'https://elsewhere.example' }, 'set by the platform'],
+    [{ Scope: 'openid' }, 'set by the platform'],
+    [{ code_challenge: 'x' }, 'set by the platform'],
+    [{ response_mode: 'form_post' }, 'set by the platform'],
+    [{ prompt: 'login\nconsent' }, 'without line breaks'],
+    [{ prompt: '   ' }, 'without line breaks'],
+    [{ 'bad key': 'x' }, 'may only use'],
+    [Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`p${i}`, 'x'])), 'At most 10'],
+  ])('refuses %j', async (authorizationParams, message) => {
+    await expect(service().apply(ENV_A, { ...manual, authorizationParams })).rejects.toThrow(message);
+    expect(kube.createNamespacedCustomObject).not.toHaveBeenCalled();
   });
 });

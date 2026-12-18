@@ -188,6 +188,8 @@ export interface ProjectAuthOidcConfig {
   clientSecret?: string;
   discoveryUrl?: string;
   scope?: string;
+  authorizationParams?: Record<string, string>;
+  sessionLifetimeDays?: number;
 }
 
 export type ProjectAuthMode = 'public' | 'manual' | 'provider' | 'app_users';

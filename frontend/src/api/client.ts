@@ -229,6 +229,8 @@ export interface ProjectAuthOidcConfig {
   clientSecret?: string;
   discoveryUrl?: string;
   scope?: string;
+  authorizationParams?: Record<string, string>;
+  sessionLifetimeDays?: number;
 }
 
 export interface ProjectAuthResponse {

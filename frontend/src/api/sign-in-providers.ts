@@ -11,6 +11,8 @@ export interface SignInProvider {
   requiredClaimName: string | null;
   requiredClaimValues: string[];
   groupsClaim: string | null;
+  authorizationParams: Record<string, string>;
+  sessionLifetimeDays: number;
   redirectUri: string;
   environmentCount: number;
   createdAt: string;
@@ -31,6 +33,8 @@ export interface SaveSignInProviderDto {
   requiredClaimName?: string | null;
   requiredClaimValues?: string[];
   groupsClaim?: string | null;
+  authorizationParams?: Record<string, string>;
+  sessionLifetimeDays?: number;
 }
 
 export const signInProviderKeys = {

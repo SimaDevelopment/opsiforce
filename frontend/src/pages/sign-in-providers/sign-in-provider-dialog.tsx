@@ -9,6 +9,10 @@ import {
 } from '~/api/sign-in-providers';
 import { CopyValue } from '~/components/copy-value';
 import { FieldWithTooltip, TextInput } from '~/components/project-auth/field-with-tooltip';
+import { SignInParametersField } from '~/components/project-auth/sign-in-parameters-field';
+import { SessionLifetimeField } from '~/components/project-auth/session-lifetime-field';
+import { DEFAULT_SESSION_LIFETIME_DAYS, parseSessionLifetimeDays } from '~/lib/session-lifetime';
+import { formatAuthorizationParams, parseAuthorizationParams } from '~/lib/authorization-params';
 import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '~/components/ui/dialog';
 
@@ -20,6 +24,8 @@ interface Draft {
   clientId: string;
   clientSecret: string;
   scope: string;
+  authorizationParams: string;
+  sessionLifetimeDays: string;
   requiredClaimName: string;
   requiredClaimValues: string;
   groupsClaim: string;
@@ -32,6 +38,8 @@ function draftOf(provider: SignInProvider | null): Draft {
     clientId: provider?.clientId ?? '',
     clientSecret: '',
     scope: provider?.scope ?? DEFAULT_SCOPE,
+    authorizationParams: formatAuthorizationParams(provider?.authorizationParams),
+    sessionLifetimeDays: String(provider?.sessionLifetimeDays ?? DEFAULT_SESSION_LIFETIME_DAYS),
     requiredClaimName: provider?.requiredClaimName ?? '',
     requiredClaimValues: provider?.requiredClaimValues.join(', ') ?? '',
     groupsClaim: provider?.groupsClaim ?? '',
@@ -45,7 +53,11 @@ function claimValuesOf(raw: string): string[] {
     .filter(Boolean);
 }
 
-function payloadOf(draft: Draft): SaveSignInProviderDto {
+function payloadOf(
+  draft: Draft,
+  authorizationParams: Record<string, string>,
+  sessionLifetimeDays: number
+): SaveSignInProviderDto {
   const claimName = draft.requiredClaimName.trim();
   return {
     name: draft.name.trim(),
@@ -53,6 +65,8 @@ function payloadOf(draft: Draft): SaveSignInProviderDto {
     clientId: draft.clientId.trim(),
     ...(draft.clientSecret.trim() ? { clientSecret: draft.clientSecret.trim() } : {}),
     scope: draft.scope.trim(),
+    authorizationParams,
+    sessionLifetimeDays,
     requiredClaimName: claimName || null,
     requiredClaimValues: claimName ? claimValuesOf(draft.requiredClaimValues) : [],
     groupsClaim: draft.groupsClaim.trim() || null,
@@ -116,6 +130,10 @@ export function SignInProviderDialog(props: {
     if (!draft.discoveryUrl.trim()) return 'Issuer or discovery URL is required';
     if (!draft.clientId.trim()) return 'Client ID is required';
     if (!editing() && !draft.clientSecret.trim()) return 'Client secret is required';
+    const params = parseAuthorizationParams(draft.authorizationParams);
+    if ('error' in params) return params.error;
+    const lifetime = parseSessionLifetimeDays(draft.sessionLifetimeDays);
+    if ('error' in lifetime) return lifetime.error;
     return null;
   };
 
@@ -140,7 +158,10 @@ export function SignInProviderDialog(props: {
       setError(problem);
       return;
     }
-    const dto = payloadOf(draft);
+    const params = parseAuthorizationParams(draft.authorizationParams);
+    const lifetime = parseSessionLifetimeDays(draft.sessionLifetimeDays);
+    if ('error' in params || 'error' in lifetime) return;
+    const dto = payloadOf(draft, params.params, lifetime.days);
     const provider = props.provider;
     if (provider) update.mutate({ id: provider.id, dto }, { onSuccess: onSaved, onError: onFailed });
     else create.mutate(dto, { onSuccess: onSaved, onError: onFailed });
@@ -215,6 +236,15 @@ export function SignInProviderDialog(props: {
                 Space-separated and must include <Code>openid</Code>. Left empty, it is <Code>{DEFAULT_SCOPE}</Code>.
               </Hint>
             </FieldWithTooltip>
+            <SignInParametersField
+              value={draft.authorizationParams}
+              onInput={(authorizationParams) => change({ authorizationParams })}
+              discoveryUrl={draft.discoveryUrl}
+            />
+            <SessionLifetimeField
+              value={draft.sessionLifetimeDays}
+              onInput={(sessionLifetimeDays) => change({ sessionLifetimeDays })}
+            />
           </FormSection>
 
           <FormSection

@@ -13,7 +13,7 @@ adrs: [0097]
 ### Registering a provider
 
 - Settings, Sign-in providers lists the [Organization](../../GLOSSARY.md)'s [Sign-in providers](../../GLOSSARY.md) and adds, edits and deletes them. The section and every route behind it except the list of names need `can_manage_tenant_sign_in_providers` ([Permissions](permissions.md)).
-- A provider holds a name unique in the Organization, the issuer or discovery URL (`/.well-known/openid-configuration` is appended when missing), the client ID and the scopes, which must include `openid`. Its client secret is sealed with the platform's secret key and never returned by any route.
+- A provider holds a name unique in the Organization, the issuer or discovery URL (`/.well-known/openid-configuration` is appended when missing), the client ID and the scopes, which must include `openid`. Its client secret is sealed with the platform's secret key and never returned by any route. Its sign-in parameters and session lifetime decide how long visitors stay signed in ([App sign-in sessions](../projects/app-sign-in-sessions.md)).
 - An optional required claim names an ID-token claim, such as `groups`, `cognito:groups`, `realm_access.roles` or `https://example.com/roles`, with the values any one of which lets a visitor in, or none, meaning the claim only has to exist. Without one, everyone the identity provider signs in gets through, and the dialog warns about it.
 - An optional groups claim, written the same way, names the claim whose values every App receives as the visitor's groups, for permissions inside the App.
 - A claim name with a `:` or `/`, such as `cognito:groups` or `https://example.com/roles`, is one claim. Any other name is a dotted path through nested claims, so `resource_access.example-org-apps.roles` reaches a Keycloak client's roles.
@@ -40,9 +40,8 @@ adrs: [0097]
 - When an Organization has no Sign-in provider, the App Auth dialog says an admin adds one under Settings, and the mode cannot be saved.
 - When a provider id belongs to another Organization, choosing or editing it answers not found.
 - When the identity provider doesn't allow the provider's redirect URI, every App using it fails with the identity provider's redirect URI error until its admin adds it.
-- When a visitor signs out of one App, they are signed out of every App that uses the same provider.
+- When a visitor signs out of one App on the apps domain, they are signed out of every App there that uses the same provider, but not of a Custom domain, which holds its own session.
 - When the identity provider doesn't allow the redirect URI as a post-logout redirect URI, signing out stops at the identity provider's redirect URI error.
-- When the identity provider publishes no end-session endpoint, as Google does, the App's `/logout` does not sign the visitor out.
 - When a script on another origin, such as another App, sends a credentialed request to a signed-in App, the answer carries no CORS permission, so the script cannot read it. A WebSocket it opens to a signed-in App is refused before reaching the App, since browsers apply no CORS to an upgrade.
 - When an [Agent Caller](../../GLOSSARY.md) calls a Sign-in provider route, it is refused.
 - When a client ID or client secret is written whole as `${NAME}` or `${file:/path}`, saving is refused ([Environments](../projects/environments.md)).
@@ -62,6 +61,7 @@ adrs: [0097]
 ## Related
 
 - [Environments](../projects/environments.md) — App Auth per environment and how publish seeds it.
+- [App sign-in sessions](../projects/app-sign-in-sessions.md) — how long a visitor stays signed in, renewal and signing out.
 - [Token forwarding](../projects/token-forwarding.md) — what an App receives with the visitor's access token.
 - [Permissions](permissions.md) — who may register providers and who may choose them.
 - [Settings](settings.md) — the section's place in the Settings sidebar list.

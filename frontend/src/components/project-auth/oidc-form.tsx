@@ -2,12 +2,14 @@ import { For, Show, createSignal } from 'solid-js';
 import type { ProjectAuthOidcConfig } from '~/api/client';
 import { Check, Copy } from '~/components/icons';
 import { FieldWithTooltip, TextInput } from './field-with-tooltip';
+import { SignInParametersField } from './sign-in-parameters-field';
+import { SessionLifetimeField } from './session-lifetime-field';
 
 type FieldKey = keyof ProjectAuthOidcConfig;
 type InputType = 'text' | 'password' | 'url';
 
 interface FieldDef {
-  key: Exclude<FieldKey, 'assertClaims' | 'forwardAccessToken'>;
+  key: Exclude<FieldKey, 'forwardAccessToken' | 'authorizationParams' | 'sessionLifetimeDays'>;
   label: string;
   tooltip: string;
   required?: boolean;
@@ -53,6 +55,10 @@ const FIELDS: FieldDef[] = [
 export interface OidcFormProps {
   value: ProjectAuthOidcConfig;
   onChange: (next: ProjectAuthOidcConfig) => void;
+  authorizationParams: string;
+  onAuthorizationParamsChange: (next: string) => void;
+  sessionLifetimeDays: string;
+  onSessionLifetimeDaysChange: (next: string) => void;
   disabled?: boolean;
   secretAlreadySet?: boolean;
   callbackUrls?: string[];
@@ -101,6 +107,19 @@ export function OidcForm(props: OidcFormProps) {
           <For each={right}>{renderField}</For>
         </div>
       </form>
+
+      <SignInParametersField
+        value={props.authorizationParams}
+        onInput={props.onAuthorizationParamsChange}
+        discoveryUrl={props.value.discoveryUrl}
+        disabled={props.disabled}
+      />
+
+      <SessionLifetimeField
+        value={props.sessionLifetimeDays}
+        onInput={props.onSessionLifetimeDaysChange}
+        disabled={props.disabled}
+      />
 
       <label class="flex items-start gap-2 text-sm">
         <input

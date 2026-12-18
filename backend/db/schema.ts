@@ -307,6 +307,8 @@ export const signInProviders = pgTable(
     requiredClaimName: text("required_claim_name"),
     requiredClaimValues: jsonb("required_claim_values").$type<string[]>().notNull().default([]),
     groupsClaim: text("groups_claim"),
+    authorizationParams: jsonb("authorization_params").$type<Record<string, string>>().notNull().default({}),
+    sessionLifetimeDays: integer("session_lifetime_days").notNull().default(7),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

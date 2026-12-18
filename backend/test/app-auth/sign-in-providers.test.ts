@@ -42,6 +42,8 @@ interface ProviderView {
   requiredClaimName: string | null;
   requiredClaimValues: string[];
   groupsClaim: string | null;
+  authorizationParams: Record<string, string>;
+  sessionLifetimeDays: number;
   environmentCount: number;
 }
 
@@ -183,6 +185,39 @@ describe('Organization sign-in providers', () => {
     const cleared = await patchProvider(admin, provider.id, { groupsClaim: '' });
     expect(cleared.json<ProviderView>()).toMatchObject({ groupsClaim: null });
     expect(groupsClaimSent()).toBeNull();
+  });
+
+  it('keeps sign-in parameters on the provider, sends them to its sign-in host, and clears them when emptied', async () => {
+    const admin = await adminOf(await createTenant(app));
+    const authorizationParams = { access_type: 'offline', prompt: 'consent' };
+    const provider = await createProvider(admin, { ...ENTRA, authorizationParams });
+    expect(provider.authorizationParams).toEqual(authorizationParams);
+    const sentToSignInHost = () => auth.callsTo('applySignInHost').at(-1)?.args.authorizationParams;
+    expect(sentToSignInHost()).toEqual(authorizationParams);
+
+    const renamed = await patchProvider(admin, provider.id, { name: 'Renamed' });
+    expect(renamed.json<ProviderView>().authorizationParams).toEqual(authorizationParams);
+
+    const cleared = await patchProvider(admin, provider.id, { authorizationParams: {} });
+    expect(cleared.json<ProviderView>().authorizationParams).toEqual({});
+    expect(sentToSignInHost()).toEqual({});
+
+    const refused = await patchProvider(admin, provider.id, { authorizationParams: { client_id: 'other' } });
+    expect(refused.statusCode).toBe(400);
+  });
+
+  it('keeps visitors signed in for 7 days by default, and for the lifetime an admin sets', async () => {
+    const admin = await adminOf(await createTenant(app));
+    const provider = await createProvider(admin);
+    expect(provider.sessionLifetimeDays).toBe(7);
+
+    const browserOnly = await patchProvider(admin, provider.id, { sessionLifetimeDays: 0 });
+    expect(browserOnly.json<ProviderView>().sessionLifetimeDays).toBe(0);
+    const renamed = await patchProvider(admin, provider.id, { name: 'Renamed' });
+    expect(renamed.json<ProviderView>().sessionLifetimeDays).toBe(0);
+
+    const refused = await patchProvider(admin, provider.id, { sessionLifetimeDays: 365 });
+    expect(refused.statusCode).toBe(400);
   });
 
   it("writes the App's plugin middleware from the provider, with the environment's own forwarding and bypass paths", async () => {

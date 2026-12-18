@@ -1,4 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
+import { normalizeAuthorizationParams } from '../project/authorization-params';
+import { normalizeSessionLifetimeDays } from '../project/session-lifetime';
 import type { SaveSignInProviderDto } from './sign-in-provider.types';
 
 const DISCOVERY_SUFFIX = '/.well-known/openid-configuration';
@@ -13,6 +15,8 @@ export interface SignInProviderFields {
   requiredClaimName: string | null;
   requiredClaimValues: string[];
   groupsClaim: string | null;
+  authorizationParams: Record<string, string>;
+  sessionLifetimeDays: number;
 }
 
 function normalizeDiscoveryUrl(raw: string): string {
@@ -92,5 +96,13 @@ export function signInProviderFields(
     ...claim,
     groupsClaim:
       dto.groupsClaim !== undefined ? normalizeGroupsClaim(dto.groupsClaim) : (existing?.groupsClaim ?? null),
+    authorizationParams:
+      dto.authorizationParams !== undefined
+        ? normalizeAuthorizationParams(dto.authorizationParams)
+        : (existing?.authorizationParams ?? {}),
+    sessionLifetimeDays:
+      dto.sessionLifetimeDays !== undefined
+        ? normalizeSessionLifetimeDays(dto.sessionLifetimeDays)
+        : (existing?.sessionLifetimeDays ?? normalizeSessionLifetimeDays(undefined)),
   };
 }
