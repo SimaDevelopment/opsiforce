@@ -13,6 +13,10 @@
 .oc-chat-only button[aria-label='More options'],
 .oc-chat-only button[aria-label='Session details'],
 .oc-chat-only div[data-session-title] h1,
+.oc-chat-only .session-header-location > :has(> [data-slot='session-location-trigger']),
+.oc-chat-only .session-header-location > :has(> [data-slot='session-location-trigger']) + [data-slot='session-title-separator'],
+.oc-chat-only [data-slot='session-title-ancestors'] + [data-slot='session-title-separator'],
+.oc-chat-only [data-slot='session-location-bar'],
 .oc-chat-only [data-slot='session-project-trigger'],
 .oc-chat-only [data-slot='session-review-toggle'],
 .oc-chat-only [data-action='composer-attach'],
@@ -120,6 +124,37 @@
 
 @media (max-width: 639px) {
   .oc-chat-only [data-action='composer-model'] [data-component='provider-icon'] {
+    display: none;
+  }
+}
+
+.oc-chat-only [data-component='subagent-bar'] {
+  container-type: inline-size;
+}
+
+.oc-chat-only [data-component='subagent-bar'] > div {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.oc-chat-only [data-component='subagent-bar'] > button {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  justify-content: flex-start;
+}
+
+.oc-chat-only [data-component='subagent-bar'] > div > .capitalize {
+  flex-shrink: 1;
+  min-width: 4ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 480px) {
+  .oc-chat-only [data-component='subagent-bar'] [data-slot='subagent-model'],
+  .oc-chat-only [data-component='subagent-bar'] span[aria-hidden='true']:has(+ [data-slot='subagent-model']) {
     display: none;
   }
 }
