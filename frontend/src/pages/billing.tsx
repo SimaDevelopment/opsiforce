@@ -7,6 +7,7 @@ import { Wallet, Settings } from '~/components/icons';
 import { Button } from '~/components/ui/button';
 import { SettingsSection } from '~/components/settings/settings-section';
 import { ProjectSettings } from '~/components/project-settings';
+import { WebSearchUsage } from '~/components/web-search/web-search-usage';
 import { DURATION_OPTIONS, durationLabel, type BudgetConfig } from '~/constants/budget';
 import {
   NumberField,
@@ -84,7 +85,11 @@ export function BillingPage() {
 
   return (
     <>
-      <SettingsSection icon={Wallet} title="Billing" description="This organization's spend and budget.">
+      <SettingsSection
+        icon={Wallet}
+        title="Billing"
+        description="This organization's spend, budget and Web search use."
+      >
         <div class="space-y-6">
           <div class="rounded-lg border border-border p-4 space-y-3">
             <div class="flex items-center justify-between">
@@ -207,6 +212,8 @@ export function BillingPage() {
               </div>
             </Show>
           </div>
+
+          <WebSearchUsage />
         </div>
       </SettingsSection>
 

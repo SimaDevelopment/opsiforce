@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FALLBACK_APP_PORT, agentAppPort, sharedAppPort, readMergedAgentRegistry } from '../src/agent/agent-config';
@@ -153,6 +153,13 @@ describe('the inbound skills that became Service skills', () => {
 });
 
 const OBSERVER_DIRECTORY = '/opt/opsiforce/opencode-plugins/observer';
+const WEBSEARCH_DIRECTORY = '/opt/opsiforce/opencode-plugins/websearch';
+const vendoredSearchProviders = join(process.cwd(), '..', 'frontend/opencode/packages/core/src/plugin/websearch');
+const BUILT_IN_SEARCH_PROVIDERS = readdirSync(vendoredSearchProviders).flatMap(
+  (file) =>
+    readFileSync(join(vendoredSearchProviders, file), 'utf8').match(/(?<=id: ")opencode\.websearch\.[a-z-]+(?=")/g) ??
+    []
+);
 const GPT_6_MODELS = [
   'gpt-6-astra',
   'gpt-6.1-sol',
@@ -207,6 +214,7 @@ describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s'
   const config = JSON.parse(readFileSync(join(agentConfig, file), 'utf8')) as {
     plugins?: string[];
     automations?: boolean;
+    websearch?: { provider?: string };
     providers: Record<string, OpencodeProvider>;
   };
   const { openai, anthropic } = config.providers;
@@ -215,6 +223,13 @@ describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s'
     expect(openai.settings?.transport).toBe('http');
     expect(config.plugins?.filter((entry) => entry === OBSERVER_DIRECTORY)).toHaveLength(1);
     expect(config.plugins).toContain('-opencode.tools');
+  });
+
+  it('searches the web only through the Opsiforce provider, with every built-in search provider switched off', () => {
+    expect(BUILT_IN_SEARCH_PROVIDERS).not.toHaveLength(0);
+    expect(config.plugins?.filter((entry) => entry === WEBSEARCH_DIRECTORY)).toHaveLength(1);
+    expect(config.plugins).toEqual(expect.arrayContaining(BUILT_IN_SEARCH_PROVIDERS.map((id) => `-${id}`)));
+    expect(config.websearch?.provider).toBe('opsiforce');
   });
 
   it('opts the named models out of the terse verbosity default and of in-place effort updates', () => {

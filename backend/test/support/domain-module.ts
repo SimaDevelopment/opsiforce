@@ -72,6 +72,7 @@ import { WorkspaceService } from '../../src/workspace/workspace.service';
 import { BifrostService } from '../../src/bifrost/bifrost.service';
 import { BudgetChecks } from '../../src/budgets/budget-checks.service';
 import { BUDGET_CHECK_QUEUE, BUDGET_EMAIL_QUEUE } from '../../src/budgets/budgets.types';
+import { METER_EMAIL_QUEUE } from '../../src/meter/meter-email-job';
 import { Mailer } from '../../src/mail/mailer';
 import { EXTERNAL_SERVICE_DOORBELL_QUEUE } from '../../src/external-services/doorbell/doorbell.types';
 import {
@@ -168,6 +169,7 @@ const FAKED_SERVICES: { provide: InjectionToken; useClass: Type }[] = [
   { provide: getQueueToken(EXTERNAL_SERVICE_DOORBELL_QUEUE), useClass: FakeCoalescingQueue },
   { provide: getQueueToken(BUDGET_CHECK_QUEUE), useClass: FakeCoalescingQueue },
   { provide: getQueueToken(BUDGET_EMAIL_QUEUE), useClass: FakeCoalescingQueue },
+  { provide: getQueueToken(METER_EMAIL_QUEUE), useClass: FakeCoalescingQueue },
 ];
 
 export const DOMAIN_TEST_PROVIDERS: Provider[] = [

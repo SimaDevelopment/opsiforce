@@ -37,6 +37,7 @@ config:
   agentNodeSelector: {}
   agentTolerations: []
   openaiApiKey: ""
+  exaApiKey: ""
   anthropicApiKey: ""
   gotenbergUrl: ""
   bifrostProxyUrl: ""
@@ -51,6 +52,8 @@ config:
   podBrowserIgnoresHttpsErrors: false
   # Days a Call log row is kept; empty = the backend default (30). Usage counters are kept forever.
   externalServiceCallLogRetentionDays: ""
+  # Estimated US dollars per 1,000 web searches, stamped on each search when it is made; empty = the backend default (7).
+  webSearchPricePer1000Usd: ""
   mailgunApiKey: ""
   mailgunDomain: ""
   mailgunReceiveDomain: ""

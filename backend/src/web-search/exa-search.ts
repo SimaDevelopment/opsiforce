@@ -1,0 +1,129 @@
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { parseWebSearchResults, type WebSearchResult } from './web-search-result';
+
+const SEARCH_TOOL = 'web_search_exa';
+const RESULT_COUNT = 8;
+const SEARCH_TIMEOUT_MS = 20_000;
+const MAX_RESPONSE_BYTES = 256 * 1024;
+const VENDOR_FAILED = 'the search provider could not answer';
+const RATE_LIMITED = 'ai.exa/rateLimited';
+
+export class WebSearchVendorFailed extends HttpException {
+  constructor(
+    readonly code: string,
+    message = VENDOR_FAILED,
+    status = HttpStatus.BAD_GATEWAY
+  ) {
+    super(message, status);
+  }
+}
+
+export class WebSearchVendorBusy extends Error {
+  constructor(
+    readonly retryAfterSeconds: number | undefined,
+    readonly code = 'status_429'
+  ) {
+    super(
+      retryAfterSeconds === undefined
+        ? 'the search provider is busy; try again later'
+        : `the search provider is busy; try again in ${retryAfterSeconds} ${retryAfterSeconds === 1 ? 'second' : 'seconds'}`
+    );
+  }
+}
+
+interface McpMessage {
+  id?: unknown;
+  method?: unknown;
+  result?: { isError?: boolean; content?: Array<{ text?: unknown }>; _meta?: Record<string, unknown> };
+  error?: { message?: unknown };
+}
+
+@Injectable()
+export class ExaSearch {
+  private readonly logger = new Logger(ExaSearch.name);
+  private readonly mcpUrl: string;
+  private readonly apiKey: string;
+
+  constructor(config: ConfigService) {
+    this.mcpUrl = config.getOrThrow<string>('exaMcpUrl');
+    this.apiKey = config.get<string>('exaApiKey', '');
+  }
+
+  get keyed(): boolean {
+    return this.apiKey !== '';
+  }
+
+  async search(query: string): Promise<WebSearchResult[]> {
+    const url = new URL(this.mcpUrl);
+    if (this.apiKey) url.searchParams.set('exaApiKey', this.apiKey);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: SEARCH_TOOL, arguments: { query, numResults: RESULT_COUNT } },
+        }),
+        signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw new WebSearchVendorFailed(
+          'timeout',
+          'the search provider did not answer in time',
+          HttpStatus.GATEWAY_TIMEOUT
+        );
+      }
+      this.logger.warn(`Search provider unreachable: ${error instanceof Error ? error.message : String(error)}`);
+      throw new WebSearchVendorFailed('unreachable');
+    }
+
+    const body = await response.text();
+    if (response.status === 429)
+      throw new WebSearchVendorBusy(retryAfterSecondsOf(response.headers.get('retry-after')));
+    if (!response.ok || body.length > MAX_RESPONSE_BYTES) {
+      this.logger.warn(`Search provider answered ${response.status}: ${body.slice(0, 500)}`);
+      throw new WebSearchVendorFailed(response.ok ? 'too_large' : `status_${response.status}`);
+    }
+
+    const message = answerOf(body);
+    if (message?.result?.['_meta']?.[RATE_LIMITED] === true) throw new WebSearchVendorBusy(undefined, 'rate_limited');
+    const text = message?.result?.content?.find((item) => typeof item.text === 'string')?.text;
+    if (!message?.result || message.error || message.result.isError || typeof text !== 'string') {
+      this.logger.warn(`Search provider failed the call: ${body.slice(0, 500)}`);
+      throw new WebSearchVendorFailed('tool_error');
+    }
+    return parseWebSearchResults(text);
+  }
+}
+
+function answerOf(body: string): McpMessage | undefined {
+  const payloads = [body, ...body.split('\n').flatMap((line) => (line.startsWith('data: ') ? [line.slice(6)] : []))];
+  for (const payload of payloads) {
+    const message = parseJson(payload.trim());
+    if (message && 'id' in message && !('method' in message)) return message;
+  }
+  return undefined;
+}
+
+function parseJson(payload: string): McpMessage | undefined {
+  if (!payload.startsWith('{')) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(payload);
+    return typeof parsed === 'object' && parsed !== null ? (parsed as McpMessage) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function retryAfterSecondsOf(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : undefined;
+}

@@ -46,6 +46,26 @@ _Avoid_: Low budget (sounds like a small Budget), Budget warning (that is the em
 The share of a Budget, as a whole percent, at which a Project becomes Nearly out of budget. A Project follows the platform's threshold unless it sets its own, and one threshold applies to every Budget the Project spends against.
 _Avoid_: Alert level, Soft limit
 
+**Meter**:
+One capability the platform pays an outside vendor for per use, on behalf of Projects, counted per Project and environment and held back by its **Allowances** and **Rate limits**. **Web search** is the first.
+_Avoid_: Quota, Usage tracker; Budget (a Budget counts money spent on model traffic); Usage (an External Service's own counts)
+
+**Web search**:
+The **Meter** behind an Agent's searches of the web: the platform makes each search for the Agent's Project, with the vendor credentials only the platform holds, or without any when none are configured.
+_Avoid_: Search provider (OpenCode's word for the code that answers a search); the vendor's name
+
+**Allowance**:
+The most uses of one **Meter** an Organization or a Project may make in a calendar month, after which counting starts again from zero. The platform sets the Organization's and its owners may set a smaller one for each Project; a use counts against every Allowance above it, so the smallest one left decides. A use the vendor failed to answer never counts.
+_Avoid_: Quota, Credits; Limit (a Limit counts things held); Budget (a Budget counts money spent on model traffic)
+
+**Rate limit**:
+The most uses of one **Meter** a Project, or the whole platform, may make in a short burst before it has to wait. It shares the vendor fairly between Organizations and stops a runaway Agent quickly; it does not cap the bill, which is the **Allowance**'s job.
+_Avoid_: Throttle, Allowance
+
+**Out of allowance**:
+A Project whose uses of a **Meter** are refused because an **Allowance** they count against is used up for the month. It always names which Allowance ran out and when it resets. **Nearly out of allowance** is the early sign, at 80% of it.
+_Avoid_: Exhausted, Blocked, Out of budget (that is model spend)
+
 **Model provider**:
 One upstream an Organization's Agents and Apps may send model traffic to, switched on or off and weighted within its Base format, separately for Agents and for Apps. A Project can switch one off for its own Agent or its own App. Its key, URL and Base format live only in the LLM gateway; the platform keeps the ones new Organizations start with.
 _Avoid_: Provider slot, Organization provider setting

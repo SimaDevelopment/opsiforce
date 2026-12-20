@@ -4,9 +4,31 @@ import { createAppQuery } from '~/lib/create-app-query';
 import { toast } from '~/lib/toast';
 import { api, type TimeoutDefaults, type BudgetDefaults, type BudgetNotificationSettings } from '~/api/client';
 import { usePermissions } from '~/api/permissions';
-import { AppWindow, Archive, Building2, Clock, CircleDollarSign, Mail, SlidersHorizontal } from '~/components/icons';
+import {
+  AppWindow,
+  Archive,
+  Building2,
+  Clock,
+  CircleDollarSign,
+  Gauge,
+  Mail,
+  SlidersHorizontal,
+} from '~/components/icons';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '~/components/ui/tabs';
 import { Button } from '~/components/ui/button';
+import {
+  NumberField,
+  NumberFieldDecrementTrigger,
+  NumberFieldGroup,
+  NumberFieldIncrementTrigger,
+  NumberFieldInput,
+} from '~/components/ui/number-field';
+import {
+  METER_NAMES,
+  usePlatformMeterSettings,
+  useUpdatePlatformMeterSettings,
+  type PlatformMeterSettings,
+} from '~/api/meters';
 import { SettingsSection } from '~/components/settings/settings-section';
 import { TimeoutRow } from '~/components/ui/timeout-row';
 import { BudgetRow } from '~/components/ui/budget-row';
@@ -16,14 +38,17 @@ import { MIN_IDLE_TIMEOUT_LABEL, MIN_IDLE_TIMEOUT_MS, msToUnit, unitToMs } from 
 
 type Scope = 'global' | 'tenant';
 
-type Section = 'timeouts' | 'cleanup' | 'budgets' | 'notifications';
+type Section = 'timeouts' | 'cleanup' | 'budgets' | 'notifications' | 'allowances';
 
 const SECTIONS: readonly { value: Section; label: string; icon: typeof Clock }[] = [
   { value: 'timeouts', label: 'Timeouts', icon: Clock },
   { value: 'cleanup', label: 'Inactivity cleanup', icon: Archive },
   { value: 'budgets', label: 'Budgets', icon: CircleDollarSign },
   { value: 'notifications', label: 'Budget notifications', icon: Mail },
+  { value: 'allowances', label: 'Allowances', icon: Gauge },
 ];
+
+const PLATFORM_ONLY_SECTIONS: ReadonlySet<Section> = new Set(['notifications', 'allowances']);
 
 export function DefaultsPage() {
   const { hasPermission } = usePermissions();
@@ -35,14 +60,14 @@ export function DefaultsPage() {
 
   const scopeDescription = () =>
     scope() === 'global'
-      ? 'These seed every new organization created on the platform. Existing organizations keep their own values.'
+      ? 'These seed every new organization created on the platform. Existing organizations keep their own values, except for Allowances, which apply to every organization right away.'
       : 'These seed every new project (and its LLM keys) in this organization. Existing projects keep their own values.';
 
   return (
     <SettingsSection
       icon={SlidersHorizontal}
       title="Defaults"
-      description="The starting timeouts and budgets new organizations and projects are created with."
+      description="The starting timeouts and budgets new organizations and projects are created with, and the Allowances every organization follows."
     >
       <Tabs value={scope()} onChange={(v) => setScope(v as Scope)}>
         <TabsList>
@@ -96,7 +121,8 @@ function DefaultsForm(props: { scope: Scope; section: Section; onSectionChange: 
     ]);
   }
 
-  const sections = () => SECTIONS.filter((section) => props.scope === 'global' || section.value !== 'notifications');
+  const sections = () =>
+    SECTIONS.filter((section) => props.scope === 'global' || !PLATFORM_ONLY_SECTIONS.has(section.value));
   const shownSection = () =>
     sections().some((section) => section.value === props.section) ? props.section : sections()[0].value;
 
@@ -128,6 +154,9 @@ function DefaultsForm(props: { scope: Scope; section: Section; onSectionChange: 
       <Show when={props.scope === 'global'}>
         <TabsContent value="notifications">
           <BudgetNotificationsSection />
+        </TabsContent>
+        <TabsContent value="allowances">
+          <AllowancesSection />
         </TabsContent>
       </Show>
     </Tabs>
@@ -406,6 +435,169 @@ function BudgetNotificationsSection() {
       </SectionCard>
     </Show>
   );
+}
+
+function AllowancesSection() {
+  const settings = usePlatformMeterSettings();
+
+  return (
+    <div class="space-y-3">
+      <For each={settings.data}>{(meter) => <MeterAllowancesCard settings={meter} />}</For>
+    </div>
+  );
+}
+
+function MeterAllowancesCard(props: { settings: PlatformMeterSettings }) {
+  const update = useUpdatePlatformMeterSettings();
+  const [tenantAllowance, setTenantAllowance] = createSignal('');
+  const [projectAllowance, setProjectAllowance] = createSignal('');
+  const [projectBurst, setProjectBurst] = createSignal('');
+  const [projectRefill, setProjectRefill] = createSignal('');
+  const [platformRate, setPlatformRate] = createSignal('');
+
+  createEffect(() => {
+    setTenantAllowance(draftOf(props.settings.tenantAllowance));
+    setProjectAllowance(draftOf(props.settings.projectAllowance));
+    setProjectBurst(draftOf(props.settings.projectBurst));
+    setProjectRefill(draftOf(props.settings.projectRefillPerSecond));
+    setPlatformRate(draftOf(props.settings.platformRatePerSecond));
+  });
+
+  const parsed = () => ({
+    tenantAllowance: parseAllowance(tenantAllowance()),
+    projectAllowance: parseAllowance(projectAllowance()),
+    projectBurst: parseBurst(projectBurst()),
+    projectRefillPerSecond: parseRate(projectRefill()),
+    platformRatePerSecond: parseRate(platformRate()),
+  });
+  const invalid = () => Object.values(parsed()).some((value) => value === undefined);
+  const dirty = () => {
+    const next = parsed();
+    return (
+      next.tenantAllowance !== props.settings.tenantAllowance ||
+      next.projectAllowance !== props.settings.projectAllowance ||
+      next.projectBurst !== props.settings.projectBurst ||
+      next.projectRefillPerSecond !== props.settings.projectRefillPerSecond ||
+      next.platformRatePerSecond !== props.settings.platformRatePerSecond
+    );
+  };
+
+  async function save() {
+    if (invalid()) return;
+    try {
+      await update.mutateAsync({ meter: props.settings.meter, update: parsed() });
+      toast.success('Allowances updated');
+    } catch {
+      toast.error('Failed to save allowances');
+    }
+  }
+
+  return (
+    <SectionCard
+      icon={<Gauge class="w-4 h-4 text-muted-foreground" />}
+      title={METER_NAMES[props.settings.meter]}
+      saving={update.isPending}
+      dirty={dirty() && !invalid()}
+      onSave={save}
+    >
+      <p class="text-xs text-muted-foreground text-pretty">
+        Every Organization follows these unless it has its own, and a Project can only set a lower Allowance than its
+        Organization's. Changes apply right away.
+      </p>
+      <MeterSettingField
+        label="Organization Allowance"
+        description="Searches a month across all of an Organization's Projects. Leave empty for no ceiling."
+        placeholder="No ceiling"
+        value={tenantAllowance()}
+        onChange={setTenantAllowance}
+      />
+      <MeterSettingField
+        label="Project Allowance"
+        description="Searches a month for each Project. Leave empty for no ceiling."
+        placeholder="No ceiling"
+        value={projectAllowance()}
+        onChange={setProjectAllowance}
+      />
+      <MeterSettingField
+        label="Project Rate limit burst"
+        description="Searches a Project can make at once before it has to wait. Leave empty for no limit; it needs a refill too."
+        placeholder="No limit"
+        value={projectBurst()}
+        onChange={setProjectBurst}
+      />
+      <MeterSettingField
+        label="Project Rate limit refill"
+        description="Searches a second a Project gets back after a burst. Leave empty for no limit."
+        placeholder="No limit"
+        step={0.1}
+        value={projectRefill()}
+        onChange={setProjectRefill}
+      />
+      <MeterSettingField
+        label="Platform-wide Rate limit"
+        description="Searches a second across every Organization. Keep it under the vendor plan's request rate. Leave empty for no limit."
+        placeholder="No limit"
+        step={0.1}
+        value={platformRate()}
+        onChange={setPlatformRate}
+      />
+    </SectionCard>
+  );
+}
+
+function MeterSettingField(props: {
+  label: string;
+  description: string;
+  value: string;
+  placeholder?: string;
+  step?: number;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div class="flex items-center justify-between gap-4">
+      <div class="min-w-0">
+        <div class="text-sm">{props.label}</div>
+        <p class="text-xs text-muted-foreground text-pretty">{props.description}</p>
+      </div>
+      <NumberField
+        class="w-32 shrink-0"
+        minValue={0}
+        step={props.step ?? 1}
+        formatOptions={{ useGrouping: false, maximumFractionDigits: props.step === undefined ? 0 : 2 }}
+        value={props.value}
+        onChange={props.onChange}
+      >
+        <NumberFieldGroup>
+          <NumberFieldInput aria-label={props.label} placeholder={props.placeholder} />
+          <NumberFieldIncrementTrigger />
+          <NumberFieldDecrementTrigger />
+        </NumberFieldGroup>
+      </NumberField>
+    </div>
+  );
+}
+
+function draftOf(value: number | null): string {
+  return value === null ? '' : String(value);
+}
+
+function parseAllowance(draft: string): number | null | undefined {
+  const trimmed = draft.trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed);
+  return Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+function parseBurst(draft: string): number | null | undefined {
+  if (draft.trim() === '') return null;
+  const value = Number(draft.trim());
+  return Number.isInteger(value) && value >= 1 ? value : undefined;
+}
+
+function parseRate(draft: string): number | null | undefined {
+  if (draft.trim() === '') return null;
+  const value = Number(draft.trim());
+  return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 function SectionCard(props: {

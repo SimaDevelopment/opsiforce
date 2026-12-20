@@ -785,6 +785,27 @@
       "when": 1797750181000,
       "tag": "0111_external-service-development-tester",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1797750241000,
+      "tag": "0112_meters",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1797750301000,
+      "tag": "0113_meter-allowances",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1797750361000,
+      "tag": "0114_meter-thresholds",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,235 @@
+import { getQueueToken } from '@nestjs/bullmq';
+import { Module } from '@nestjs/common';
+import type { Job } from 'bullmq';
+import { eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from '../../db';
+import { tenants, users } from '../../db/schema';
+import { MeterEmailProcessor } from '../../src/meter/meter-email.processor';
+import { METER_EMAIL_QUEUE } from '../../src/meter/meter-email-job';
+import { startFakeMailgun, type FakeMailgun, type ReceivedMail } from '../support/fake-mailgun';
+import type { FakeCoalescingQueue } from '../support/infra-fakes';
+import {
+  addMember,
+  createProject,
+  createTenant,
+  serviceKeyFor,
+  type MemberFixture,
+  type TenantFixture,
+} from '../support/project-fixtures';
+import { startFakeExaMcp, type FakeExaMcp } from './support/fake-exa-mcp';
+import { startSearchApp, type SearchApp } from './support/search-app';
+
+const PLATFORM_URL = 'https://opsiforce.example-org.test';
+
+@Module({ providers: [MeterEmailProcessor] })
+class MeterEmailRoutesModule {}
+
+async function withEmail(member: MemberFixture): Promise<string> {
+  const email = `owner-${member.userId.slice(0, 8)}@example.test`;
+  await db.update(users).set({ email }).where(eq(users.id, member.userId));
+  return email;
+}
+
+function nextReset(): string {
+  const now = new Date();
+  return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+  );
+}
+
+interface AuthoredProject {
+  tenant: TenantFixture;
+  projectId: string;
+  title: string;
+  gatewayKey: string;
+  author: MemberFixture;
+}
+
+describe('Allowance emails', () => {
+  let exa: FakeExaMcp;
+  let mailgun: FakeMailgun;
+  let searchApp: SearchApp;
+  let emails: FakeCoalescingQueue;
+  let processor: MeterEmailProcessor;
+
+  beforeAll(async () => {
+    exa = await startFakeExaMcp();
+    mailgun = await startFakeMailgun();
+    searchApp = await startSearchApp(
+      exa,
+      { ...mailgun.env, MAILGUN_TIMEOUT_MS: '500', OPSIFORCE_PUBLIC_URL: PLATFORM_URL },
+      [MeterEmailRoutesModule]
+    );
+    emails = searchApp.app.get<FakeCoalescingQueue>(getQueueToken(METER_EMAIL_QUEUE));
+    processor = searchApp.app.get(MeterEmailProcessor);
+  });
+
+  afterAll(async () => {
+    await searchApp?.harness.close();
+    await mailgun?.close();
+    await exa?.close();
+  });
+
+  beforeEach(async () => {
+    exa.reset();
+    await mailgun.reset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function sendEmails(): Promise<ReceivedMail[]> {
+    await emails.drain((job) => processor.process(job as unknown as Job));
+    return mailgun.sent;
+  }
+
+  async function authoredProject(tenant?: TenantFixture): Promise<AuthoredProject> {
+    const owner = tenant ?? (await createTenant(searchApp.app));
+    const author = await addMember(searchApp.app, owner);
+    await withEmail(author);
+    const title = `research-${author.userId.slice(0, 6)}`;
+    const projectId = await createProject(searchApp.app, owner, { title, createdBy: author.userId });
+    return {
+      tenant: owner,
+      projectId,
+      title,
+      author,
+      gatewayKey: await serviceKeyFor(searchApp.app, owner, projectId),
+    };
+  }
+
+  async function setProjectAllowance(project: AuthoredProject, value: number) {
+    const owner = await addMember(searchApp.app, project.tenant, ['can_manage_project_budget_settings']);
+    const res = await searchApp.app.inject({
+      method: 'PUT',
+      url: `/api/meters/projects/${project.projectId}/websearch/allowance`,
+      headers: owner.headers,
+      payload: { value },
+    });
+    expect(res.statusCode).toBe(200);
+  }
+
+  async function setOrganizationAllowance(tenant: TenantFixture, value: number) {
+    const admin = await addMember(searchApp.app, tenant, ['can_manage_platform_defaults']);
+    const res = await searchApp.app.inject({
+      method: 'PUT',
+      url: `/api/meters/tenants/${tenant.tenantId}/websearch/tenantAllowance`,
+      headers: admin.headers,
+      payload: { value },
+    });
+    expect(res.statusCode).toBe(200);
+  }
+
+  async function searchTimes(project: AuthoredProject, times: number): Promise<number[]> {
+    const statuses: number[] = [];
+    for (let i = 0; i < times; i++) {
+      statuses.push((await searchApp.search(project.gatewayKey, { query: 'effect typescript' })).statusCode);
+    }
+    return statuses;
+  }
+
+  it("emails the Project's creator once at Nearly out of allowance and once at Out of allowance", async () => {
+    const project = await authoredProject();
+    const to = await withEmail(project.author);
+    await setProjectAllowance(project, 5);
+
+    expect(await searchTimes(project, 3)).toEqual([200, 200, 200]);
+    expect(await sendEmails()).toEqual([]);
+
+    expect(await searchTimes(project, 1)).toEqual([200]);
+    const [nearly] = await sendEmails();
+    expect(nearly).toMatchObject({ to, subject: `"${project.title}" is nearly out of its Web search allowance` });
+    expect(nearly?.text).toContain(`${project.title} has used 4 of its 5 searches this month (80%).`);
+    expect(nearly?.text).toContain(`It resets on ${nextReset()} (UTC).`);
+    expect(nearly?.text).toContain(
+      `${PLATFORM_URL}/projects/${project.projectId}?settings=budgets&tenant=${project.tenant.name}`
+    );
+
+    await mailgun.reset();
+    expect(await searchTimes(project, 3)).toEqual([200, 429, 429]);
+    const sent = await sendEmails();
+    expect(sent.map((mail) => [mail.to, mail.subject])).toEqual([
+      [to, `"${project.title}" is out of its Web search allowance`],
+    ]);
+    expect(sent[0]?.text).toContain(`${project.title} has used all 5 of its searches this month.`);
+    expect(sent[0]?.text).toContain(`until it resets on ${nextReset()} (UTC)`);
+  });
+
+  it("emails the Organization's budget managers once at each threshold of the Organization's Allowance", async () => {
+    const first = await authoredProject();
+    const second = await authoredProject(first.tenant);
+    const managers = await Promise.all([
+      addMember(searchApp.app, first.tenant, ['can_manage_tenant_budget']),
+      addMember(searchApp.app, first.tenant, ['can_manage_tenant_budget']),
+    ]);
+    const managerEmails = await Promise.all(managers.map(withEmail));
+    await withEmail(await addMember(searchApp.app, first.tenant, ['can_manage_project_budget_settings']));
+    const otherTenant = await createTenant(searchApp.app);
+    await withEmail(await addMember(searchApp.app, otherTenant, ['can_manage_tenant_budget']));
+    await setOrganizationAllowance(first.tenant, 5);
+    const [organization] = await db.select().from(tenants).where(eq(tenants.id, first.tenant.tenantId));
+    const name = organization?.displayName ?? '';
+
+    expect(await searchTimes(first, 2)).toEqual([200, 200]);
+    expect(await searchTimes(second, 2)).toEqual([200, 200]);
+    const nearly = await sendEmails();
+    expect(nearly.map((mail) => mail.to).toSorted()).toEqual(managerEmails.toSorted());
+    for (const mail of nearly) {
+      expect(mail.subject).toBe(`"${name}" is nearly out of its Web search allowance`);
+      expect(mail.text).toContain(`${name} has used 4 of its 5 searches this month (80%).`);
+      expect(mail.text).toContain(`${PLATFORM_URL}/settings/billing?tenant=${first.tenant.name}`);
+    }
+
+    await mailgun.reset();
+    expect(await searchTimes(second, 2)).toEqual([200, 429]);
+    const out = await sendEmails();
+    expect(out.map((mail) => [mail.to, mail.subject]).toSorted()).toEqual(
+      managerEmails.toSorted().map((to) => [to, `"${name}" is out of its Web search allowance`])
+    );
+  });
+
+  it('sends each email once when many searches cross the thresholds at the same moment', async () => {
+    const project = await authoredProject();
+    await setProjectAllowance(project, 5);
+
+    const responses = await Promise.all(
+      Array.from({ length: 12 }, () => searchApp.search(project.gatewayKey, { query: 'effect typescript' }))
+    );
+
+    expect(responses.filter((res) => res.statusCode === 200)).toHaveLength(5);
+    expect((await sendEmails()).map((mail) => mail.subject).toSorted()).toEqual([
+      `"${project.title}" is nearly out of its Web search allowance`,
+      `"${project.title}" is out of its Web search allowance`,
+    ]);
+  });
+
+  it('sends only the Out of allowance email when one search goes straight past both thresholds', async () => {
+    const project = await authoredProject();
+    await setProjectAllowance(project, 1);
+
+    expect(await searchTimes(project, 2)).toEqual([200, 429]);
+
+    expect((await sendEmails()).map((mail) => mail.subject)).toEqual([
+      `"${project.title}" is out of its Web search allowance`,
+    ]);
+  });
+
+  it('emails again when the Allowance is nearly spent in a new month', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2031-03-20T12:00:00Z'));
+    const project = await authoredProject();
+    await setProjectAllowance(project, 5);
+
+    expect(await searchTimes(project, 4)).toEqual([200, 200, 200, 200]);
+    expect(await sendEmails()).toHaveLength(1);
+
+    vi.setSystemTime(new Date('2031-04-02T12:00:00Z'));
+    await mailgun.reset();
+    expect(await searchTimes(project, 4)).toEqual([200, 200, 200, 200]);
+    const [april] = await sendEmails();
+    expect(april?.subject).toBe(`"${project.title}" is nearly out of its Web search allowance`);
+    expect(april?.text).toContain('It resets on May 1, 2031 (UTC).');
+  });
+});
