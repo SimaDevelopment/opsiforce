@@ -67,7 +67,11 @@
 **External services** (`external-services/`)
 - [Service manifest](external-services/service-manifest.md) — what an External Service is made of: the folder, `service.json`, its routes and the SDK
 - [Gate](external-services/gate.md) — how a pod's call reaches a service's Service host, the Caller identity it carries, and the platform's own form calls and hooks
-- [Configuration](external-services/configuration.md) — the Service and Project configurations: storage, sealing, Available, saves, Rotate and after-save hooks
+- [Configuration](external-services/configuration.md) — the three configuration levels: storage, sealing, Available, how a service reads them, form calls, saves, Rotate and after-save hooks
+- [Project configuration](external-services/project-configuration.md) — the chat bar, Disconnect and the configurations a new Project starts with
+- [User configuration](external-services/user-configuration.md) — Your accounts, Your Development account and whose account a Personal service's call uses
+- [OAuth accounts](external-services/oauth-accounts.md) — signing an `oauth` field in, refreshing its tokens under lock and Remove
+- [Owner-only Project](external-services/owner-only-project.md) — the lock a Personal connection brings, what it refuses and Make available
 - [Event](external-services/events.md) — webhooks into Events: the Webhook address, delivery to chosen environments, the per-environment store and the doorbell
 - [Project access check](external-services/project-access-check.md) — Allowed users, User pickers and canAccessProject: who may use a service, and the check on opening and writing a Project
 - [Call log](external-services/call-log.md) — what each call records, retention, Usage and who reads them

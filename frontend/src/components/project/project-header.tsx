@@ -15,6 +15,7 @@ import { Tabs, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { ProjectActionsMenu } from '~/components/project-actions-menu';
 import { CreatorLabel } from '~/components/project/creation-fact';
 import { EnvironmentsPopover } from '~/components/project/environments/environments-popover';
+import { OwnerOnlyBadge } from '~/components/project/owner-only-badge';
 import { ProjectSchedulesButton } from '~/components/project/project-schedules-button';
 import { ProjectLinkSharePopover } from '~/components/project/project-link-share-popover';
 import type { ProjectStatus } from '~/api/client';
@@ -99,6 +100,7 @@ export function ProjectHeader(props: ProjectHeaderProps) {
             </TabsList>
           </Tabs>
         </Show>
+        <OwnerOnlyBadge projectId={props.projectId} />
         <Show when={project()?.importedAgent}>
           {(slug) => (
             <Badge variant="info" class="shrink-0 font-normal">

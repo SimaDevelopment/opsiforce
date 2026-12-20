@@ -1,18 +1,24 @@
 import { ConflictException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { ConfigService } from '@nestjs/config';
-import type { ServiceManifest } from '@opsiforce/external-service-sdk';
+import type { ServiceManifest, ServiceMode } from '@opsiforce/external-service-sdk';
 import { db } from '../../../db';
 import { environments, type ExternalServiceOriginValue } from '../../../db/schema';
 import { CustomServiceRepository, type CustomServiceRow } from '../custom/custom-service.repository';
 import { sdkStatusOf, type SdkStatus } from '../publishing/sdk-status';
 import type { HookFailure } from '../gate/hook-calls';
 import { servableOrNone, UnservableCustomService } from '../registry/custom-service-catalog';
+import type { OAuthTarget } from '../oauth/oauth-connections';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
+import { SecretSealer } from '../../sealing/secret-sealer';
 import {
+  accountLabelsAt,
+  callersAccountLabels,
   callersOwner,
   masked,
   PLATFORM_OWNER,
+  servicePlaceOf,
+  type AccountLabels,
   type ConfigurationOwner,
   type ConfigurationValues,
 } from './configuration-values';
@@ -30,6 +36,7 @@ export interface ServiceSummary {
   id: string;
   slug: string;
   origin: ExternalServiceOriginValue;
+  mode: ServiceMode;
   displayName: string;
   description: string;
   icon: string | null;
@@ -113,6 +120,7 @@ export function summaryOf(service: RegisteredService): ServiceSummary {
     id: service.id,
     slug: service.slug,
     origin: service.origin,
+    mode: service.mode,
     displayName: service.manifest.displayName,
     description: service.manifest.description,
     icon: service.icon,
@@ -123,7 +131,8 @@ function operatorViewOf(
   service: RegisteredService,
   read: TolerantRead,
   webhookUrl: string | null,
-  hookFailure: HookFailure | null
+  hookFailure: HookFailure | null,
+  accountLabels: AccountLabels
 ): OperatorServiceView {
   return {
     hookFailure,
@@ -133,7 +142,7 @@ function operatorViewOf(
     serviceSkill: service.serviceSkill,
     webhookUrl,
     serviceConfiguration: {
-      values: masked(service.manifest.serviceForm ?? [], read.values),
+      values: masked(service.manifest.serviceForm ?? [], read.values, accountLabels),
       missing: read.missing,
     },
   };
@@ -145,11 +154,12 @@ function customViewOf(
   webhookUrl: string | null,
   hidesBuiltIn: boolean,
   hookFailure: HookFailure | null,
-  defaultEnvironment: NamedEnvironment | null
+  defaultEnvironment: NamedEnvironment | null,
+  accountLabels: AccountLabels
 ): CustomServiceView {
   return {
     hidesBuiltIn,
-    ...operatorViewOf(service, read, webhookUrl, hookFailure),
+    ...operatorViewOf(service, read, webhookUrl, hookFailure, accountLabels),
     builderChatId: service.home?.builderChatId ?? '',
     published: true,
     disabled: service.home?.disabled ?? false,
@@ -179,6 +189,7 @@ function uncallableViewOf(
     id: row.id,
     slug: row.slug,
     origin: 'custom',
+    mode: row.mode,
     displayName: development?.manifest.displayName ?? row.name,
     description: development?.manifest.description ?? '',
     icon: development?.icon ?? null,
@@ -209,7 +220,8 @@ export class ServiceViews implements OnApplicationBootstrap {
     private readonly config: ConfigService,
     private readonly saveHooks: ServiceConfigurationSaveHooks,
     private readonly saves: ConfigurationSaves,
-    private readonly customServices: CustomServiceRepository
+    private readonly customServices: CustomServiceRepository,
+    private readonly sealer: SecretSealer
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -306,6 +318,23 @@ export class ServiceViews implements OnApplicationBootstrap {
 
   discardCustomServiceConfigurationHook(tenantId: string, id: string): Promise<CustomServiceView> {
     return this.discardHook(this.customService(tenantId, id));
+  }
+
+  async customOAuthTarget(tenantId: string, id: string): Promise<OAuthTarget> {
+    return {
+      level: 'service',
+      service: (await this.customService(tenantId, id)).service,
+      owner: { tenantId, environment: null },
+    };
+  }
+
+  async developmentOAuthTarget(tenantId: string, id: string): Promise<OAuthTarget> {
+    const { service } = await this.developmentService(tenantId, id);
+    return { level: 'service', service, owner: { tenantId, environment: 'development' } };
+  }
+
+  developmentCopy(tenantId: string, id: string): Promise<RegisteredService> {
+    return this.ownDevelopment(tenantId, id);
   }
 
   developmentView(tenantId: string, id: string): Promise<DevelopmentServiceView> {
@@ -417,7 +446,14 @@ export class ServiceViews implements OnApplicationBootstrap {
     return {
       service,
       owner: PLATFORM_OWNER,
-      viewOf: async (read, hookFailure) => operatorViewOf(service, read, this.webhookUrlOf(service), hookFailure),
+      viewOf: async (read, hookFailure) =>
+        operatorViewOf(
+          service,
+          read,
+          this.webhookUrlOf(service),
+          hookFailure,
+          accountLabelsAt(this.sealer, servicePlaceOf(service, PLATFORM_OWNER))
+        ),
     };
   }
 
@@ -438,7 +474,8 @@ export class ServiceViews implements OnApplicationBootstrap {
           this.webhookUrlOf(custom),
           this.isBuiltInSlug(custom.slug),
           hookFailure,
-          await namedEnvironment(custom.home?.environmentId)
+          await namedEnvironment(custom.home?.environmentId),
+          callersAccountLabels(this.sealer, custom)
         ),
     };
   }
@@ -455,7 +492,11 @@ export class ServiceViews implements OnApplicationBootstrap {
           manifest: development.manifest,
           webhookUrl: this.webhookUrlOf(development),
           serviceConfiguration: {
-            values: masked(development.manifest.serviceForm ?? [], read.values),
+            values: masked(
+              development.manifest.serviceForm ?? [],
+              read.values,
+              callersAccountLabels(this.sealer, development)
+            ),
             missing: read.missing,
           },
           saved: stored.includes('development'),

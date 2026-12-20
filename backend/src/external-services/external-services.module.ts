@@ -19,6 +19,7 @@ import { ConfigurationFetch } from './configuration/configuration-fetch';
 import { ConfigurationSaves } from './configuration/configuration-saves';
 import { GeneratedValueBackfill } from './configuration/generated-value-backfill';
 import { GeneratedValueSource } from './configuration/generated-values';
+import { LevelSaves } from './configuration/level-saves';
 import { PublicApiSettings } from './configuration/public-api-settings';
 import { PendingHooks } from './configuration/pending-hooks';
 import { ServiceConfigurationSaveHooks } from './configuration/service-configuration-save-hooks';
@@ -27,11 +28,17 @@ import { ProjectConfigurationBackups } from './configuration/project-configurati
 import { ProjectConfigurationCarry } from './configuration/project-configuration-carry';
 import { ProjectConfigurationSaveHooks } from './configuration/project-configuration-save-hooks';
 import { ProjectConfigurationStore } from './configuration/project-configuration.store';
+import { OwnerAccounts } from './configuration/owner-accounts';
+import { PersonalConnections } from './configuration/personal-connections';
 import { ProjectServiceViews } from './configuration/project-service-views';
 import { ServiceAvailability } from './configuration/service-availability';
 import { ServiceConfigurationStore } from './configuration/service-configuration.store';
 import { ServiceConsumers } from './configuration/service-consumers';
 import { ServiceViews } from './configuration/service-views';
+import { UserConfigurationSaveHooks } from './configuration/user-configuration-save-hooks';
+import { UserConfigurationStore } from './configuration/user-configuration.store';
+import { YourAccounts } from './configuration/your-accounts';
+import { DevelopmentAccounts } from './configuration/development-accounts';
 import { CustomServiceRepository } from './custom/custom-service.repository';
 import { Doorbell } from './doorbell/doorbell';
 import { FormCalls } from './gate/form-calls';
@@ -53,6 +60,16 @@ import { DefaultLaneHolds, SERVICE_SWITCH_DRAIN, SERVICE_SWITCH_DRAIN_MS } from 
 import { ServiceDispatcher } from './gate/service-dispatcher';
 import { SERVICE_POD_PORT, SERVICE_START_HOLD, SERVICE_START_HOLD_MS, ServicePods } from './gate/service-pods';
 import { TenantServicesController } from './http/tenant-services.controller';
+import { YourAccountController, YourAccountsController } from './http/your-accounts.controller';
+import { DevelopmentAccountsController } from './http/development-accounts.controller';
+import { MakeAvailableController } from './http/make-available.controller';
+import { MakeAvailable } from './access/make-available';
+import { ProjectEventsModule } from '../project/project-events.module';
+import { OAuthCallbackController } from './http/oauth-callback.controller';
+import { OAuthCallback } from './oauth/oauth-callback';
+import { OAuthConnections } from './oauth/oauth-connections';
+import { OAuthRefresh } from './oauth/oauth-refresh';
+import { OAuthStates } from './oauth/oauth-states';
 import { PlatformServicesController } from './http/platform-services.controller';
 import { ProjectServicesController } from './http/project-services.controller';
 import { ConfigurationFetchController } from './http/configuration-fetch.controller';
@@ -81,7 +98,7 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
 
 @Global()
 @Module({
-  imports: [DiscoveryModule, GatewayModule, PodModule, ProjectEnvironmentModule, SealingModule],
+  imports: [DiscoveryModule, GatewayModule, PodModule, ProjectEnvironmentModule, ProjectEventsModule, SealingModule],
   controllers: [
     PlatformServicesController,
     TenantServicesController,
@@ -92,6 +109,11 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
     TenantUsersController,
     AllowedUsersController,
     RecordsSwitchController,
+    YourAccountsController,
+    YourAccountController,
+    DevelopmentAccountsController,
+    MakeAvailableController,
+    OAuthCallbackController,
   ],
   providers: [
     ProjectAccessCheck,
@@ -112,6 +134,7 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
     CustomServiceCatalog,
     ServiceRegistry,
     GeneratedValueSource,
+    LevelSaves,
     GeneratedValueBackfill,
     PublishedDefaults,
     ServiceDefaultEnvironments,
@@ -126,6 +149,10 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
     { provide: SERVICE_SWITCH_DRAIN_MS, useValue: SERVICE_SWITCH_DRAIN },
     DefaultLaneHolds,
     ServiceConfigurationStore,
+    OAuthStates,
+    OAuthConnections,
+    OAuthRefresh,
+    OAuthCallback,
     ServiceAvailability,
     ServiceViews,
     ServiceSkills,
@@ -145,6 +172,13 @@ import { AvailableServiceSettings } from './knowledge/available-service-settings
     PublicApiSettings,
     ProjectConfigurationSaveHooks,
     ServiceConfigurationSaveHooks,
+    UserConfigurationStore,
+    UserConfigurationSaveHooks,
+    YourAccounts,
+    DevelopmentAccounts,
+    PersonalConnections,
+    OwnerAccounts,
+    MakeAvailable,
     PendingHooks,
     HookCalls,
     ProjectConfigurationBackups,

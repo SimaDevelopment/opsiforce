@@ -48,6 +48,7 @@ export interface PodRequest {
   caller: CallerIdentity;
   projectConfiguration: Record<string, unknown>;
   serviceConfiguration: Record<string, unknown>;
+  userConfiguration: Record<string, unknown>;
 }
 
 export interface PodHook {
@@ -107,6 +108,7 @@ function answeringEverything(received: PodRequest[]): Route[] {
           caller: ctx.caller,
           projectConfiguration: revealed(ctx.projectConfiguration) as Record<string, unknown>,
           serviceConfiguration: revealed(ctx.serviceConfiguration) as Record<string, unknown>,
+          userConfiguration: revealed(ctx.userConfiguration) as Record<string, unknown>,
         });
         return Response.json({ method: request.method, path });
       },

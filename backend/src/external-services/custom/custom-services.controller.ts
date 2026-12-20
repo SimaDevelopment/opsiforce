@@ -7,6 +7,7 @@ import type { ServiceConsumer } from '../configuration/service-consumers';
 import { CustomServiceRefusalFilter } from './custom-service-refusal';
 import type { CustomServiceSummary } from './custom-service-summary';
 import { CustomServices, type NewCustomServiceRequest } from './custom-services.service';
+import type { ServiceModeOptions } from './service-mode';
 
 @Controller('external-services/services')
 @RequirePermission('can_manage_tenant_external_services')
@@ -25,6 +26,11 @@ export class CustomServicesController {
   ): Promise<CustomServiceSummary> {
     const userId = await this.users.resolveUserId(user, tenant.tenantId);
     return this.services.create({ tenantId: tenant.tenantId, userId }, body ?? {});
+  }
+
+  @Get('new')
+  modeOptions(): ServiceModeOptions {
+    return this.services.modeOptions();
   }
 
   @Post(':id/disable')

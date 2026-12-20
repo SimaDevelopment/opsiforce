@@ -471,6 +471,10 @@ _Avoid_: Platform service, Core service
 An External Service one Organization authored, run as its own App and live only once published, offered only within that Organization and configured once for that Organization.
 _Avoid_: Tenant service, User service, Private service; Draft (there is no draft state — Development is where the builder works, and a service no Publish has reached is simply not published yet, as for a Custom Agent)
 
+**Service mode**:
+Whether an External Service reaches its outside system through one account its Organization connects for everyone it allows (Shared) or through each person's own account (Personal). Chosen when the service is created and never changed, by any later version or copy.
+_Avoid_: Private service, Public service (private already names the Personal Workspace and private Skills and Agents); Visibility, Access mode
+
 **Service manifest**:
 The one file (`service.json`) that declares what the platform needs about an External Service without running it: its Service form, its Project form and the Event types it may receive. What the service serves is its Service routes, not part of the manifest.
 _Avoid_: Manifest unqualified (an App's `app.meta.json` is not one); Definition, Descriptor, Spec
@@ -480,19 +484,23 @@ The ordered list, in an External Service's own code, of the requests it serves: 
 _Avoid_: Operations, Endpoints, API spec, Route table in user-facing copy
 
 **Form**:
-The fields an External Service declares in its Service manifest for one level of configuration — a Service form and a Project form — which the platform renders and the right person fills in.
+The fields an External Service declares in its Service manifest for one level of configuration — a Service form, a Project form and, for a Personal service, a User form — which the platform renders and the right person fills in.
 _Avoid_: Schema, Fields, Settings; Configurator
 
 **Service configuration**:
 The values filled into an External Service's Service form, one per service and owner: for a Built-in External Service one for the whole platform, set by the platform operator; for a Custom External Service one for its Organization, set by that Organization's admin, plus a second one for its Development that only test calls read, so trying a new version never touches what callers use. WhatsApp's numbers and their tokens are items in it.
 _Avoid_: Settings, Values, Config in prose; Account, Credential, Resource, Channel (none is a concept of its own — each is an item in a Service configuration)
 
+**User configuration**:
+The values one person fills into a Personal External Service's User form — their own account with the outside system — once per service and Organization, reused by every Project they own. Only that person sees or changes it; a Project's calls use its owner's, whoever or whatever started them.
+_Avoid_: Connection (the OpenCode runtime's word), Personal connection, Credential; Account in prose (the screen says "Your account")
+
 **Project configuration**:
 The values filled into an External Service's Project form for one ProjectEnvironment — values only: what they allow is for the service's Service policy to decide. Having one connects that environment to the service: it gives the environment the service's Service skill, and the service refuses a call from an environment that has none. Removing one disconnects the environment. Each ProjectEnvironment carries its own, starting from its Agent's Service settings (Agent) when it has them, or from the Project form's defaults when the service connects every new Project. A Publish carries Development's for the services chosen in its form, which start chosen only where the target has none of its own, so a target's own configuration is replaced only on request.
 _Avoid_: Environment configuration (collides with Environment Variables); Permission (the platform's `can_*` word; enforcing is the Service policy's job); Grant, Scope, Settings
 
 **Disconnect (External Service)**:
-Removing one ProjectEnvironment's Project configuration for an External Service, so the service refuses that environment from its next call while every other Project keeps using it. The brake for one Project whose calls get through when they should not. Connecting again means filling the Project form again.
+Removing one ProjectEnvironment's Project configuration for an External Service, so the service refuses that environment from its next call while every other Project keeps using it. The brake for one Project whose calls get through when they should not. Connecting again means filling the Project form again. Disconnecting a Personal service leaves an Owner-only Project Owner-only.
 _Avoid_: Revoke, Block, Suspend, Disable (the whole service, or a Project)
 
 **Event**:
@@ -540,8 +548,12 @@ The question an External Service answers for one person and one Project connecte
 _Avoid_: canUserViewProject, Can see project
 
 **Project access check**:
-What decides whether a person may open a Project, beyond seeing it in a Workspace: for every External Service connected in any of its environments, the person is among its Allowed users and its canAccessProject says yes. Failing it leaves the Project in the person's list, opening to the services' reasons and nothing of its content; a service that cannot answer blocks it until it can. It holds wherever the Project's content or agent is reached, for Organization admins too and for an agent acting as its Project's creator. A service's own Builder chat and Test Project are exempt.
+What decides whether a person may open a Project, beyond seeing it in a Workspace: for every External Service connected in any of its environments, the person is among its Allowed users and its canAccessProject says yes, and an Owner-only Project lets in its creator alone. Failing it leaves the Project in the person's list, opening to the services' reasons and nothing of its content; a service that cannot answer blocks it until it can. It holds wherever the Project's content or agent is reached, for Organization admins too and for an agent acting as its Project's creator. A service's own Builder chat and Test Project are exempt.
 _Avoid_: Disabled (the whole Project, for everyone), Permission denied, Locked
+
+**Owner-only Project**:
+A Project that opens only for the person who created it, in every environment and through every way in, Organization admins included, because it holds what that person's own accounts returned. It becomes one when its creator first connects a Personal External Service to it, or from birth when its Agent's Service settings include one, and stays one until its creator makes it available to its Workspace again; disconnecting, a service being disabled or removed, or the owner's account stopping working never opens it. A Duplicate, Import or Export of it is Owner-only to whoever made the copy. Everyone else sees it in their list but cannot open it.
+_Avoid_: Private Project (private names the Personal Workspace), Personal Project (reads as a Project in the Personal Workspace), Locked Project, Blocked
 
 **Call log**:
 An External Service's own record of every request it receives — from a calling ProjectEnvironment or from the platform — saying who asked, what was asked for, what the service did with it and why, never what was sent or returned. The service writes it and keeps it for a limited time; the platform writes none of it and only shows it to the Organization's service managers and to each Project's people for their own calls.

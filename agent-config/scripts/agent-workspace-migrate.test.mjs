@@ -687,6 +687,31 @@ test("a Built-in lay is unchanged: the package template, the platform .gitignore
   assert.deepEqual(committedPaths(roots.workspace), [".gitignore", "app/startup.sh"])
 })
 
+test("a package template variant named at creation is laid over the package template, and its marker dropped", async (t) => {
+  const roots = await makeRoots()
+  t.after(() => rm(roots.root, { recursive: true, force: true }))
+  const variant = path.join(roots.agentsRoot, "app-builder", "template-variants", "personal", "app")
+  await mkdir(variant, { recursive: true })
+  await writeFile(path.join(variant, "service.json"), '{"mode":"personal"}\n')
+  await layCustomTemplate(roots.workspace, { ".opsiforce/template-variant": "personal\n" })
+  const context = contextFor(roots, "app-builder")
+  await provisionWorkspace(context, summaryFor(context))
+
+  assert.equal(await readFile(path.join(roots.workspace, "app", "service.json"), "utf8"), '{"mode":"personal"}\n')
+  assert.deepEqual(committedPaths(roots.workspace), [".gitignore", "app/service.json", "app/startup.sh"])
+  assert.equal(existsSync(path.join(roots.workspace, ".opsiforce", "template-variant")), false)
+})
+
+test("a variant the package does not ship lays the package template alone", async (t) => {
+  const roots = await makeRoots()
+  t.after(() => rm(roots.root, { recursive: true, force: true }))
+  await layCustomTemplate(roots.workspace, { ".opsiforce/template-variant": "../../elsewhere\n" })
+  const context = contextFor(roots, "app-builder")
+  await provisionWorkspace(context, summaryFor(context))
+
+  assert.deepEqual(committedPaths(roots.workspace), [".gitignore", "app/startup.sh"])
+})
+
 async function invokeScript(...args) {
   const workspace = await mkdtemp(path.join(tmpdir(), "migrate-args-"))
   try {

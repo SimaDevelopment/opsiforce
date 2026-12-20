@@ -1,3 +1,4 @@
+import type { ServiceMode } from '@opsiforce/external-service-sdk';
 import type { RegisteredService } from '../registry/service-registry';
 import type { CustomServiceRow } from './custom-service.repository';
 
@@ -5,6 +6,7 @@ export interface CustomServiceSummary {
   id: string;
   slug: string;
   origin: 'custom';
+  mode: ServiceMode;
   displayName: string;
   description: string;
   icon: string | null;
@@ -32,6 +34,7 @@ export function customServiceSummaryOf(
     id: row.id,
     slug: row.slug,
     origin: 'custom',
+    mode: row.mode,
     displayName: context.published?.manifest.displayName ?? row.name,
     description: context.published?.manifest.description ?? '',
     icon: context.published?.icon ?? null,

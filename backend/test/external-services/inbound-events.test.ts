@@ -153,6 +153,23 @@ describe('Inbound Events a Custom service delivers itself', () => {
     expect(identity?.projectEnvironmentId).toBeUndefined();
   });
 
+  it('lists a Shared service’s Project configurations with no owner, and answers it no User configuration', async () => {
+    const gateway = (path: string) =>
+      app.inject({ method: 'GET', url: `/api/gateway${path}`, headers: { authorization: `Bearer ${service.key}` } });
+
+    const listed = await gateway('/configuration/projects');
+    const user = await gateway(`/configuration/users/${admin.userId}`);
+
+    expect(listed.json().projectConfigurations).toHaveLength(2);
+    expect(listed.json().projectConfigurations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ projectEnvironmentId: first.projectEnvironmentId, owner: null }),
+        expect.objectContaining({ projectEnvironmentId: second.projectEnvironmentId, owner: null }),
+      ])
+    );
+    expect(user.statusCode).toBe(404);
+  });
+
   it('refuses an unknown service and a service without inbound with 404', async () => {
     const plain = await publishCustomService(app, admin, storageRoot, {
       slug: 'plain-boards',

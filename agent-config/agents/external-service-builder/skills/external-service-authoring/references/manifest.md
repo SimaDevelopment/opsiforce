@@ -1,17 +1,18 @@
 # The Service manifest (`service.json`, SDK 2)
 
-What the platform knows about the service without running it: its name, its two forms and its Event
-types. The platform renders and stores the forms and knows the Event types; it never reads the routes,
+What the platform knows about the service without running it: its name, its mode, its forms and its
+Event types. The platform renders and stores the forms and knows the Event types; it never reads the routes,
 which live in `service.ts`. `yarn check` runs every rule below and prints each problem with its path.
 
 ## Contents
 
 - Header
 - Icon
-- The two forms
+- The forms
 - Designing the settings
 - Who may use what: User pickers
 - Field catalog
+- Signing in at the provider: `oauth`
 - Options
 - Events
 - Changing a manifest that is already published
@@ -27,14 +28,18 @@ which live in `service.ts`. `yarn check` runs every rule below and prints each p
   most 300).
 - `icon`: always `"icon.svg"`, which you write (§Icon). The SDK accepts a service without one; this
   skill does not.
+- `mode`: `"personal"` for a Personal service, left out (or `"shared"`) for a Shared one. It must say
+  the mode the service was created in (`.service.mode` in `GET $SERVICE_GATEWAY_URL/_builder`): a
+  Publish whose manifest says otherwise is refused, and no one can change a service's mode.
 - Optional: `inbound` (`true` when the service has a webhook handler, `references/inbound.md`),
   `connectedByDefault` (`true` connects every new Project to the service with its Project form
-  untouched; leave it out unless every Project works with no choice made), `serviceForm`,
-  `projectForm`, `events`, `$schema`.
+  untouched; leave it out unless every Project works with no choice made, and never on a Personal
+  service), `serviceForm`, `projectForm`, `userForm` (Personal only, and required there), `events`,
+  `$schema`.
 - Never `name` (the slug is the service's identity), `version` (Publish records the manifest hash), or
   `operations`, `bounds` and `$defs`: what a request may do is the routes' checks.
-- The whole file is at most 256 KB. `yarn types` turns it into `service.types.ts`: both configurations
-  typed (secrets as `Secret`), `Setting` (the Project-form keys, for `allowedBy` and `notAllowed`),
+- The whole file is at most 256 KB. `yarn types` turns it into `service.types.ts`: every configuration
+  typed (secrets as `Secret`, an `oauth` field as `OAuthConnection`), `Setting` (the Project-form keys, for `allowedBy` and `notAllowed`),
   `EventType` and the handler names.
 
 ## Icon
@@ -52,15 +57,39 @@ What the platform needs from it:
   checks them.
 - Keep any license comment an icon you adapted carries.
 
-## The two forms
+## The forms
 
 - **`serviceForm`**: filled once for the Organization by its admin on the service's page, and
-  separately for Development in this chat's Development configuration. The upstream's credentials,
-  its address when it can differ, webhook signing secrets, Organization-wide choices. Every Project
-  shares it.
+  separately for Development in this chat's Development configuration. A Shared service's upstream
+  credentials, the upstream's address when it can differ, an OAuth client, webhook signing secrets,
+  Organization-wide choices. Every Project shares it.
 - **`projectForm`**: filled per ProjectEnvironment from the chat bar, by whoever may configure that
   Project's External Services: the **settings** that decide what this environment's requests may do.
   Having one connects the environment; without one the SDK refuses it as *not connected*.
+- **`userForm`**, Personal services only: filled once by each person with their own account, on Your
+  accounts (and for Development, by each service manager in **Your Development account** in this
+  chat's Development configuration). The person's own credential: an API key, or an `oauth` field
+  they sign in with. A Project connected to a Personal service opens only for its owner, and every call
+  from it uses the owner's User configuration (`ctx.userConfiguration`, `references/routes.md`). It
+  takes the Project form's field types except `users`, plus `oauth`.
+
+### Which mode, which form
+
+The mode is fixed when the service is created; build the one this service has and never suggest
+switching it. Where the upstream credential goes follows from it:
+
+- **Personal**: the person's own credential goes in the `userForm`, and the upstream's `credentials`
+  read `userConfiguration`. The Service form holds only what the Organization shares: the upstream's
+  address, an OAuth client, a webhook secret.
+- **Shared**: the Organization's credential goes in the `serviceForm`. When the upstream signs in with
+  OAuth 2, offer an `oauth` field there, so an admin connects the Organization's account with a
+  Connect button instead of pasting a token (§Signing in at the provider).
+- A **`secret` in the Project form** is a credential every person who opens that Project uses. Say so
+  at Stop 1 whenever you propose one: right for a credential that belongs to the Project (a
+  deploy key, a bot token made for it); wrong for someone's own account, which belongs in a Personal
+  service's `userForm`. When a Shared service's credential turns out to be one person's own account,
+  tell the person that a Personal service is the place for it, created anew from Store → External
+  Services, since this one's mode never changes.
 
 ## Designing the settings
 
@@ -79,8 +108,7 @@ What the platform needs from it:
   value; "all targets" is a choice someone makes, never a default.
 - Labels are what a refusal names ("Setting "Boards""), so write them as a person would look for them.
 - Use `help` to say what each choice lets through, in the words of the groups at Stop 1.
-- A Project-form `secret` is a per-Project upstream account (each Project's own token), read by the
-  upstream's `credentials`.
+- A Project-form `secret` is used by everyone in the Project (§Which mode, which form).
 
 ## Who may use what: User pickers
 
@@ -132,12 +160,12 @@ Common properties:
 | `list` | items of one level | `item` (1–50 fields, sections allowed, no list inside), `maxItems` (default 100, at most 1000) |
 | `keyValue` | plain string pairs | `default`; at most 100 entries |
 | `users` | a User picker, Service form only | `default` (`{ "mode": "all" }`); no `placeholder` |
+| `oauth` | a connection signed in at the provider, Service or User form only | `authorizeUrl`, `tokenUrl`, `clientId`, `clientSecret`, `scopes`, `authorizeParams`, `tokenAuth`, `accountLabel` (§Signing in at the provider) |
 | `section` | a group of fields | `title`, `description`, `collapsed`, `visibleWhen`, `fields`; values stay flat, sections do not nest |
 | `info` | a read-only line | exactly one of `text`, `template` or `call` |
 | `button` | an action in the form | `label`, `call`, `confirm` (`true` or a question) |
 
-There are no `oauth`, `file`, date or `json` fields: ask the person to paste a token instead of designing
-a sign-in flow.
+There are no `file`, date or `json` fields.
 
 - **`validate`** on `text` and `textarea`: `minLength`, `maxLength`, and `format`, one of `email`,
   `emailOrDomain`, `url` (https only; `allowHttp: true` adds http), `hostname`, `e164`, `ipOrCidr`. There
@@ -155,6 +183,48 @@ a sign-in flow.
   `radio` or `select` at the same level), `{{serviceConfiguration.<key>}}` (Project form only) and
   `{{webhookUrl}}`, never a secret or a list; `{{a|b}}` shows the first alternative that is not blank
   (SDK 2.4); `call` asks an `info` handler for a live line.
+
+## Signing in at the provider: `oauth`
+
+For an upstream that signs people in with OAuth 2, an `oauth` field gives the form a Connect button: the
+platform runs the whole sign-in, stores the tokens sealed and refreshes them, so the service only ever
+reads a current access token and never writes refresh code.
+
+```jsonc
+"serviceForm": [
+  { "key": "authorizeUrl", "type": "text", "label": "Authorize URL", "default": "https://example.com/oauth/authorize" },
+  { "key": "tokenUrl", "type": "text", "label": "Token URL", "default": "https://example.com/oauth/token" },
+  { "key": "userinfoUrl", "type": "text", "label": "Account URL", "default": "https://api.example.com/v1/me" },
+  { "key": "clientId", "type": "text", "label": "Client id", "required": true },
+  { "key": "clientSecret", "type": "secret", "label": "Client secret", "required": true }
+],
+"userForm": [
+  { "key": "account", "type": "oauth", "label": "Your account", "required": true,
+    "authorizeUrl": "authorizeUrl", "tokenUrl": "tokenUrl", "clientId": "clientId", "clientSecret": "clientSecret",
+    "scopes": ["read", "write"], "accountLabel": { "pointer": "/email", "userinfoUrl": "userinfoUrl" } }
+]
+```
+
+- In the Service form (a Shared service's Organization account) or the User form (each person's own),
+  at the top or in a section, never in a list or the Project form.
+- `authorizeUrl`, `tokenUrl`, `clientId`, `clientSecret` and `accountLabel.userinfoUrl` name **Service-form
+  fields** (`text` or `secret`) that hold them, so an admin registers the OAuth client upstream and types
+  its id and secret on the service's page, and Development gets its own client in the Development
+  configuration. Give the addresses the upstream's public defaults. `clientSecret` is optional for a
+  public client (PKCE is always used).
+- `scopes` are the narrowest the groups need, agreed at Stop 1; `authorizeParams` adds fixed query
+  parameters the provider asks for (`{ "access_type": "offline" }`); `tokenAuth` is `body` (default) or
+  `basic`, as the provider's token endpoint takes the client.
+- `accountLabel.pointer` is a JSON pointer into the token answer, or into `userinfoUrl`'s answer when
+  it names one: the label the form shows as "Connected as …".
+- The upstream's redirect URI to register is `<main host>/api/external-services/oauth/callback`; say so
+  in the client fields' `help`.
+- Code reads the value as `{ accessToken, expiresAt, scopes, accountLabel }` (`OAuthConnection`,
+  `accessToken` a `Secret`); the refresh token never reaches the service. A token near expiry is
+  refreshed before the configuration reaches the service; when the upstream still rejects one, ask for
+  a refresh with `ctx.refreshConnections()` (`references/routes.md` §Upstreams and credentials). A
+  refresh the provider refuses for good marks the connection *reconnect required*, and its person (or
+  the Organization admin, in the Service form) is asked to connect again.
 
 ## Options
 

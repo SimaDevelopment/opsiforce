@@ -1,6 +1,6 @@
 ---
 name: external-service-authoring
-description: Building a Custom External Service on SDK 2 as a transparent proxy in front of an outside system — the order of work, Stop 1, service.json forms and Event types, Service routes and pass-through groups, upstream credentials, form handlers and hooks, User pickers and canAccessProject, webhooks and deliver(), unit and live tests, the Service skill, PUBLISH.md and the hand-over. Load it before designing, writing, testing, publishing or upgrading the service.
+description: Building a Custom External Service on SDK 2 as a transparent proxy in front of an outside system — the order of work, Stop 1, Shared and Personal services, service.json forms (Service, Project and User forms, oauth sign-in fields) and Event types, Service routes and pass-through groups, upstream credentials, form handlers and hooks, User pickers and canAccessProject, webhooks and deliver(), unit and live tests, the Service skill, PUBLISH.md and the hand-over. Load it before designing, writing, testing, publishing or upgrading the service.
 ---
 
 # Building a Custom External Service
@@ -17,13 +17,35 @@ it through, refuses it as *not allowed* naming the setting, or refuses it as *no
 route serves it. The settings come in **pass-through groups**: one group of routes per thing a setting
 allows.
 
+## Shared and Personal
+
+Every service was created in one of two **modes**, read as `.service.mode` from
+`GET $SERVICE_GATEWAY_URL/_builder`, and never changes:
+
+- **Shared**: the Organization connects one upstream account in the Service form, and every Project
+  allowed to use the service calls with it.
+- **Personal**: each person connects their own account in the service's **User form** (`userForm`), a
+  Project connected to it opens only for its owner, and every call from it uses the owner's account
+  (`ctx.userConfiguration`). Its folder starts from the Personal template: a User form with one
+  `secret` field, upstream credentials read from it, and a commented `oauth` field to swap in.
+
+Build for the mode the service has and never suggest switching it. Put each credential where its mode
+says (`references/manifest.md` §Which mode, which form): a person's own account in a Personal service's
+User form, never in a Project-form `secret`, which everyone in the Project uses; an upstream that signs
+in with OAuth 2 gets an `oauth` field, so the platform runs the sign-in and every refresh.
+
 ## What the SDK already does
 
 Leave these to the SDK; your code adds only the policy:
 
 - Refuses a request with no valid Caller identity (`401`, `unidentified`), a Project with no Project
-  configuration (`403`, `not connected`) and a configuration missing a required field (`403`,
-  `incomplete`), before any route runs.
+  configuration (`403`, `not connected`), a configuration missing a required field (`403`,
+  `incomplete`) and, in a Personal service, a Project whose owner's account is not connected, incomplete,
+  needs a reconnect or is withheld (`403`, `not connected`, "Reconnect your … account" with the owner's
+  link), before any route runs.
+- Hands every `oauth` field over as a current access token: the platform signs in and refreshes, and
+  `ctx.refreshConnections()` asks it for a fresh one when the upstream rejects a token
+  (`references/routes.md`).
 - Refuses paths with `.` or `..` segments, `//`, `%2F` or `%5C` as *not supported*, and forwards every
   other path byte for byte, so the upstream receives exactly what your check approved. Through the
   Service host the edge has already resolved `.` and `..` segments, so `/a/<x>/../<y>` arrives as
@@ -45,7 +67,7 @@ The service is `/workspace/app`:
 
 | Path | Holds |
 | --- | --- |
-| `service.json` | The Service manifest: header, Service form, Project form, Event types (`references/manifest.md`) |
+| `service.json` | The Service manifest: header and mode, Service form, Project form, User form (Personal), Event types (`references/manifest.md`) |
 | `service.types.ts` | Generated from `service.json` by `yarn types`; never edit it, always commit it |
 | `service.ts` | `export default defineService<Manifest>({ manifest, routes, … })`: the groups' routes in order, counters, form handlers, hooks, `canAccessProject`, webhook |
 | `src/upstreams.ts` | The only file that knows the upstream's address and credentials |
@@ -94,9 +116,10 @@ four points, marked **wait**, and work on your own everywhere else.
 3. **Stop 1. Wait** for the person's yes to the whole proposal: `references/review-stops.md` has the
    exact contents. Write the proposed Service form into `service.json` before you show it and run
    `yarn check`, so the credential's field already shows in the Development configuration while the
-   person reads; write no route, handler or test yet. *Done when* the person approved the whole
-   proposal. Then ask them to create the agreed credential and type it into its field, so the live
-   tests can run when the code is ready.
+   person reads (a Personal service's User form too, which shows as **Your Development account**); write
+   no route, handler or test yet. *Done when* the person approved the whole proposal. Then ask them to
+   create the agreed credential and type it into its field (a Personal service: their own key, or
+   Connect, in Your Development account), so the live tests can run when the code is ready.
 4. **Code and unit tests, one group at a time.** `service.json` (`references/manifest.md`), then
    `src/upstreams.ts` and each `src/groups/<group>.ts` with its `test/groups/<group>.test.ts`
    (`references/routes.md`, `references/testing.md`), form handlers, hooks and, with a User picker,
@@ -167,6 +190,10 @@ committed (`yarn install --immutable`, then `external-service-cli serve`).
   `service.configuration()` is for code with no caller (`references/handlers.md`).
 - **Secrets live only in the configurations.** Files, logs, `ctx.note` fields, tests, `README.md` and
   the chat carry placeholders. The person types a secret into a form, never into the chat.
+- **A Personal service's account is the owner's.** Upstream credentials read `userConfiguration`;
+  webhooks and background work route by each Project configuration's `owner` and act with
+  `service.userConfiguration(owner)`, so one person's data never reaches another's Project
+  (`references/inbound.md`).
 - **Every refusal message says what was refused and what would allow it, or whom to ask**, in the
   caller's words, with names people know; `references/routes.md` §Refusals has the wording, a
   Service-form problem's included. `canAccessProject`'s message only names the access the person

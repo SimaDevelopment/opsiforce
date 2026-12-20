@@ -67,6 +67,13 @@ answer what it said. An `info` field with a `call` runs on every form open; keep
 - A **Service-form** handler sees the draft itself as `ctx.serviceConfiguration`, so
   `api.fetch(ctx, …)` tries the credentials just typed; `ctx.projectConfiguration` is `null`.
   `service.configuration()` stays the saved copy.
+- In a **Personal** service, a Project-form or User-form handler also sees the **editing person's own**
+  saved User configuration as `ctx.userConfiguration` (`null` while theirs is not connected or is
+  withheld), so `api.fetch(ctx, …)` lists what their account sees: a Project's board picker offers the
+  boards of the person configuring it, who is also the Project's owner. A **User-form** handler runs on
+  the person's draft in `draft.values` with `ctx.projectConfiguration` `null`; a **Test connection**
+  button there reads the key just typed from `draft.values`. A Shared service's `ctx.userConfiguration`
+  is always `null`.
 - `ctx.form` says which form called. `ctx` also has `state`, `service` and `note`.
 
 ## Save hooks
@@ -84,6 +91,10 @@ export const hooks: ServiceDefinition<Manifest>['hooks'] = {
 
 - `onServiceConfigurationSaved({ previous, current }, ctx)` runs after every save of the Service
   configuration, a Rotate of a generated secret included.
+- `onUserConfigurationSaved({ previous, current }, ctx)`, Personal services only, runs after a person
+  saves, connects, reconnects or removes their User configuration (`ctx.user`, no ProjectEnvironment):
+  register or remove what their account needs upstream (a webhook in their account, `references/patterns.md`
+  §11). `current` is `null` once they removed it.
 - `onProjectConfigurationSaved({ previous, current }, ctx)` runs for one ProjectEnvironment
   (`ctx.caller.projectEnvironmentId`) after a save, a cascade, a Publish carrying Development's values
   forward, a Disconnect, the environment's removal, the service's Delete and the Test Project's Reset;
@@ -173,7 +184,9 @@ curl -s -H "$AUTH" -H 'content-type: application/json' -d '{"values":{},"query":
 curl -s -H "$AUTH" -H 'content-type: application/json' -d '{}' "$LANE/probe/service/buttons/testConnection"
 ```
 
-The route word is `options`, `info` or `buttons`; a name no field of that form calls is
+In a Personal service the first probe runs as the Development tester (the lane's `development.tester`),
+so its `ctx.userConfiguration` is their Development User configuration. The route word is `options`,
+`info` or `buttons`; a name no field of that form calls is
 `404 unknown-callback`. In the Project-form probe, send `{"stored": true}` for a secret to reuse the Test
 Project's saved one; the Service-form probe uses the saved value of every key you leave out.
 
@@ -196,7 +209,8 @@ assert.equal(saved.status, 204);
 ```
 
 A Project-form call in the kit runs for the kit's caller, `pe_test`; `kit.service.state` shows what a
-hook stored. `testService(service, { user: 'u_reader' })` names the person on every form call and hook,
+hook stored. In a Personal service, `testService(service, { userConfiguration })` is the editor's own on
+Project-form and User-form calls (`form: 'userForm'` with `user` named), as it is the owner's on routes. `testService(service, { user: 'u_reader' })` names the person on every form call and hook,
 so an `options` test shows what that person is offered.
 
 Ask `canAccessProject` with `kit.canAccessProject`, one person allowed and one refused for each picker:

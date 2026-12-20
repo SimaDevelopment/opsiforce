@@ -1,13 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { db } from '../../../db';
-import { externalServices, projectEnvironments, projects } from '../../../db/schema';
+import { externalServices, projectEnvironments, projects, type ExternalServiceModeValue } from '../../../db/schema';
 
 export interface CustomServiceRow {
   id: string;
   tenantId: string;
   slug: string;
   name: string;
+  mode: ExternalServiceModeValue;
   builderChatId: string;
   defaultEnvironmentId: string | null;
   disabled: boolean;
@@ -19,6 +20,7 @@ export interface NewCustomService {
   id: string;
   tenantId: string;
   slug: string;
+  mode: ExternalServiceModeValue;
   builderChatId: string;
   createdBy: string;
 }
@@ -41,6 +43,7 @@ const customColumns = {
   tenantId: externalServices.tenantId,
   slug: externalServices.slug,
   title: projects.title,
+  mode: externalServices.mode,
   builderChatId: externalServices.builderChatId,
   defaultEnvironmentId: externalServices.defaultEnvironmentId,
   disabled: projects.disabled,
@@ -53,6 +56,7 @@ interface CustomColumns {
   tenantId: string | null;
   slug: string;
   title: string | null;
+  mode: ExternalServiceModeValue;
   builderChatId: string | null;
   defaultEnvironmentId: string | null;
   disabled: boolean;
@@ -66,6 +70,7 @@ function customRowOf(row: CustomColumns): CustomServiceRow {
     tenantId: row.tenantId ?? '',
     slug: row.slug,
     name: row.title ?? row.slug,
+    mode: row.mode,
     builderChatId: row.builderChatId ?? '',
     defaultEnvironmentId: row.defaultEnvironmentId,
     disabled: row.disabled,

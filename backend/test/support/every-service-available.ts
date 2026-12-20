@@ -58,6 +58,14 @@ class EveryProjectOpens extends ProjectAccess {
     return Promise.resolve();
   }
 
+  assertCanDelete(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  assertCanMove(): Promise<void> {
+    return Promise.resolve();
+  }
+
   sidebarAccessOf(_viewer: unknown, projectIds: readonly string[]): Promise<Map<string, SidebarAccess>> {
     return Promise.resolve(new Map(projectIds.map((id) => [id, 'unknown'])));
   }

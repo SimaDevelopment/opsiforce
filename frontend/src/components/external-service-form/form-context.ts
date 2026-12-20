@@ -35,6 +35,11 @@ export interface RotateTarget {
 
 export type ServiceCaller = (route: FormCallRoute, name: string, request: FormCallRequest) => Promise<unknown>;
 
+export interface OAuthActions {
+  connect: (fieldKey: string) => Promise<void>;
+  remove: (fieldKey: string) => Promise<void>;
+}
+
 export interface FormContext {
   draft: FormDraft;
   readOnly: () => boolean;
@@ -45,6 +50,7 @@ export interface FormContext {
   seenOptions?: (fieldKey: string, options: readonly FieldOption[]) => void;
   revealed?: () => ReadonlyMap<string, string>;
   rotate?: (target: RotateTarget) => Promise<void>;
+  oauth?: OAuthActions;
   pendingGeneratedText?: () => string;
   focusedField?: string;
 }

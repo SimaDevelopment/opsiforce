@@ -51,7 +51,7 @@ test('every field type of the v1 catalog is accepted', () => {
 });
 
 test('a field of an unknown type is refused, including the types left out of v1', () => {
-  for (const type of ['oauth', 'file', 'json', 'date', 'time', 'datetime', 'timezone', 'password']) {
+  for (const type of ['file', 'json', 'date', 'time', 'datetime', 'timezone', 'password']) {
     assertRefused(
       withServiceFields({ key: 'x', type }),
       at(added, '.type'),

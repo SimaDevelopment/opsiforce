@@ -12,6 +12,7 @@ import {
   itemPrefix,
   sealedSecretOf,
   StoredSecret,
+  storedOAuthConnectionOf,
   withStandIns,
   type ConfigurationValues,
 } from './configuration-values';
@@ -38,6 +39,7 @@ function movedValue(field: ValueField, raw: unknown, storedPath: string): unknow
     const sealed = sealedSecretOf(raw);
     return sealed ? new StoredSecret(sealed, storedPath) : undefined;
   }
+  if (field.type === 'oauth') return storedOAuthConnectionOf(raw, storedPath) ?? undefined;
   if (field.type === 'list' && Array.isArray(raw)) {
     return raw.map((item) =>
       isListItem(item)

@@ -253,6 +253,7 @@ export const projects = pgTable(
     createdByProjectId: text("created_by_project_id").references((): AnyPgColumn => projects.id, {
       onDelete: "set null",
     }),
+    ownerOnlyUserId: text("owner_only_user_id").references(() => users.id, { onDelete: "restrict" }),
     kind: text("kind").$type<ProjectKindValue>(),
     importedAgent: text("imported_agent"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -829,6 +830,8 @@ export const externalServiceUsage = pgTable(
 
 export type ExternalServiceOriginValue = "built_in" | "custom"
 
+export type ExternalServiceModeValue = "shared" | "personal"
+
 export type AgentServiceSettings = { [key: string]: JsonValue }
 
 export interface ExternalServicePendingHook {
@@ -846,11 +849,13 @@ export const externalServices = pgTable(
     tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
     origin: text("origin").$type<ExternalServiceOriginValue>().notNull(),
     slug: text("slug").notNull(),
+    mode: text("mode").$type<ExternalServiceModeValue>().notNull().default("shared"),
     builderChatId: text("builder_chat_id").references((): AnyPgColumn => projects.id, { onDelete: "cascade" }),
     defaultEnvironmentId: text("default_environment_id").references(() => environments.id, {
       onDelete: "set null",
     }),
     recordsPaused: boolean("records_paused").notNull().default(false),
+    developmentTesterId: text("development_tester_id").references(() => users.id, { onDelete: "set null" }),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -867,6 +872,7 @@ export const externalServices = pgTable(
     uniqueIndex("external_services_tenant_id_slug_unique")
       .on(table.tenantId, table.slug)
       .where(sql`${table.tenantId} is not null`),
+    check("external_services_mode_check", sql`${table.mode} in ('shared', 'personal')`),
     check(
       "external_services_origin_check",
       sql`(${table.origin} = 'built_in' and ${table.tenantId} is null) or (${table.origin} = 'custom' and ${table.tenantId} is not null)`,
@@ -926,6 +932,72 @@ export const externalServiceProjectConfigs = pgTable(
       "gin",
       table.values.op("jsonb_path_ops"),
     ),
+  ],
+)
+
+export const externalServiceUserConfigs = pgTable(
+  "external_service_user_configs",
+  {
+    id: text("id").primaryKey(),
+    externalServiceId: text("external_service_id")
+      .references(() => externalServices.id, { onDelete: "cascade" })
+      .notNull(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    userId: text("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    environment: text("environment"),
+    values: jsonb("values").$type<{ [key: string]: JsonValue }>().notNull(),
+    pendingHook: jsonb("pending_hook").$type<ExternalServicePendingHook>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("external_service_user_configs_owner_unique")
+      .on(table.externalServiceId, table.tenantId, table.userId, table.environment)
+      .nullsNotDistinct(),
+    check(
+      "external_service_user_configs_environment_check",
+      sql`${table.environment} is null or ${table.environment} = 'development'`,
+    ),
+    index("idx_external_service_user_configs_user").on(table.userId, table.tenantId),
+  ],
+)
+
+export const externalServiceOAuthStates = pgTable(
+  "external_service_oauth_states",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    externalServiceId: text("external_service_id")
+      .references(() => externalServices.id, { onDelete: "cascade" })
+      .notNull(),
+    environment: text("environment"),
+    level: text("level").notNull(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    startedBy: text("started_by")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    fieldKey: text("field_key").notNull(),
+    codeVerifier: jsonb("code_verifier").$type<{ [key: string]: JsonValue }>().notNull(),
+    returnTo: text("return_to").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      "external_service_oauth_states_environment_check",
+      sql`${table.environment} is null or ${table.environment} = 'development'`,
+    ),
+    check(
+      "external_service_oauth_states_level_check",
+      sql`(${table.level} = 'service' and ${table.userId} is null) or (${table.level} = 'user' and ${table.userId} is not null)`,
+    ),
+    index("idx_external_service_oauth_states_expires_at").on(table.expiresAt),
   ],
 )
 

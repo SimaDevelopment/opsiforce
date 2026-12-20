@@ -14,15 +14,13 @@ import {
   StoredSecret,
   type ConfigurationValues,
 } from './configuration-values';
-import { repeatableItemIds, savedFormValues } from './form-save';
+import { LevelSaves } from './level-saves';
 import { tenantUsersAmong, pickedUserIds } from './user-pickers';
-import { GeneratedValueSource, revealedSecrets, type RevealedSecret, type SaveOptions } from './generated-values';
+import { revealedSecrets, type RevealedSecret, type SaveOptions } from './generated-values';
 import { ProjectConfigurationStore, type CascadedProjectConfiguration } from './project-configuration.store';
 import { removedListItems } from './removed-items';
 import { readTolerantly, type TolerantRead } from './tolerant-read';
 import type { Transaction } from './transaction';
-import { withOwnUniqueValues } from './own-unique-values';
-import { savedKeepingValuesUnique } from './unique-values';
 
 export type AfterFirstWrite = (tx: Transaction, written: TolerantRead) => Promise<void>;
 
@@ -49,7 +47,7 @@ export interface ServiceConfigurationSave {
 export class ServiceConfigurationStore {
   constructor(
     private readonly sealer: SecretSealer,
-    private readonly generatedValues: GeneratedValueSource,
+    private readonly levelSaves: LevelSaves,
     private readonly projectConfigurationStore: ProjectConfigurationStore
   ) {}
 
@@ -181,30 +179,19 @@ export class ServiceConfigurationStore {
   ): Promise<ServiceConfigurationSave> {
     const form = service.manifest.serviceForm ?? [];
     const placeOf = servicePlaceOf(service, owner);
-    const itemIds = repeatableItemIds();
     const pickableUsers = new Set([
       ...pickedUserIds(form, stored),
       ...(await tenantUsersAmong(tx, owner.tenantId, pickedUserIds(form, submitted))),
     ]);
-    const saved = await savedKeepingValuesUnique(tx, {
+    const saved = await this.levelSaves.submitted(tx, {
       serviceId: service.id,
+      level: 'service',
       form,
-      holder: 'service',
-      stored: stored ?? {},
-      prepare: (chosen) => {
-        itemIds.restart();
-        return savedFormValues({
-          sealer: this.sealer,
-          form,
-          stored: stored ?? {},
-          submitted,
-          placeOf,
-          keepRenamedKeys: options.keepRenamedKeys,
-          pickableUsers,
-          generation: { source: this.generatedValues, fillEmpty: true, rotate: options.rotate, chosen },
-          newItemId: itemIds.next,
-        });
-      },
+      stored,
+      submitted,
+      placeOf,
+      options,
+      pickableUsers,
       write: (next) => this.write(tx, service, owner, next.values as JsonObject),
     });
     const previous = stored ? readTolerantly(form, stored) : null;
@@ -218,6 +205,37 @@ export class ServiceConfigurationStore {
           )
         : [];
     return { previous, previousStored: stored ?? null, current, revealed: revealedSecrets(saved.generated), cascaded };
+  }
+
+  async lockedValues(
+    tx: Transaction,
+    service: RegisteredService,
+    owner: ConfigurationOwner
+  ): Promise<ConfigurationValues> {
+    return readTolerantly(service.manifest.serviceForm ?? [], (await this.storedForUpdate(tx, service, owner)) ?? {})
+      .values;
+  }
+
+  async putConnection(
+    tx: Transaction,
+    service: RegisteredService,
+    owner: ConfigurationOwner,
+    fieldKey: string,
+    stored: JsonObject | null
+  ): Promise<ServiceConfigurationSave | null> {
+    const previous = await this.storedForUpdate(tx, service, owner);
+    if (!previous && stored === null) return null;
+    const { [fieldKey]: _replaced, ...kept } = previous ?? {};
+    const values = (stored === null ? kept : { ...kept, [fieldKey]: stored }) as JsonObject;
+    await this.write(tx, service, owner, values);
+    const form = service.manifest.serviceForm ?? [];
+    return {
+      previous: previous ? readTolerantly(form, previous) : null,
+      previousStored: previous ?? null,
+      current: readTolerantly(form, values),
+      revealed: [],
+      cascaded: [],
+    };
   }
 
   async storedEnvironments(service: RegisteredService): Promise<ConfigurationOwner['environment'][]> {
@@ -249,15 +267,12 @@ export class ServiceConfigurationStore {
       const target = await this.storedForUpdate(tx, service, to);
       const copied = resealed(this.sealer, source.values, servicePlaceOf(service, from), servicePlaceOf(service, to));
       const form = service.manifest.serviceForm ?? [];
-      const saved = await savedKeepingValuesUnique(tx, {
+      const saved = await this.levelSaves.copied(tx, {
         serviceId: service.id,
+        level: 'service',
         form,
-        holder: 'service',
-        stored: target ?? {},
-        prepare: (chosen) =>
-          withOwnUniqueValues(form, copied, target ?? {}, {
-            generate: (field, path) => chosen.get(path) ?? this.generatedValues.next(field.generate),
-          }),
+        stored: target,
+        copied,
         write: (next) => this.write(tx, service, to, next.values as JsonObject),
       });
       return {

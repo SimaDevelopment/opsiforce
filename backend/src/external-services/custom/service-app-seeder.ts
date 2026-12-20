@@ -13,6 +13,8 @@ import { SERVICE_APP_FOLDER } from '../registry/published-service-files';
 
 const INITIAL_COMMIT_MESSAGE_FILE = '.opsiforce/initial-commit-message';
 
+const TEMPLATE_VARIANT_FILE = '.opsiforce/template-variant';
+
 export interface ServiceAppSeed {
   files: CommittedFile[];
   commitMessage: string;
@@ -42,6 +44,11 @@ export class ServiceAppSeeder {
       await lockProjectGit(tx, projectEnvironmentId);
       await this.git.commitPaths(workspace, [SERVICE_APP_FOLDER], seed.commitMessage);
     });
+  }
+
+  async startFromVariant(projectEnvironmentId: string, variant: string): Promise<void> {
+    const workspace = join(this.storageMountPath, await this.directoryOf(projectEnvironmentId));
+    await writeTextAtomic(join(workspace, TEMPLATE_VARIANT_FILE), `${variant}\n`);
   }
 
   private async removeTracked(workspace: string): Promise<void> {

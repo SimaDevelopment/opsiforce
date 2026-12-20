@@ -144,6 +144,8 @@ function valueSchema(field: ValueField): z.ZodType {
         );
     case 'users':
       return userSelectionSchema;
+    case 'oauth':
+      return z.record(z.string(), z.unknown());
     case 'list':
       return z.array(levelSchema(field.item, true)).max(field.maxItems ?? formValueLimits.listItems);
   }

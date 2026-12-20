@@ -1,6 +1,7 @@
 import { createEffect, onCleanup, onMount } from 'solid-js';
 import { useNavigate } from '@tanstack/solid-router';
 import { usePermissions } from '~/api/permissions';
+import { isPlainClick } from '~/lib/plain-click';
 import { SCHEDULE_ID_ATTRIBUTE } from './message-labels';
 
 const LINK_ATTRIBUTE = 'data-message-sender-link';
@@ -9,10 +10,6 @@ const SCHEDULE_MESSAGE = `[data-component="user-message"][${SCHEDULE_ID_ATTRIBUT
 
 function schedulePath(scheduleId: string): string {
   return `/schedules/${encodeURIComponent(scheduleId)}`;
-}
-
-function isPlainClick(event: MouseEvent): boolean {
-  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
 export function ScheduleSenderLinks(props: { host: () => HTMLElement }) {

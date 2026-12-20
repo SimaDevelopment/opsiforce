@@ -5,14 +5,18 @@ import { SecretSealer } from '../../sealing/secret-sealer';
 import type { RegisteredService } from '../registry/service-registry';
 import {
   isPlainValues,
+  openedOAuthConnection,
   servicePlaceOf,
+  StoredOAuthConnection,
   StoredSecret,
   type ConfigurationOwner,
+  type DeliveredOAuthConnection,
   type ConfigurationValues,
   type SealingPlaceOf,
 } from './configuration-values';
 import { unsavedWithStoredSecrets } from './form-save';
 import { projectConfigurationFromStored, projectPlaceOf } from './project-configuration.store';
+import { userPlaceOf, type UserConfigurationOwner } from './user-configuration.store';
 
 export interface DraftDelivery {
   form: readonly Field[];
@@ -31,6 +35,13 @@ export interface HookDelivery {
 export interface ProjectHookDelivery {
   service: RegisteredService;
   projectEnvironmentId: string;
+  previous: ConfigurationValues | null;
+  current: ConfigurationValues | null;
+}
+
+export interface UserHookDelivery {
+  service: RegisteredService;
+  owner: UserConfigurationOwner;
   previous: ConfigurationValues | null;
   current: ConfigurationValues | null;
 }
@@ -76,6 +87,10 @@ export class ConfigurationDelivery {
     return this.hookChange(delivery, projectPlaceOf(delivery.service, delivery.projectEnvironmentId));
   }
 
+  forUserHook(delivery: UserHookDelivery): DeliveredHook {
+    return this.hookChange(delivery, userPlaceOf(delivery.service, delivery.owner));
+  }
+
   forFetch(fetch: FetchDelivery): FetchedConfigurations {
     const { service, owner } = fetch;
     return {
@@ -88,6 +103,14 @@ export class ConfigurationDelivery {
         values: this.opened(entry.values, projectPlaceOf(service, entry.projectEnvironmentId)) as ConfigurationValues,
       })),
     };
+  }
+
+  forUserFetch(
+    service: RegisteredService,
+    owner: UserConfigurationOwner,
+    values: ConfigurationValues
+  ): ConfigurationValues {
+    return this.opened(values, userPlaceOf(service, owner)) as ConfigurationValues;
   }
 
   forStoredProject(service: RegisteredService, stored: StoredProjectValues): ConfigurationValues {
@@ -118,6 +141,11 @@ export class ConfigurationDelivery {
   private opened(value: unknown, placeOf: SealingPlaceOf): unknown {
     if (value instanceof StoredSecret)
       return this.sealer.open(value.sealed as unknown as JsonValue, placeOf(value.path));
+    if (value instanceof StoredOAuthConnection) {
+      if (value.reconnectRequired) return undefined;
+      const { refreshToken: _kept, ...delivered } = openedOAuthConnection(this.sealer, value, placeOf);
+      return delivered satisfies DeliveredOAuthConnection;
+    }
     if (Array.isArray(value)) return value.map((entry) => this.opened(entry, placeOf));
     if (isPlainValues(value)) {
       return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, this.opened(entry, placeOf)]));

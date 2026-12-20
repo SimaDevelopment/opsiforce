@@ -9,6 +9,7 @@ import {
   type CallLogEntry,
   type CallLogOutcome,
   type CallLogOutcomeFilter,
+  type CallLogOwner,
   type CallLogProject,
   type CallLogTimeRange,
 } from '~/api/external-service-call-log';
@@ -76,12 +77,24 @@ function platformActivity(call: CallLogEntry): string {
   return PLATFORM_ACTIVITIES.find(([prefix]) => call.route?.startsWith(prefix))?.[1] ?? 'Platform check';
 }
 
+function projectName(project: { title: string | null; deleted: boolean }): string {
+  if (project.deleted) return 'Deleted project';
+  return project.title?.trim() || 'Untitled project';
+}
+
 function callerText(call: CallLogEntry): string {
   if (call.callerKind === 'platform' && !call.projectId) return platformActivity(call);
-  const project = call.projectId ? call.projectTitle?.trim() || 'Deleted project' : 'No Project';
+  const project = call.projectId
+    ? projectName({ title: call.projectTitle, deleted: call.projectDeleted })
+    : 'No Project';
   const place = call.environmentName ?? call.environment;
   const named = place ? `${project} · ${place}` : project;
-  return call.callerKind === 'platform' ? `${named} · ${platformActivity(call)}` : named;
+  const caller = call.callerKind === 'platform' ? `${named} · ${platformActivity(call)}` : named;
+  return call.owner ? `${caller} · ${accountText(call.owner)}` : caller;
+}
+
+function accountText(owner: CallLogOwner): string {
+  return `${owner.name}’s account`;
 }
 
 const ANSWERED_BY: Partial<Record<CallLogOutcome, string>> = {
@@ -142,7 +155,7 @@ export function CallLog(props: { source: string; showProject?: boolean; compact?
     { id: 'all', label: 'All Projects' },
     ...projects().map((project) => ({
       id: project.projectId,
-      label: project.title?.trim() || 'Deleted project',
+      label: projectName(project),
     })),
   ];
   const filtered = () => outcome() !== 'all' || projectId() !== 'all' || since() !== '30d';
@@ -353,6 +366,7 @@ function CallSidePanel(props: { call: CallLogEntry | null; onClose: () => void }
                   )}
                 </Show>
                 <Detail label="Caller">{callerText(call())}</Detail>
+                <Show when={call().owner}>{(owner) => <Detail label="Account">{accountText(owner())}</Detail>}</Show>
                 <Show when={ANSWERED_BY[call().outcome]}>
                   {(answeredBy) => <Detail label="Answered by">{answeredBy()}</Detail>}
                 </Show>

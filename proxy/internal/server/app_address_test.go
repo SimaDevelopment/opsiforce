@@ -347,12 +347,28 @@ func TestACrossOriginForwardedRequestIsRefused(t *testing.T) {
 	}
 }
 
-func TestVisitorsShareTheCachedAnswerForAHost(t *testing.T) {
+func TestAnonymousVisitorsShareTheCachedAnswerForAHost(t *testing.T) {
 	_, upstreamURL := startUpstream(t)
 	plane := &appControlPlane{answer: serveAnswer(upstreamURL)}
 	server := newAppServer(t, plane)
 
-	for _, user := range []string{"alice", "bob", ""} {
+	for range 3 {
+		if rec := visit(server, "https://"+readableAppHost+"/", nil); rec.Code != http.StatusOK {
+			t.Fatalf("got %d want 200", rec.Code)
+		}
+	}
+
+	if calls := len(plane.ensureCalls()); calls != 1 {
+		t.Errorf("ensure calls: got %d want 1", calls)
+	}
+}
+
+func TestEachSignedInVisitorGetsTheBackendsOwnAnswerForAHost(t *testing.T) {
+	_, upstreamURL := startUpstream(t)
+	plane := &appControlPlane{answer: serveAnswer(upstreamURL)}
+	server := newAppServer(t, plane)
+
+	for _, user := range []string{"alice", "bob", "alice", ""} {
 		headers := http.Header{}
 		if user != "" {
 			headers.Set("x-forwarded-user", user)
@@ -362,8 +378,8 @@ func TestVisitorsShareTheCachedAnswerForAHost(t *testing.T) {
 		}
 	}
 
-	if calls := len(plane.ensureCalls()); calls != 1 {
-		t.Errorf("ensure calls: got %d want 1", calls)
+	if calls := len(plane.ensureCalls()); calls != 3 {
+		t.Errorf("ensure calls: got %d want 3, one per visitor", calls)
 	}
 }
 

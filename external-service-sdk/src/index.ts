@@ -1,8 +1,10 @@
-export { sdkVersion, type ServiceEvent, type ServiceManifest } from './manifest.ts';
+export { sdkVersion, type ServiceEvent, type ServiceManifest, type ServiceMode } from './manifest.ts';
 export {
   type Field,
   type FieldType,
   type Form,
+  type OAuthConnection,
+  type OAuthField,
   type OptionsSource,
   type UserSelection,
   type VisibleWhen,
@@ -41,6 +43,7 @@ export {
   type OptionsDraft,
   type OutgoingRequest,
   type ProjectConfigurationEntry,
+  type RefreshOptions,
   type Route,
   type RouteAction,
   type RouteCheck,

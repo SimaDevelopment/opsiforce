@@ -442,6 +442,7 @@ export class WorkspaceService {
     const project = canManageWorkspaces
       ? await this.projectService.findOneUnlessHidden(projectId, viewer)
       : await this.projectService.findOneVisibleToUser(projectId, viewer);
+    await this.projectService.assertMovableBy({ tenantId, userId }, project.id);
 
     const keepsWorkspace = workspaceId === project.workspaceId;
 

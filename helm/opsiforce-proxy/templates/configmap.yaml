@@ -29,6 +29,9 @@ data:
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection "upgrade";
             proxy_set_header Host $host;
+            {{- if eq .Values.auth.mode "static" }}
+            {{- include "opsiforce-proxy.staticHeaders" . | nindent 12 }}
+            {{- end }}
             proxy_read_timeout 86400s;
             proxy_pass http://{{ .Values.appProxy.backendService }}:{{ .Values.appProxy.backendPort }};
           }

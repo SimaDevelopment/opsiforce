@@ -50,6 +50,12 @@ const DELETE_SERVICE_FROM_ITS_PAGE =
 const SERVICE_KEEPS_ITS_ENVIRONMENTS =
   'An External Service keeps its environments for as long as it exists; delete the whole service from its page in Store → External Services to remove them';
 
+function refuseServiceBuilderChat(project: { kind: string | null }, refusal: string): void {
+  if (project.kind === EXTERNAL_SERVICE_CHAT_KIND) {
+    throw new ConflictException({ code: 'manage-from-service-page', message: refusal });
+  }
+}
+
 @Controller('projects')
 export class ProjectController {
   constructor(
@@ -220,7 +226,9 @@ export class ProjectController {
   @Delete(':id')
   @RequirePermission('can_delete_project')
   async remove(@Param('id') id: string, @CurrentTenant() tenant: TenantContext, @CurrentUser() user: UserContext) {
-    await this.gateUnlessServiceBuilder(id, tenant, user, DELETE_SERVICE_FROM_ITS_PAGE);
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    const project = await this.projectService.findOneDeletableByUser(id, viewer);
+    refuseServiceBuilderChat(project, DELETE_SERVICE_FROM_ITS_PAGE);
     return this.projectService.remove(id, tenant.tenantId);
   }
 
@@ -425,9 +433,7 @@ export class ProjectController {
     refusal: string
   ): Promise<void> {
     const { project } = await this.gatedProject(projectId, tenant, user);
-    if (project.kind === EXTERNAL_SERVICE_CHAT_KIND) {
-      throw new ConflictException({ code: 'manage-from-service-page', message: refusal });
-    }
+    refuseServiceBuilderChat(project, refusal);
   }
 
   private async gatedProject(projectId: string, tenant: TenantContext, user: UserContext) {

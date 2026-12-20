@@ -1,5 +1,5 @@
 export * from './forms.ts';
-export { manifestLimits, serviceManifestJsonSchema } from './manifest.ts';
+export { manifestLimits, serviceManifestJsonSchema, serviceModeOf, serviceModes } from './manifest.ts';
 export { fieldTypes, formSchema, generatedAlphabets, textFormats, userSelectionSchema } from './fields.ts';
 export { formatProblemPath } from './check-manifest.ts';
 export {

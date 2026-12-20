@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { ServiceManifest } from '@opsiforce/external-service-sdk';
+import type { ServiceManifest, ServiceMode } from '@opsiforce/external-service-sdk';
 import { valueFieldsOf, type ValueField } from '@opsiforce/external-service-sdk/platform';
 import { computeManifestHash } from '@opsiforce/external-service-sdk/server';
 import { EnvironmentService } from '../../environment/environment.service';
@@ -10,6 +10,7 @@ import {
   callersOwner,
   isListItem,
   isPlainValues,
+  StoredOAuthConnection,
   StoredSecret,
   type ConfigurationValues,
 } from '../configuration/configuration-values';
@@ -20,7 +21,9 @@ import { ServiceConfigurationStore, type ServiceConfigurationSave } from '../con
 import { CustomServiceRefusal } from '../custom/custom-service-refusal';
 import { CustomServiceRepository, type CustomServiceRow } from '../custom/custom-service.repository';
 import { servableOrNone } from '../registry/custom-service-catalog';
-import { readConfinedServiceFolder } from '../registry/service-folder-files';
+import { PACKAGE_FILE, vendoredSdkVersion } from '../registry/published-service-files';
+import { readConfinedServiceFolder, readFileInFolder } from '../registry/service-folder-files';
+import { modeProblems } from '../custom/service-mode';
 import { ServiceDefaultEnvironments } from './service-default-environments';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
 import { checkReportOf, type CheckReport } from './check-report';
@@ -102,7 +105,7 @@ interface CheckedFiles {
 function withoutStoredSecrets(values: ConfigurationValues): ConfigurationValues {
   const kept: ConfigurationValues = {};
   for (const [key, value] of Object.entries(values)) {
-    if (value instanceof StoredSecret) continue;
+    if (value instanceof StoredSecret || value instanceof StoredOAuthConnection) continue;
     kept[key] = Array.isArray(value)
       ? value.map((item) => (isListItem(item) ? { ...withoutStoredSecrets(item), id: item.id } : item))
       : value;
@@ -166,7 +169,7 @@ export class ServicePublishing {
     const service = await this.requireService(tenantId, id);
     const target = await this.requireTarget(tenantId, environmentId);
     const development = await this.developmentInstance(service.builderChatId);
-    const files = await this.checkedFiles(development.directory);
+    const files = await this.checkedFiles(development.directory, service.mode);
     const instance = (await serviceInstancesOf(service.builderChatId)).find(
       (candidate) => candidate.environmentId === target.environmentId && !candidate.isDefault
     );
@@ -196,7 +199,7 @@ export class ServicePublishing {
     const service = await this.requireService(tenantId, id);
     const target = await this.requireTarget(tenantId, submission?.environmentId);
     const development = await this.developmentInstance(service.builderChatId);
-    const files = await this.checkedFiles(development.directory);
+    const files = await this.checkedFiles(development.directory, service.mode);
     const next = files.check.ok ? await this.developmentOf(service) : null;
     if (!next) {
       throw new CustomServiceRefusal(409, 'check-failed', firstError(files.check), { problems: files.check.problems });
@@ -231,7 +234,7 @@ export class ServicePublishing {
     return {
       target: { environmentId: target.environmentId, name: target.name },
       ...(await this.reviewOf(tenantId, service, {
-        files: await this.checkedFiles(target.directory),
+        files: await this.checkedFiles(target.directory, service.mode),
         version: async () => {
           const next = await this.publishedAt(service, target.environmentId);
           return next && { next, development: await this.developmentOf(service) };
@@ -270,7 +273,7 @@ export class ServicePublishing {
   ): Promise<NamedEnvironment> {
     const service = await this.requirePublishedService(tenantId, id);
     const target = await this.requirePublishedTarget(tenantId, service, submission?.environmentId);
-    const files = await this.checkedFiles(target.directory);
+    const files = await this.checkedFiles(target.directory, service.mode);
     const next = files.check.ok ? await this.publishedAt(service, target.environmentId) : null;
     if (!next) {
       throw new CustomServiceRefusal(409, 'check-failed', firstError(files.check), { problems: files.check.problems });
@@ -288,7 +291,7 @@ export class ServicePublishing {
     const [stored, read] = await Promise.all([this.store.rowIdOf(next, owner), this.store.read(next, owner)]);
     const missingFields = new Set(read.missing.map((path) => path.split('.')[0]));
     const fields = valueFieldsOf(next.manifest.serviceForm ?? []).filter(
-      (field) => stored === null || missingFields.has(field.key)
+      (field) => field.type !== 'oauth' && (stored === null || missingFields.has(field.key))
     );
     const fromDevelopment = development ? (await this.store.read(development, callersOwner(development))).values : {};
     const asked = new Set(fields.map((field) => field.key));
@@ -346,11 +349,18 @@ export class ServicePublishing {
     return saved;
   }
 
-  private async checkedFiles(directory: string): Promise<CheckedFiles> {
+  private async checkedFiles(directory: string, mode: ServiceMode): Promise<CheckedFiles> {
     const folder = serviceAppFolder(this.storageMountPath, directory);
     const { json, check } = await readConfinedServiceFolder(folder);
+    const problems = check.manifest
+      ? modeProblems(mode, check.manifest, vendoredSdkVersion(await readFileInFolder(folder, PACKAGE_FILE)))
+      : [];
     return {
-      check: checkReportOf(check),
+      check: checkReportOf({
+        ...check,
+        ok: check.ok && problems.length === 0,
+        problems: [...check.problems, ...problems],
+      }),
       manifest: check.manifest ?? null,
       manifestHash: check.manifest ? computeManifestHash(json) : null,
     };

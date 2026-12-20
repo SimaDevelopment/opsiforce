@@ -1,4 +1,5 @@
 import { BadRequestException, UnprocessableEntityException } from '@nestjs/common';
+import type { ServiceMode } from '@opsiforce/external-service-sdk';
 import type { ExportManifestStamp } from '../../export/project-export.types';
 import type { KeyLikeHit } from '../../store/gate';
 import type { CustomServiceSummary } from './custom-service-summary';
@@ -8,6 +9,7 @@ export const SERVICE_EXPORT_FORMAT_VERSION = 1;
 
 export interface ServiceExportStamp extends ExportManifestStamp {
   sdkVersion: string | null;
+  mode?: ServiceMode;
 }
 
 export interface ServiceExportManifest {

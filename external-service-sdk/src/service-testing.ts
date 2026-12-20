@@ -11,22 +11,38 @@ import type {
 import type { Field } from './fields.ts';
 import type { FormValues, ValueLabels } from './form-levels.ts';
 import { missingRequiredFieldKeys } from './form-values.ts';
-import { createServicePipeline, webhookPath, type CallRow, type ConfigurationSource } from './service-pipeline.ts';
+import {
+  createServicePipeline,
+  webhookPath,
+  type CallRow,
+  type ConfigurationSource,
+  type RequestConfiguration,
+} from './service-pipeline.ts';
 import { createMemoryServiceState, withAtomicUpdate } from './service-state.ts';
 import type { UpstreamCall, UpstreamTransport } from './upstream-forwarding.ts';
 import { wellKnownPath } from './well-known.ts';
 
 export type UpstreamFake = (request: Request) => Response | Promise<Response>;
 
+export type TestProjectConfigurationEntry = Omit<ProjectConfigurationEntry, 'owner'> & { owner?: string | null };
+
 export interface ServiceTestOptions {
   serviceConfiguration?: FormValues;
   projectConfiguration?: FormValues;
-  projectConfigurations?: ProjectConfigurationEntry[];
+  projectConfigurations?: TestProjectConfigurationEntry[];
+  userConfiguration?: FormValues;
+  userConfigurations?: Record<string, FormValues>;
+  refreshed?: RefreshedConfigurations;
   valueLabels?: ValueLabels;
   caller?: Partial<Omit<CallerIdentity, 'user'>>;
   user?: string;
   upstreams?: Record<string, UpstreamFake>;
   deliveryResults?: Record<string, DeliveryResultKind>;
+}
+
+export interface RefreshedConfigurations {
+  serviceConfiguration?: FormValues;
+  userConfiguration?: FormValues | null;
 }
 
 export interface TestDelivery {
@@ -62,32 +78,73 @@ export const testServiceCaller = {
 
 export const testSettingsBase = 'https://opsiforce.test/projects';
 
+export const testAccountsLink = 'https://opsiforce.test/accounts';
+
+export const testAccountOwner = { user: 'user_test_owner', name: 'Test owner' } as const;
+
 export const testServiceWebhookUrl = 'https://opsiforce.test/api/external-services/webhooks/test/development';
 
 export interface StaticConfigurationOptions {
-  manifest: { serviceForm?: readonly Field[]; projectForm?: readonly Field[] };
+  manifest: { serviceForm?: readonly Field[]; projectForm?: readonly Field[]; userForm?: readonly Field[] };
   serviceConfiguration?: FormValues;
   projectConfiguration?: FormValues;
-  projectConfigurations?: ProjectConfigurationEntry[];
+  userConfiguration?: FormValues;
+  userConfigurations?: Record<string, FormValues>;
+  projectConfigurations?: TestProjectConfigurationEntry[];
+  refreshed?: RefreshedConfigurations;
   valueLabels?: ValueLabels;
   slug?: string;
+}
+
+interface Answered {
+  serviceConfiguration: FormValues;
+  userConfiguration: FormValues | null | undefined;
 }
 
 export function staticConfigurations(options: StaticConfigurationOptions): ConfigurationSource {
   const serviceConfiguration = options.serviceConfiguration ?? {};
   const slug = options.slug ?? 'service';
-  const forCaller: ConfigurationSource['forCaller'] = async (caller) => {
+  const answered: Answered = { serviceConfiguration, userConfiguration: options.userConfiguration };
+  const refreshed: Answered = {
+    serviceConfiguration: options.refreshed?.serviceConfiguration ?? serviceConfiguration,
+    userConfiguration:
+      options.refreshed === undefined || !('userConfiguration' in options.refreshed)
+        ? options.userConfiguration
+        : options.refreshed.userConfiguration,
+  };
+  const withheldAccount = (values: FormValues | null | undefined, missing: readonly string[]) => {
+    if (values === null) return 'reconnect-required';
+    if (values === undefined) return 'not-connected';
+    return missing.length > 0 ? 'needs-attention' : undefined;
+  };
+  const answerFor = (current: Answered) => async (caller: CallerIdentity) => {
+    const { serviceConfiguration } = current;
     const projectConfiguration =
       caller.projectEnvironmentId === undefined ? null : (options.projectConfiguration ?? null);
+    const userForm = options.manifest.userForm;
+    const userConfiguration = current.userConfiguration;
+    const userMissing =
+      userForm === undefined || userConfiguration === undefined || userConfiguration === null
+        ? []
+        : missingRequiredFieldKeys(userForm, userConfiguration);
+    const withheld = withheldAccount(userConfiguration, userMissing);
+    const account: Partial<RequestConfiguration> =
+      userForm === undefined
+        ? {}
+        : withheld !== undefined
+          ? { userConfiguration: null, withheld, owner: testAccountOwner, accountsLink: testAccountsLink }
+          : { userConfiguration, owner: testAccountOwner, accountsLink: testAccountsLink };
     return {
       serviceConfiguration,
       projectConfiguration,
+      ...account,
       missing: {
         serviceForm: missingRequiredFieldKeys(options.manifest.serviceForm ?? [], serviceConfiguration),
         projectForm:
           projectConfiguration === null
             ? []
             : missingRequiredFieldKeys(options.manifest.projectForm ?? [], projectConfiguration),
+        userForm: userMissing,
       },
       ...(caller.projectId === undefined
         ? {}
@@ -97,11 +154,28 @@ export function staticConfigurations(options: StaticConfigurationOptions): Confi
         : { valueLabels: options.valueLabels }),
     };
   };
+  const forCaller = answerFor(answered);
   return {
     forCaller,
     freshForCaller: forCaller,
-    service: async () => serviceConfiguration,
-    projectConfigurations: async () => options.projectConfigurations ?? [],
+    refreshedForCaller: answerFor(refreshed),
+    service: async (refresh) => (refresh?.refresh ? refreshed : answered).serviceConfiguration,
+    projectConfigurations: async () =>
+      (options.projectConfigurations ?? []).map(({ projectId, projectEnvironmentId, projectConfiguration, owner }) => ({
+        projectId,
+        projectEnvironmentId,
+        projectConfiguration,
+        owner: owner ?? null,
+      })),
+    userConfiguration: async (userId) => {
+      const values = options.userConfigurations?.[userId];
+      if (values === undefined) return { owner: null, userConfiguration: null, withheld: 'not-connected' };
+      const owner = { user: userId, name: userId };
+      const missing = missingRequiredFieldKeys(options.manifest.userForm ?? [], values);
+      return missing.length > 0
+        ? { owner, userConfiguration: null, withheld: 'needs-attention', missing: { userForm: missing } }
+        : { owner, userConfiguration: values };
+    },
   };
 }
 

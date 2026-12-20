@@ -2,6 +2,7 @@ export interface AgentStatusEvent {
   projectId: string;
   agentStatus: string;
   waitingForInput?: boolean;
+  access?: unknown;
 }
 
 export interface EnvironmentStatusEvent extends AgentStatusEvent {

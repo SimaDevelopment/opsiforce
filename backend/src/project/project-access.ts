@@ -8,5 +8,7 @@ export interface ProjectViewer {
 export abstract class ProjectAccess {
   abstract check(viewer: ProjectViewer, projectId: string): Promise<ProjectAccessAnswer>;
   abstract assertCanOpen(viewer: ProjectViewer, projectId: string): Promise<void>;
+  abstract assertCanDelete(viewer: ProjectViewer, projectId: string): Promise<void>;
+  abstract assertCanMove(viewer: ProjectViewer, projectId: string): Promise<void>;
   abstract sidebarAccessOf(viewer: ProjectViewer, projectIds: readonly string[]): Promise<Map<string, SidebarAccess>>;
 }

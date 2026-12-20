@@ -4,6 +4,8 @@ import { problem, sendProblem } from '../http/problem-reply';
 
 export type CustomServiceRefusalCode =
   | 'invalid-name'
+  | 'invalid-mode'
+  | 'personal-needs-newer-sdk'
   | 'invalid-slug'
   | 'slug-taken'
   | 'slug-locked'

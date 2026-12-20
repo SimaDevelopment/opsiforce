@@ -4,6 +4,7 @@ import { basename, join, relative, resolve } from 'node:path';
 import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { sdkVersion } from '@opsiforce/external-service-sdk';
+import { serviceModes } from '@opsiforce/external-service-sdk/platform';
 import { manifestFileName, readServiceFolder } from '@opsiforce/external-service-sdk/service-folder';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../../../db';
@@ -70,6 +71,7 @@ export class ServiceCopies {
       stamp: {
         ...exportStampOf(this.config, SERVICE_EXPORT_FORMAT_VERSION),
         sdkVersion: vendoredSdkVersion(packageJsonOf(files)),
+        mode: service.mode,
       },
       service: { name: service.name, slug: service.slug },
     };
@@ -86,10 +88,14 @@ export class ServiceCopies {
 
   async duplicate(creator: CustomServiceCreator, id: string, request: ServiceCopyRequest): Promise<ServiceCopy> {
     const { service, files } = await this.committedApp(creator.tenantId, id);
-    const copy = await this.services.create(creator, request, {
-      files,
-      commitMessage: `Copied from ${service.name}`,
-    });
+    const copy = await this.services.create(
+      creator,
+      { ...request, mode: service.mode },
+      {
+        files,
+        commitMessage: `Copied from ${service.name}`,
+      }
+    );
     return { service: copy, warnings: [] };
   }
 
@@ -111,6 +117,7 @@ export class ServiceCopies {
       const named = {
         name: givenOr(request.name, manifest.service.name, 'name'),
         slug: givenOr(request.slug, manifest.service.slug, 'slug'),
+        mode: manifest.stamp.mode ?? 'shared',
       };
       const service = await this.services
         .create(creator, named, {
@@ -222,6 +229,10 @@ function assertServiceManifest(parsed: unknown): ServiceExportManifest {
 
   if (typeof manifest.service?.name !== 'string' || typeof manifest.service.slug !== 'string') {
     throw notAServiceExport(`${EXPORT_MANIFEST_FILE} is malformed`);
+  }
+  const mode = manifest.stamp?.mode;
+  if (mode !== undefined && !(serviceModes as readonly unknown[]).includes(mode)) {
+    throw notAServiceExport(`${EXPORT_MANIFEST_FILE} names a Service mode that is neither shared nor personal`);
   }
   return manifest as ServiceExportManifest;
 }

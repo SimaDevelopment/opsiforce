@@ -40,7 +40,7 @@ import { PodService, PodStartupFailedError } from '../pod/pod.service';
 import { PodCacheService } from '../pod/pod.cache.service';
 import { ProxyService } from '../proxy/proxy.service';
 import { podWebhookUrl } from '../external-services/configuration/webhook-url';
-import { ProjectAccess } from './project-access';
+import { ProjectAccess, type ProjectViewer } from './project-access';
 import { ProjectPoolService } from '../pool/project-pool.service';
 import { TimeoutService } from '../timeout/timeout.service';
 import { BifrostService } from '../bifrost/bifrost.service';
@@ -281,6 +281,7 @@ const projectSelectFields = {
   createdByName: createdByName.as('created_by_name'),
   createdByProjectId: projects.createdByProjectId,
   kind: projects.kind,
+  ownerOnlyUserId: projects.ownerOnlyUserId,
   importedAgent: projects.importedAgent,
   directory: projectEnvironments.directory,
   status: effectiveStatus.as('status'),
@@ -694,7 +695,7 @@ export class ProjectService implements OnApplicationBootstrap {
     createdBy: string | null
   ): Promise<ProjectResponse> {
     const [source] = await db
-      .select({ kind: projects.kind })
+      .select({ kind: projects.kind, ownerOnlyUserId: projects.ownerOnlyUserId })
       .from(projects)
       .where(and(eq(projects.id, sourceId), eq(projects.tenantId, tenantId)));
     if (source?.kind) {
@@ -705,14 +706,16 @@ export class ProjectService implements OnApplicationBootstrap {
           : 'A test Project belongs to its Builder chat and cannot be duplicated',
       });
     }
-    return this.duplicateOne(sourceId, tenantId, dto, createdBy);
+    const ownerOnlyUserId = source?.ownerOnlyUserId ? (createdBy ?? source.ownerOnlyUserId) : null;
+    return this.duplicateOne(sourceId, tenantId, dto, createdBy, ownerOnlyUserId);
   }
 
   private async duplicateOne(
     sourceId: string,
     tenantId: string,
     dto: DuplicateProjectDto | undefined,
-    createdBy: string | null
+    createdBy: string | null,
+    ownerOnlyUserId: string | null
   ): Promise<ProjectResponse> {
     const source = await this.findOne(sourceId, tenantId);
     if (createdBy) await this.lifecycle.creating({ tenantId, userId: createdBy }, source.agentId);
@@ -747,6 +750,7 @@ export class ProjectService implements OnApplicationBootstrap {
         description: source.description,
         createdBy,
         createdByProjectId: parentProjectId,
+        ownerOnlyUserId,
       });
 
       await tx.insert(projectSettings).values({
@@ -857,6 +861,7 @@ export class ProjectService implements OnApplicationBootstrap {
     appDetails: ExportManifestAppDetails | null;
     schedules: ExportManifestSchedule[];
     createdBy: string | null;
+    ownerOnlyUserId?: string | null;
   }): Promise<ProjectResponse> {
     const {
       tenantId,
@@ -872,6 +877,7 @@ export class ProjectService implements OnApplicationBootstrap {
       appDetails,
       schedules,
       createdBy,
+      ownerOnlyUserId,
     } = params;
     if (createdBy) await this.lifecycle.creating({ tenantId, userId: createdBy }, agentId);
     const id = crypto.randomUUID();
@@ -899,6 +905,7 @@ export class ProjectService implements OnApplicationBootstrap {
         title,
         description,
         createdBy,
+        ownerOnlyUserId,
       });
 
       await tx.insert(projectSettings).values({
@@ -1102,6 +1109,16 @@ export class ProjectService implements OnApplicationBootstrap {
     const project = await this.findOneVisibleToUser(projectId, viewer);
     await this.projectAccess.assertCanOpen(viewer, project.id);
     return project;
+  }
+
+  async findOneDeletableByUser(projectId: string, viewer: VisibilityViewer): Promise<ProjectResponse> {
+    const project = await this.findOneVisibleToUser(projectId, viewer);
+    await this.projectAccess.assertCanDelete({ tenantId: viewer.tenantId, userId: viewer.userId }, project.id);
+    return project;
+  }
+
+  async assertMovableBy(viewer: ProjectViewer, projectId: string): Promise<void> {
+    await this.projectAccess.assertCanMove(viewer, projectId);
   }
 
   async findOneVisibleToUser(projectId: string, viewer: VisibilityViewer): Promise<ProjectResponse> {

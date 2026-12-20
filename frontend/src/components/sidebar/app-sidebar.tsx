@@ -48,6 +48,7 @@ import {
   Calendar,
   ChevronsUpDown,
   FolderKanban,
+  KeyRound,
   LogOut,
   Plus,
   Search,
@@ -342,6 +343,10 @@ export function AppSidebar() {
                   <p class="text-sm font-medium truncate">{userName()}</p>
                 </div>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => navigate({ to: '/accounts' })}>
+                  <KeyRound class="w-4 h-4 text-muted-foreground" />
+                  Your accounts
+                </DropdownMenuItem>
                 <Show when={canOpenAdmin()}>
                   <DropdownMenuItem onSelect={() => navigate({ to: '/admin' })}>
                     <Server class="w-4 h-4 text-muted-foreground" />

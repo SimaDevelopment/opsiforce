@@ -32,6 +32,9 @@ code shows its own "not available" message are already there.
    mailbox), and how this Project's settings decide which of them it reaches and how far. When a setting picks
    what a request must name (the account to send from, a domain, a workspace), say which setting it is
    and that its `valueLabels` holds the value to use, so the Agent asks the user for it only when no label is there.
+   For a Personal service, say that every request acts as the Project owner's own upstream account, so
+   it reaches what that person's account reaches, and that "Reconnect your … account" is for the owner
+   to fix on Your accounts.
 3. **Setting up a client**, for each tool the brief named, as commands an Agent can paste, each one
    sending the key on the first request and never stopping at a prompt (an Agent's terminal has no one
    to answer it). For `curl`, an SDK or App code, the Service host is the base URL and the key goes in

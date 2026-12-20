@@ -229,6 +229,7 @@ describe("listing an Organization's Custom External Services", () => {
       id: service.id,
       slug: 'trello',
       origin: 'custom',
+      mode: 'shared',
       displayName: 'Trello',
       description: '',
       icon: null,

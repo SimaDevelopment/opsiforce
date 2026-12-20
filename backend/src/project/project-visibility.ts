@@ -1,4 +1,5 @@
-import { and, eq, exists, inArray, isNotNull, isNull, not, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNotNull, isNull, ne, not, notExists, or, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../../db';
 import {
   agents,
@@ -6,6 +7,7 @@ import {
   projects,
   skills,
   tenantSettings,
+  userTenants,
   users,
   workspaceMembers,
   workspaces,
@@ -48,7 +50,14 @@ function publicProjectsVisibleTo({ userId, publicLimitedToOwnProjects }: Visibil
 }
 
 export function visibleProjectsFilter(viewer: VisibilityViewer): ProjectVisibilityFilter {
-  const { tenantId, userId } = viewer;
+  return visibleProjectsFilterOf(viewer.tenantId, viewer.userId, publicProjectsVisibleTo(viewer));
+}
+
+function visibleProjectsFilterOf(
+  tenantId: string,
+  userId: string | AnyPgColumn,
+  publicProjects: SQL | undefined
+): ProjectVisibilityFilter {
   return {
     workspaceMemberJoin: and(
       eq(workspaceMembers.workspaceId, projects.workspaceId),
@@ -57,10 +66,44 @@ export function visibleProjectsFilter(viewer: VisibilityViewer): ProjectVisibili
     where: and(
       eq(projects.tenantId, tenantId),
       isNull(projects.kind),
-      or(publicProjectsVisibleTo(viewer), sql`${workspaceMembers.workspaceId} is not null`),
+      or(publicProjects, sql`${workspaceMembers.workspaceId} is not null`),
       notInDisabledPrivateWorkspace()
     ),
   };
+}
+
+export async function countOfOthersWhoSee(tenantId: string, projectId: string, except: string): Promise<number> {
+  const visible = visibleProjectsFilterOf(tenantId, userTenants.userId, isNull(projects.workspaceId));
+  const [project] = await db
+    .select({ workspaceId: projects.workspaceId, createdBy: projects.createdBy })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  if (!project) return 0;
+  const others = await db
+    .select({ id: userTenants.userId, groups: users.groups })
+    .from(userTenants)
+    .innerJoin(users, eq(users.id, userTenants.userId))
+    .where(
+      and(
+        eq(userTenants.tenantId, tenantId),
+        ne(userTenants.userId, except),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(projects)
+            .leftJoin(workspaceMembers, visible.workspaceMemberJoin)
+            .where(and(visible.where, eq(projects.id, projectId)))
+        )
+      )
+    );
+  const isPublic = project.workspaceId === null;
+  return others.filter(
+    (other) =>
+      !isPublic ||
+      project.createdBy === other.id ||
+      !visibilityViewerOf(tenantId, other).publicLimitedToOwnProjects
+  ).length;
 }
 
 function governingChatId(): SQL {

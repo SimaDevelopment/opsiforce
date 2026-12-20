@@ -11,11 +11,27 @@ export const projectKeys = {
   detail: (id: string) => [...projectKeys.all, id] as const,
 };
 
-export interface AccessRefusal {
+export interface ServiceRefusal {
   serviceId: string;
   serviceName: string;
   kind: 'not-allowed-to-use' | 'not-allowed' | 'unavailable';
   message: string;
+}
+
+export interface OwnerOnlyRefusal {
+  kind: 'owner-only';
+  ownerName: string;
+  message: string;
+}
+
+export type AccessRefusal = ServiceRefusal | OwnerOnlyRefusal;
+
+export function ownerOnlyRefusalOf(reasons: readonly AccessRefusal[]): OwnerOnlyRefusal | undefined {
+  return reasons.find((reason): reason is OwnerOnlyRefusal => reason.kind === 'owner-only');
+}
+
+export function ownerOnlyBadge(ownerName: string): string {
+  return `Only ${ownerName} can open this`;
 }
 
 export function accessRefusalsOf(error: unknown): AccessRefusal[] | null {

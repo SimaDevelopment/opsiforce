@@ -14,6 +14,12 @@ import { ConfigService } from '@nestjs/config';
 import type { FastifyRequest } from 'fastify';
 import { legacyAppHost } from '../common/app-host';
 import { ProjectAccess } from '../project/project-access';
+import {
+  ownerOnlyAppRefusal,
+  ownerOnlyRefusal,
+  ProjectAccessBlocked,
+} from '../external-services/access/access-refusal';
+import { ownersOfOwnerOnly } from '../external-services/access/owner-only';
 import { WHO_CHANGES_PUBLIC_API_SETTINGS } from '../external-services/built-ins/public-api-service';
 import { PublicApiSettings } from '../external-services/configuration/public-api-settings';
 import { GatewayKeyService } from '../gateway/gateway-key.service';
@@ -114,6 +120,8 @@ export class ProxyController {
       throw new NotFoundException(`Project environment ${environmentId} not found`);
     }
 
+    if (surface === 'app') await this.assertAppOpensFor(env, request, false);
+
     if (surface === 'agent') {
       if (!env.tenantId) throw new BadRequestException(`Project environment ${environmentId} not yet claimed`);
       await this.assertSurfaceAccess(env.tenantId, env.projectId, request);
@@ -133,7 +141,8 @@ export class ProxyController {
   @Post('apps/ensure')
   async ensureApp(
     @Body() body: AppAddressBody,
-    @Headers('x-proxy-control-token') token: string | undefined
+    @Headers('x-proxy-control-token') token: string | undefined,
+    @Req() request: FastifyRequest
   ): Promise<AppEnsureResponse> {
     this.assertToken(token);
 
@@ -142,6 +151,7 @@ export class ProxyController {
     if (!address || address.env.servesAnExternalService) {
       throw new NotFoundException(`No App answers on ${host}`);
     }
+    await this.assertAppOpensFor(address.env, request, address.previewed);
 
     return this.answerAppAddress(address);
   }
@@ -184,6 +194,28 @@ export class ProxyController {
 
     const ensured = await this.projectService.ensureEnvironment(env, 'app');
     return { ...this.toEnsureResponse('app', ensured), action, ...answer };
+  }
+
+  private async assertAppOpensFor(
+    env: ProjectEnvironmentContext,
+    request: FastifyRequest,
+    behindPlatformSignIn: boolean
+  ): Promise<void> {
+    const owner = (await ownersOfOwnerOnly([env.projectId])).get(env.projectId);
+    if (!owner) return;
+    if (!behindPlatformSignIn) throw new ProjectAccessBlocked([ownerOnlyAppRefusal(owner.name)]);
+    if (env.tenantId && (await this.signedInPersonOf(request, env.tenantId)) === owner.userId) return;
+    throw new ProjectAccessBlocked([ownerOnlyRefusal(owner.name)]);
+  }
+
+  private async signedInPersonOf(request: FastifyRequest, tenantId: string): Promise<string | null> {
+    const forwarded = this.identities.read(request);
+    if (!forwarded) return null;
+    const tenant = await this.tenantService.getTenantById(tenantId);
+    if (!tenant || !this.tenantService.resolveAccessibleTenantNames(forwarded.groups).includes(tenant.name)) {
+      return null;
+    }
+    return (await this.identities.resolve(forwarded, tenantId)).platformId;
   }
 
   private toEnsureResponse(surface: ProxySurface, ensured: EnsureEnvironmentResult): EnsureProxyResponse {

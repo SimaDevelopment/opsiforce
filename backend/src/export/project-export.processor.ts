@@ -8,7 +8,7 @@ import { chmod, copyFile, lstat, mkdir, readdir, readlink, rm, stat, symlink, wr
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db';
-import { projectApps, projectTransferJobs } from '../../db/schema';
+import { projectApps, projects, projectTransferJobs } from '../../db/schema';
 import { AgentService } from '../agent/agent.service';
 import { isForeignOwner } from '../common/fs';
 import { runtimeAgentSlug } from '../delivery/runtime-agent-slug';
@@ -99,6 +99,10 @@ export class ProjectExportProcessor extends WorkerHost {
       }
 
       const schedules = await this.projectService.getSchedulesForExport(projectId);
+      const [lock] = await db
+        .select({ ownerOnlyUserId: projects.ownerOnlyUserId })
+        .from(projects)
+        .where(eq(projects.id, projectId));
       const [developmentApp] = await db
         .select({ appSlug: projectApps.slug })
         .from(projectApps)
@@ -125,6 +129,7 @@ export class ProjectExportProcessor extends WorkerHost {
           ? { name: project.appName, description: project.appDescription, appSlug: developmentApp?.appSlug ?? null }
           : null,
         schedules,
+        ...(lock?.ownerOnlyUserId ? { ownerOnly: true as const } : {}),
         owners: runtimeEntries.filter(isForeignOwner).map(({ relPath, uid, gid }) => ({ path: relPath, uid, gid })),
         stamp: exportStampOf(this.configService, EXPORT_FORMAT_VERSION),
       };

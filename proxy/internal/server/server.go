@@ -463,7 +463,7 @@ func (s *Server) resolveApp(ctx context.Context, host string, headers http.Heade
 		return s.backend.EnsureApp(ctx, host, headers)
 	}
 
-	cacheKey := fmt.Sprintf("%s|%s", host, backend.SurfaceApp)
+	cacheKey := fmt.Sprintf("%s|%s|%s", host, backend.SurfaceApp, authSignature(headers))
 
 	return s.cache.GetOrLoad(ctx, cacheKey, s.cacheTTL, func(ctx context.Context) (backend.EnsureResponse, error) {
 		return s.backend.EnsureApp(ctx, host, headers)

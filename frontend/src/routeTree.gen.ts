@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as PermissionDeniedRouteImport } from './routes/permission-denied'
+import { Route as AccountsRouteImport } from './routes/accounts'
 import { Route as StoreRouteRouteImport } from './routes/store/route'
 import { Route as SettingsRouteRouteImport } from './routes/settings/route'
 import { Route as AdminRouteRouteImport } from './routes/admin/route'
@@ -44,6 +45,11 @@ import { Route as StoreAgentsIdBuilderRouteImport } from './routes/store/agents/
 const PermissionDeniedRoute = PermissionDeniedRouteImport.update({
   id: '/permission-denied',
   path: '/permission-denied',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountsRoute = AccountsRouteImport.update({
+  id: '/accounts',
+  path: '/accounts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StoreRouteRoute = StoreRouteRouteImport.update({
@@ -205,6 +211,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteRouteWithChildren
   '/settings': typeof SettingsRouteRouteWithChildren
   '/store': typeof StoreRouteRouteWithChildren
+  '/accounts': typeof AccountsRoute
   '/permission-denied': typeof PermissionDeniedRoute
   '/admin/pods': typeof AdminPodsRoute
   '/admin/storage': typeof AdminStorageRoute
@@ -236,6 +243,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteRouteWithChildren
+  '/accounts': typeof AccountsRoute
   '/permission-denied': typeof PermissionDeniedRoute
   '/admin/pods': typeof AdminPodsRoute
   '/admin/storage': typeof AdminStorageRoute
@@ -270,6 +278,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRouteRouteWithChildren
   '/settings': typeof SettingsRouteRouteWithChildren
   '/store': typeof StoreRouteRouteWithChildren
+  '/accounts': typeof AccountsRoute
   '/permission-denied': typeof PermissionDeniedRoute
   '/admin/pods': typeof AdminPodsRoute
   '/admin/storage': typeof AdminStorageRoute
@@ -305,6 +314,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/settings'
     | '/store'
+    | '/accounts'
     | '/permission-denied'
     | '/admin/pods'
     | '/admin/storage'
@@ -336,6 +346,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/admin'
+    | '/accounts'
     | '/permission-denied'
     | '/admin/pods'
     | '/admin/storage'
@@ -369,6 +380,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/settings'
     | '/store'
+    | '/accounts'
     | '/permission-denied'
     | '/admin/pods'
     | '/admin/storage'
@@ -403,6 +415,7 @@ export interface RootRouteChildren {
   AdminRouteRoute: typeof AdminRouteRouteWithChildren
   SettingsRouteRoute: typeof SettingsRouteRouteWithChildren
   StoreRouteRoute: typeof StoreRouteRouteWithChildren
+  AccountsRoute: typeof AccountsRoute
   PermissionDeniedRoute: typeof PermissionDeniedRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   SchedulesScheduleIdRoute: typeof SchedulesScheduleIdRoute
@@ -416,6 +429,13 @@ declare module '@tanstack/solid-router' {
       path: '/permission-denied'
       fullPath: '/permission-denied'
       preLoaderRoute: typeof PermissionDeniedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/accounts': {
+      id: '/accounts'
+      path: '/accounts'
+      fullPath: '/accounts'
+      preLoaderRoute: typeof AccountsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/store': {
@@ -712,6 +732,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRouteRoute: AdminRouteRouteWithChildren,
   SettingsRouteRoute: SettingsRouteRouteWithChildren,
   StoreRouteRoute: StoreRouteRouteWithChildren,
+  AccountsRoute: AccountsRoute,
   PermissionDeniedRoute: PermissionDeniedRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   SchedulesScheduleIdRoute: SchedulesScheduleIdRoute,

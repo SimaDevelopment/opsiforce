@@ -77,3 +77,22 @@ test('types gives a User picker the UserSelection type', () => {
   assert.match(generated, /import type \{ Secret, UserSelection \} from '@opsiforce\/external-service-sdk';/);
   assert.match(generated, /admins: UserSelection;/);
 });
+
+test('types gives a Personal service its User configuration and the calls of its User form', () => {
+  const generated = generatedFor('trello', {
+    ...trelloManifest(),
+    mode: 'personal',
+    userForm: [
+      { key: 'token', type: 'secret', label: 'Your token', required: true },
+      { key: 'board', type: 'select', label: 'Board', options: { call: 'yourBoards' } },
+    ],
+  });
+
+  assert.match(generated, /export type UserConfiguration = \{\n  token: Secret;\n  board\?: string;\n\};/);
+  assert.match(generated, /userConfiguration: UserConfiguration;/);
+  assert.match(generated, /options: 'listBoards' \| 'yourBoards';/);
+});
+
+test('types leaves a Shared service without a User configuration', () => {
+  assert.doesNotMatch(generatedFor('trello'), /UserConfiguration/);
+});

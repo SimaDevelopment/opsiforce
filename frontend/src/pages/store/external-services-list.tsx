@@ -24,6 +24,7 @@ import {
   ListToolbar,
   OriginBadge,
   RowLink,
+  ServiceModeBadge,
   RowList,
   SearchInput,
   SortSelect,
@@ -90,6 +91,7 @@ function rowOf(service: ExternalServiceSummary, state: Pick<ServiceRow, 'needsSe
     id: service.id,
     slug: service.slug,
     origin: service.origin,
+    mode: service.mode,
     displayName: service.displayName,
     description: service.description,
     icon: service.icon,
@@ -309,6 +311,9 @@ function ServiceListRow(props: { row: ServiceRow; environments: Environment[] })
             {props.row.slug}
           </span>
           <OriginBadge origin={props.row.origin} />
+          <Show when={props.row.mode === 'personal'}>
+            <ServiceModeBadge mode="personal" />
+          </Show>
           <Show when={props.row.disabled}>
             <DisabledBadge />
           </Show>

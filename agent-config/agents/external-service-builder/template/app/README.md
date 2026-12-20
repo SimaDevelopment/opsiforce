@@ -4,7 +4,7 @@ What this service lets Projects do with the upstream, for whoever maintains it n
 
 ## Upstream
 
-The upstream, the credential the Service form asks for and the permissions it was granted, the protections set on the upstream itself, and where the upstream's own audit of what this service did is kept.
+The upstream, the credential the Service form (or a Personal service's User form) asks for and the permissions it was granted, the protections set on the upstream itself, and where the upstream's own audit of what this service did is kept.
 
 ## Groups
 

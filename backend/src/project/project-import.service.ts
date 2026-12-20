@@ -100,6 +100,7 @@ export class ProjectImportService {
       appDetails: manifest.appDetails ?? null,
       schedules: manifest.schedules ?? [],
       createdBy: userId,
+      ownerOnlyUserId: manifest.ownerOnly === true ? userId : null,
     });
 
     const importJobId = crypto.randomUUID();

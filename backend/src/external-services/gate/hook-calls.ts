@@ -7,7 +7,7 @@ import { GateRefusal } from './gate-refusals';
 import { answeredProblem, dispatchedOrRefused, openedOrRefused, platformFailed } from './service-answers';
 import { ServiceDispatcher, type PlatformCallFor } from './service-dispatcher';
 
-export type HookName = 'onServiceConfigurationSaved' | 'onProjectConfigurationSaved';
+export type HookName = 'onServiceConfigurationSaved' | 'onProjectConfigurationSaved' | 'onUserConfigurationSaved';
 
 export interface HookCall {
   service: RegisteredService;

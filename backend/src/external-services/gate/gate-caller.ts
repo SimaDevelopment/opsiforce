@@ -44,6 +44,11 @@ export class GateCallers {
     return caller?.tenantId === tenantId ? caller : null;
   }
 
+  async tenantNameOf(tenantId: string): Promise<string | null> {
+    const [row] = await db.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId));
+    return row?.name ?? null;
+  }
+
   async ofProjectEnvironment(projectEnvironmentId: string): Promise<GateCaller | null> {
     const [row] = await db
       .select({

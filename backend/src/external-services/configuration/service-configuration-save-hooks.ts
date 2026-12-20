@@ -35,7 +35,7 @@ export class ServiceConfigurationSaveHooks {
   ): Promise<HookFailure | null> {
     const configId = await this.store.rowIdOf(service, owner);
     if (!configId) return null;
-    const pending = await this.pending.of({ serviceConfigId: configId });
+    const pending = await this.pending.of({ level: 'service', configId });
     const previous = pending ? this.storedRead(service, pending.previous) : change.previous;
     const outcome = await this.hooks.call({
       service,
@@ -43,7 +43,7 @@ export class ServiceConfigurationSaveHooks {
       for: askedBy(savedBy),
       deliver: () => this.delivery.forServiceHook({ service, owner, previous, current: change.current }),
     });
-    return this.pending.settle({ serviceConfigId: configId }, outcome, previous, servicePlaceOf(service, owner));
+    return this.pending.settle({ level: 'service', configId }, outcome, previous, servicePlaceOf(service, owner));
   }
 
   async retry(service: RegisteredService, owner: ConfigurationOwner): Promise<HookFailure | null> {
@@ -53,7 +53,7 @@ export class ServiceConfigurationSaveHooks {
 
   async discard(service: RegisteredService, owner: ConfigurationOwner): Promise<void> {
     const configId = await this.store.rowIdOf(service, owner);
-    if (configId) await this.pending.clear({ serviceConfigId: configId });
+    if (configId) await this.pending.clear({ level: 'service', configId });
   }
 
   async deferUntilPublished(
@@ -64,7 +64,7 @@ export class ServiceConfigurationSaveHooks {
     const configId = await this.store.rowIdOf(service, owner);
     if (!configId) return;
     await this.pending.settle(
-      { serviceConfigId: configId },
+      { level: 'service', configId },
       {
         kind: 'failed',
         callId: randomUUID(),
@@ -83,7 +83,7 @@ export class ServiceConfigurationSaveHooks {
 
   async failureOf(service: RegisteredService, owner: ConfigurationOwner): Promise<HookFailure | null> {
     const configId = await this.store.rowIdOf(service, owner);
-    return configId ? ((await this.pending.of({ serviceConfigId: configId }))?.failure ?? null) : null;
+    return configId ? ((await this.pending.of({ level: 'service', configId }))?.failure ?? null) : null;
   }
 
   private storedRead(service: RegisteredService, stored: ConfigurationValues | null): ConfigurationValues | null {

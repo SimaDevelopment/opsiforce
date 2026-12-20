@@ -52,6 +52,7 @@ export function createContext(env = process.env) {
     packageSkillsDir: path.join(agentRoot, "skills"),
     packagePromptPath: path.join(agentRoot, "agent.md"),
     packageTemplateDir: path.join(agentRoot, "template"),
+    packageTemplateVariantsDir: path.join(agentRoot, "template-variants"),
     appDir: path.join(workspace, "app"),
     switchedOffSkills: (env.SWITCHED_OFF_SKILLS || "").split(",").filter(Boolean),
   }
@@ -272,10 +273,24 @@ async function applyContent(context, summary, ownedSkills) {
   return { ownedSkills: plan.write, packageShipsPrompt, registryEntry }
 }
 
+function templateVariantPath(context) {
+  return path.join(context.workspace, ".opsiforce", "template-variant")
+}
+
+async function templateVariantDir(context) {
+  const named = (await readFile(templateVariantPath(context), "utf8").catch(() => "")).trim()
+  await rm(templateVariantPath(context), { force: true })
+  if (!/^[a-z][a-z0-9-]*$/.test(named)) return null
+  const variantDir = path.join(context.packageTemplateVariantsDir, named)
+  return (await exists(variantDir)) ? variantDir : null
+}
+
 async function layTemplate(context) {
+  const variantDir = await templateVariantDir(context)
   if (await exists(context.appDir)) return false
   if (!(await exists(context.packageTemplateDir))) return false
   await cp(context.packageTemplateDir, context.workspace, { recursive: true })
+  if (variantDir) await cp(variantDir, context.workspace, { recursive: true })
   return true
 }
 

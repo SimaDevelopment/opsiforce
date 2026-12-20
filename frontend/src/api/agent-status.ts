@@ -53,11 +53,17 @@ export function crossedBudgetsOf(projectId: string): CrossedBudget[] {
 }
 
 export function isProjectBlocked(projectId: string): boolean {
-  return projectAccess[projectId] === 'blocked';
+  const access = projectAccess[projectId];
+  return access !== undefined && access !== 'unknown';
 }
 
-export function markProjectBlocked(projectId: string): void {
-  setProjectAccess(projectId, 'blocked');
+export function ownerOnlyNameOf(projectId: string): string | null {
+  const access = projectAccess[projectId];
+  return typeof access === 'object' ? access.ownerOnly : null;
+}
+
+export function markProjectBlocked(projectId: string, access: Exclude<ProjectAccess, 'unknown'> = 'blocked'): void {
+  setProjectAccess(projectId, access);
 }
 
 export function onEnvironmentIdle(environmentId: () => string, callback: () => void): void {

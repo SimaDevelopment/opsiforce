@@ -1,5 +1,6 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import type { DefinedService, ServiceManifest } from '@opsiforce/external-service-sdk';
+import type { DefinedService, ServiceManifest, ServiceMode } from '@opsiforce/external-service-sdk';
+import { serviceModeOf } from '@opsiforce/external-service-sdk/platform';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../../../db';
 import { externalServices, type ExternalServiceOriginValue } from '../../../db/schema';
@@ -10,6 +11,7 @@ export interface RegisteredService {
   id: string;
   slug: string;
   origin: ExternalServiceOriginValue;
+  mode: ServiceMode;
   tenantId: string | null;
   manifest: ServiceManifest;
   manifestHash: string;
@@ -19,12 +21,16 @@ export interface RegisteredService {
   home: ServiceHome | null;
 }
 
-async function builtInRowId(slug: string): Promise<string> {
-  await db.insert(externalServices).values({ id: crypto.randomUUID(), origin: 'built_in', slug }).onConflictDoNothing();
+async function syncedBuiltInRowId(slug: string, mode: ServiceMode): Promise<string> {
+  await db
+    .insert(externalServices)
+    .values({ id: crypto.randomUUID(), origin: 'built_in', slug, mode })
+    .onConflictDoNothing();
   const [row] = await db
-    .select({ id: externalServices.id })
-    .from(externalServices)
-    .where(and(eq(externalServices.slug, slug), isNull(externalServices.tenantId)));
+    .update(externalServices)
+    .set({ mode })
+    .where(and(eq(externalServices.slug, slug), isNull(externalServices.tenantId)))
+    .returning({ id: externalServices.id });
   if (!row) throw new Error(`The built-in External Service ${slug} has no row after its upsert`);
   return row.id;
 }
@@ -129,10 +135,12 @@ export class ServiceRegistry implements OnModuleInit {
   }
 
   private async register(folder: BuiltInServiceFolder): Promise<RegisteredService> {
+    const mode = serviceModeOf(folder.manifest);
     return {
-      id: await builtInRowId(folder.slug),
+      id: await syncedBuiltInRowId(folder.slug, mode),
       slug: folder.slug,
       origin: 'built_in',
+      mode,
       tenantId: null,
       manifest: folder.manifest,
       manifestHash: folder.manifestHash,

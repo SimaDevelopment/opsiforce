@@ -1,5 +1,12 @@
 import { Show, createSignal } from 'solid-js';
-import { crossedBudgetsOf, isAgentWaiting, isAgentWorking, isProjectBlocked } from '~/api/agent-status';
+import {
+  crossedBudgetsOf,
+  isAgentWaiting,
+  isAgentWorking,
+  isProjectBlocked,
+  ownerOnlyNameOf,
+} from '~/api/agent-status';
+import { ownerOnlyBadge } from '~/api/projects';
 import { Lock } from '~/components/icons';
 import type { Project } from '~/api/client';
 import { useCurrentUser } from '~/api/user';
@@ -30,6 +37,10 @@ export function ProjectCard(props: {
   onDeleted?: () => void;
 }) {
   const isBlocked = () => isProjectBlocked(props.project.id);
+  const blockedLabel = () => {
+    const ownerName = ownerOnlyNameOf(props.project.id);
+    return ownerName === null ? "You don't have access to this Project" : ownerOnlyBadge(ownerName);
+  };
   const isDisabled = () => props.project.status === 'disabled' || isBlocked();
   const isFailed = () => props.project.status === 'failed';
   const isWaiting = () => isAgentWaiting(props.project.id);
@@ -72,7 +83,7 @@ export function ProjectCard(props: {
   return (
     <div
       onClick={handleCardClick}
-      title={isBlocked() ? "You don't have access to this Project" : undefined}
+      title={isBlocked() ? blockedLabel() : undefined}
       class={cn(
         'of-sb-card w-full text-left rounded-lg transition-all duration-150 group relative cursor-pointer',
         props.isActive ? 'of-sb-open-card' : 'hover:bg-sidebar-accent/60'
@@ -128,10 +139,12 @@ export function ProjectCard(props: {
           <Show when={!editing()}>
             <div class="flex items-center gap-1.5 mt-0.5 min-w-0 overflow-hidden">
               <Show when={isBlocked()}>
-                <Lock
-                  class="h-3 w-3 text-sidebar-muted-foreground"
-                  aria-label="You don't have access to this Project"
-                />
+                <Lock class="h-3 w-3 text-sidebar-muted-foreground" aria-label={blockedLabel()} />
+              </Show>
+              <Show when={ownerOnlyNameOf(props.project.id)}>
+                {(ownerName) => (
+                  <span class="truncate text-xs text-sidebar-muted-foreground">{ownerOnlyBadge(ownerName())}</span>
+                )}
               </Show>
               <Show when={props.project.status === 'disabled'}>
                 <span class="text-xs text-sidebar-muted-foreground">Disabled</span>

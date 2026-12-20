@@ -165,6 +165,22 @@ test('a platform Caller identity carries the user; a call that names a person is
   assert.equal(verifyCallerIdentity(call, testGatewayKey), undefined);
 });
 
+test('a platform Caller identity names the form it calls; a call that names a form is refused', () => {
+  const platform = mintCallerIdentity(
+    { kind: 'platform', tenantId: 't1', user: 'bob', form: 'projectForm' },
+    testGatewayKey
+  );
+  assert.deepEqual(verifyCallerIdentity(platform, testGatewayKey), {
+    kind: 'platform',
+    tenantId: 't1',
+    user: 'bob',
+    form: 'projectForm',
+  });
+
+  const call = mintCallerIdentity({ ...testServiceCaller, kind: 'call', form: 'projectForm' }, testGatewayKey);
+  assert.equal(verifyCallerIdentity(call, testGatewayKey), undefined);
+});
+
 test('Makara: the Access options offer write on prod only to people its picker lists', async () => {
   const asked = async (user: string) => {
     const kit = testService(makara(), { serviceConfiguration: makaraServiceConfiguration, user });

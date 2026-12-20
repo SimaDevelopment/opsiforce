@@ -1,15 +1,13 @@
 import type { Field } from '@opsiforce/external-service-sdk';
 import { valueFieldsOf } from '@opsiforce/external-service-sdk/platform';
 import { and, eq, ne, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
-import { externalServiceConfigs, externalServiceProjectConfigs } from '../../../db/schema';
 import type { JsonObject } from '../../common/json';
+import { configurationLevels, configurationTables, type ConfigurationLevel } from './configuration-levels';
 import { isListItem, itemFieldsOf, itemPrefix, type ConfigurationValues } from './configuration-values';
 import type { SavedFormValues } from './form-save';
 import { isUniqueField } from './generated-values';
 import { InvalidConfigurationError } from './invalid-configuration.error';
 import type { Transaction } from './transaction';
-
-export type UniqueValueHolder = 'service' | 'project';
 
 interface UniqueValue {
   field: string;
@@ -29,7 +27,7 @@ interface Position {
 export interface UniqueValueSave {
   serviceId: string;
   form: readonly Field[];
-  holder: UniqueValueHolder;
+  holder: ConfigurationLevel;
   stored: ConfigurationValues;
   prepare: (chosen: ReadonlyMap<string, string>) => SavedFormValues;
   write: (saved: SavedFormValues) => Promise<string>;
@@ -91,30 +89,22 @@ async function heldElsewhere(
   configId: string,
   value: UniqueValue
 ): Promise<boolean> {
-  const [project] = await tx
-    .select({ id: externalServiceProjectConfigs.id })
-    .from(externalServiceProjectConfigs)
-    .where(
-      and(
-        eq(externalServiceProjectConfigs.externalServiceId, save.serviceId),
-        holding(externalServiceProjectConfigs.values, value),
-        save.holder === 'project' ? ne(externalServiceProjectConfigs.id, configId) : undefined
+  for (const level of configurationLevels) {
+    const table = configurationTables[level];
+    const [held] = await tx
+      .select({ id: table.id })
+      .from(table)
+      .where(
+        and(
+          eq(table.externalServiceId, save.serviceId),
+          holding(table.values, value),
+          save.holder === level ? ne(table.id, configId) : undefined
+        )
       )
-    )
-    .limit(1);
-  if (project) return true;
-  const [service] = await tx
-    .select({ id: externalServiceConfigs.id })
-    .from(externalServiceConfigs)
-    .where(
-      and(
-        eq(externalServiceConfigs.externalServiceId, save.serviceId),
-        holding(externalServiceConfigs.values, value),
-        save.holder === 'service' ? ne(externalServiceConfigs.id, configId) : undefined
-      )
-    )
-    .limit(1);
-  return service !== undefined;
+      .limit(1);
+    if (held) return true;
+  }
+  return false;
 }
 
 async function collisions(

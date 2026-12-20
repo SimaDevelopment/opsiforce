@@ -4,12 +4,14 @@ import { computeManifestHash } from './manifest-hash.ts';
 import type { ServiceManifest } from './manifest.ts';
 
 export function generateServiceTypes(manifestJson: unknown, manifest: ServiceManifest): string {
-  const calls = formCallNames([manifest.serviceForm, manifest.projectForm]);
-  const forms = JSON.stringify([manifest.serviceForm, manifest.projectForm]);
+  const calls = formCallNames([manifest.serviceForm, manifest.projectForm, manifest.userForm]);
+  const forms = JSON.stringify([manifest.serviceForm, manifest.projectForm, manifest.userForm]);
   const imported = [
     ...(forms.includes('"type":"secret"') ? ['Secret'] : []),
     ...(forms.includes('"type":"users"') ? ['UserSelection'] : []),
+    ...(forms.includes('"type":"oauth"') ? ['OAuthConnection'] : []),
   ];
+  const personal = manifest.userForm !== undefined;
   const settings = valueFieldsOf(manifest.projectForm ?? []).map((field) => field.key);
 
   const lines = [
@@ -23,6 +25,7 @@ export function generateServiceTypes(manifestJson: unknown, manifest: ServiceMan
     '',
     `export type ProjectConfiguration = ${formType(manifest.projectForm, false)};`,
     '',
+    ...(personal ? [`export type UserConfiguration = ${formType(manifest.userForm, false)};`, ''] : []),
     `export type Setting = ${nameUnion(settings)};`,
     '',
     `export type EventType = ${nameUnion(Object.keys(manifest.events ?? {}))};`,
@@ -31,6 +34,7 @@ export function generateServiceTypes(manifestJson: unknown, manifest: ServiceMan
       'manifestHash: typeof manifestHash;',
       'serviceConfiguration: ServiceConfiguration;',
       'projectConfiguration: ProjectConfiguration;',
+      ...(personal ? ['userConfiguration: UserConfiguration;'] : []),
       'settings: Setting;',
       'events: EventType;',
       `options: ${nameUnion(calls.options)};`,

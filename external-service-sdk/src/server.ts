@@ -18,6 +18,7 @@ export {
   callerIdentityLifetimeSeconds,
   mintCallerIdentity,
   verifyCallerIdentity,
+  type CalledForm,
   type CallerIdentity,
   type MintOptions,
 } from './caller-identity.ts';
@@ -35,6 +36,7 @@ export {
   configurationPath,
   gatewayConfigurations,
   projectConfigurationsPath,
+  userConfigurationPath,
   type GatewayConfigurationsOptions,
 } from './gateway-configurations.ts';
 export { eventPart, eventsPath, filePartName, gatewayEvents, type GatewayEventsOptions } from './gateway-events.ts';
@@ -52,16 +54,20 @@ export {
 export {
   callLogOutcomes,
   createServicePipeline,
+  withheldAccountReasons,
+  type AccountOwner,
   type CallLogOutcome,
   type CallRow,
   type ConfigurationSource,
   type CountEntry,
   type EventDelivery,
+  type FetchedUserConfiguration,
   type IncomingCall,
   type RequestConfiguration,
   type ServicePipeline,
   type ServicePlatform,
   type ServiceRecords,
+  type WithheldAccount,
 } from './service-pipeline.ts';
 export {
   configurationsNotAvailable,

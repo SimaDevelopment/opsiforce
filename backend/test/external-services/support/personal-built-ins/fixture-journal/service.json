@@ -1,0 +1,28 @@
+{
+  "sdk": 2,
+  "displayName": "Fixture Journal",
+  "description": "A pretend journal each person signs in to.",
+  "mode": "personal",
+  "serviceForm": [
+    { "key": "authorizeUrl", "type": "text", "label": "Authorize URL", "required": true },
+    { "key": "tokenUrl", "type": "text", "label": "Token URL", "required": true },
+    { "key": "clientId", "type": "text", "label": "Client ID", "required": true },
+    { "key": "clientSecret", "type": "secret", "label": "Client secret", "required": true }
+  ],
+  "userForm": [
+    {
+      "key": "account",
+      "type": "oauth",
+      "label": "Journal account",
+      "required": true,
+      "authorizeUrl": "authorizeUrl",
+      "tokenUrl": "tokenUrl",
+      "clientId": "clientId",
+      "clientSecret": "clientSecret",
+      "scopes": ["journal.read", "journal.write"],
+      "authorizeParams": { "prompt": "consent" },
+      "accountLabel": { "pointer": "/user/email" }
+    },
+    { "key": "journal", "type": "text", "label": "Journal", "required": true }
+  ]
+}
