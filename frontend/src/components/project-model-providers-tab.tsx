@@ -23,7 +23,7 @@ const SIDE_LABEL: Record<ProjectKeyType, string> = { chat: 'Agent', backend: 'Ap
 
 const SIDE_AUDIENCE: Record<ProjectKeyType, string> = { chat: 'Agents', backend: 'Apps' };
 
-type Changes = Record<ProjectKeyType, { providers: Record<string, boolean>; newProvidersOn?: boolean }>;
+type Changes = Record<ProjectKeyType, { providers: Record<string, boolean | undefined>; newProvidersOn?: boolean }>;
 
 const NO_CHANGES: Changes = { chat: { providers: {} }, backend: { providers: {} } };
 
@@ -86,13 +86,14 @@ export function createProjectModelProvidersDraft(projectId: () => string, enable
     sideDirty,
     dirty: () => KEY_TYPES.some(sideDirty),
     set(keyType: ProjectKeyType, provider: ProjectModelProvider, on: boolean) {
-      setChanges(keyType, 'providers', providerKeyOf(provider), on);
+      setChanges(keyType, 'providers', providerKeyOf(provider), on === provider.enabled ? undefined : on);
     },
     setNewProvidersOn(keyType: ProjectKeyType, on: boolean) {
-      setChanges(keyType, 'newProvidersOn', on);
+      setChanges(keyType, 'newProvidersOn', on === savedNewProvidersOn(keyType) ? undefined : on);
     },
     discard() {
       setChanges(reconcile(structuredClone(NO_CHANGES)));
+      setAgentWarning(null);
     },
     async save(acknowledgeAgentWarning = false): Promise<ProjectModelProvidersSaved | null> {
       const warnings: string[] = [];

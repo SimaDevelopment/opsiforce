@@ -124,6 +124,15 @@ export function ProjectSettings(props: {
     () => props.projectId,
     () => props.open && hasModelProvidersTab()
   );
+  createEffect(
+    on(
+      () => props.open,
+      (open) => {
+        if (!open) modelProvidersDraft.discard();
+      },
+      { defer: true }
+    )
+  );
   const [budgetsDirty, setBudgetsDirty] = createSignal(false);
   const [timeoutsDirty, setTimeoutsDirty] = createSignal(false);
   const [loggingDirty, setLoggingDirty] = createSignal(false);
