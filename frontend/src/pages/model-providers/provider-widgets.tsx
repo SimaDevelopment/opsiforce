@@ -1,5 +1,10 @@
 import { For, Match, Show, Switch as SolidSwitch, type JSX } from 'solid-js';
-import type { ModelProviderKind, ModelProviderStatus, TenantModelProvider } from '~/api/model-providers';
+import type {
+  ModelProviderKind,
+  ModelProviderStatus,
+  ProjectTraffic,
+  TenantModelProvider,
+} from '~/api/model-providers';
 import { Info } from '~/components/icons';
 import { Badge } from '~/components/ui/badge';
 import { Switch as KobalteSwitch } from '@kobalte/core/switch';
@@ -130,6 +135,30 @@ export function ShareText(props: { row: SplitRow; rows: SplitRow[] }) {
       <Match when={true}>
         <Tip content={TIPS.share} class="text-xs tabular-nums">
           {formatShare(shareOf(props.row, props.rows))}
+        </Tip>
+      </Match>
+    </SolidSwitch>
+  );
+}
+
+export function ProjectShareText(props: { traffic: ProjectTraffic; weight: number }) {
+  return (
+    <SolidSwitch>
+      <Match when={props.traffic.label === 'off-for-project'}>
+        <ShareLabel label="Off for this Project" tip={TIPS.offForProject} muted />
+      </Match>
+      <Match when={props.traffic.label === 'not-serving'}>
+        <ShareLabel label="None" tip={TIPS.notInTraffic} muted />
+      </Match>
+      <Match when={props.traffic.label === 'backup'}>
+        <ShareLabel label="Backup" tip={TIPS.backup} muted />
+      </Match>
+      <Match when={props.weight === 0}>
+        <ShareLabel label={formatShare(props.traffic.share)} tip={TIPS.onlyInTraffic} />
+      </Match>
+      <Match when={true}>
+        <Tip content={TIPS.share} class="text-xs tabular-nums">
+          {formatShare(props.traffic.share)}
         </Tip>
       </Match>
     </SolidSwitch>

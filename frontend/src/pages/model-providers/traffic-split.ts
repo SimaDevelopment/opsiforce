@@ -1,4 +1,4 @@
-import type { BaseFormatId, ModelProviderStatus } from '~/api/model-providers';
+import type { BaseFormatId, ModelProviderStatus, ProjectTraffic } from '~/api/model-providers';
 
 export interface SplitRow {
   name: string;
@@ -33,6 +33,14 @@ export function shareOf(row: SplitRow, rows: SplitRow[]): number {
   const total = inTraffic.reduce((sum, other) => sum + other.weight, 0);
   if (total > 0) return row.weight / total;
   return inTraffic[0]?.name === row.name ? 1 : 0;
+}
+
+export function projectTrafficOf(row: SplitRow, rows: SplitRow[]): ProjectTraffic {
+  const share = shareOf(row, rows);
+  if (!row.enabled) return { share, label: 'off-for-project' };
+  if (!carriesTraffic(row)) return { share, label: 'not-serving' };
+  if (row.weight === 0 && share < 1) return { share, label: 'backup' };
+  return { share, label: 'share' };
 }
 
 const SHARE_FORMAT = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });

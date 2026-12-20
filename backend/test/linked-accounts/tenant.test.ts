@@ -214,6 +214,7 @@ describe('an Organization signs in its own Linked account', () => {
         backendEnabled: false,
         backendWeight: 1,
         status: 'not-signed-in',
+        offInProjects: { chat: 0, backend: 0 },
       });
       const provider = bifrost.providerNamed(bifrostName);
       expect(provider?.created).toMatchObject({

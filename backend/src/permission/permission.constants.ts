@@ -4,6 +4,7 @@ export const PERMISSIONS = [
   'can_manage_project_logging_settings',
   'can_manage_project_auth_settings',
   'can_manage_project_pod_settings',
+  'can_manage_project_model_providers',
   'can_manage_tenant_budget',
   'can_manage_platform_defaults',
   'can_manage_tenant_defaults',

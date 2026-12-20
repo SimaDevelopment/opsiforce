@@ -47,7 +47,7 @@ The share of a Budget, as a whole percent, at which a Project becomes Nearly out
 _Avoid_: Alert level, Soft limit
 
 **Model provider**:
-One upstream an Organization's Agents and Apps may send model traffic to, switched on or off and weighted within its Base format, separately for Agents and for Apps. Its key, URL and Base format live only in the LLM gateway; the platform keeps the ones new Organizations start with.
+One upstream an Organization's Agents and Apps may send model traffic to, switched on or off and weighted within its Base format, separately for Agents and for Apps. A Project can switch one off for its own Agent or its own App. Its key, URL and Base format live only in the LLM gateway; the platform keeps the ones new Organizations start with.
 _Avoid_: Provider slot, Organization provider setting
 
 **Opsiforce model provider**:
@@ -196,7 +196,7 @@ Creating a new Project in the same tenant and workspace from an existing one, pr
 _Avoid_: Copy, Clone, Fork (non-canonical); conflating with Publish (which transports App source, and App data only as a Publish with data, never the conversation or the rest of the working state); Duplicate (Agent) (the Agent sense)
 
 **Export**:
-Producing a Project export from a Project's Development working state, to carry it to a *different* Opsiforce deployment. The cross-deployment sibling of Duplicate — same bundle and carry-rules — but the destination is another instance reached through a file rather than a local copy. Only the Development ProjectEnvironment is exported.
+Producing a Project export from a Project's Development working state, to carry it to a *different* Opsiforce deployment. The cross-deployment sibling of Duplicate — same bundle and carry-rules, except the Model provider switches, which stay behind — but the destination is another instance reached through a file rather than a local copy. Only the Development ProjectEnvironment is exported.
 _Avoid_: Share; Download (the chat file-download is a different feature); conflating with Publish (which moves App source between Environments within one deployment) or Duplicate (same-deployment copy); Export (Agent) (the Agent sense)
 
 **Import**:

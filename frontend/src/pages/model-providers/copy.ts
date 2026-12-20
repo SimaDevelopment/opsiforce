@@ -8,6 +8,7 @@ export const TIPS = {
   backup:
     'Weight 0: it gets no requests of its own and is tried only when a request to another provider that is on fails.',
   off: 'Switched off: it gets no requests at all, not even as a backup.',
+  offForProject: 'Switched off for this Project: it gets none of this Project’s requests, not even as a backup.',
   notInTraffic:
     'It is on but gets no requests until its ChatGPT account is signed in, so the shares count only the providers taking requests.',
   onlyInTraffic:

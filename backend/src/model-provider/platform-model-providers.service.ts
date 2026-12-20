@@ -43,19 +43,8 @@ import {
   ModelProviderConnectionsService,
   type NewProviderDraft,
 } from './model-provider-connections.service';
-import {
-  AZURE_PROVIDER,
-  ModelProvidersService,
-  baseFormatOf,
-  connectionKeyOf,
-  isAvailable,
-  nameOfRow,
-  providersReadForKeys,
-  rowStatusOf,
-  servedSubsetOf,
-  servingOf,
-  type ProviderRowIdentity,
-} from './model-provider.service';
+import { AZURE_PROVIDER, ModelProvidersService, isAvailable } from './model-provider.service';
+import { deleteSwitchesOfAzureFormatsOtherThan, deleteSwitchesOfProvider } from './project-switches';
 import {
   STARTING_WEIGHT,
   type AvailabilityMode,
@@ -65,6 +54,16 @@ import {
   type PlatformModelProviderView,
   type PlatformModelProvidersView,
 } from './model-provider.types';
+import {
+  baseFormatOf,
+  connectionKeyOf,
+  nameOfRow,
+  providersReadForKeys,
+  rowStatusOf,
+  servedSubsetOf,
+  servingOf,
+  type ProviderRowIdentity,
+} from './provider-rows';
 import {
   PLATFORM_PROVIDER_PREFIX,
   assertCustomName,
@@ -449,6 +448,7 @@ export class PlatformModelProvidersService implements OnApplicationBootstrap {
     await tx
       .delete(modelProviders)
       .where(and(eq(modelProviders.bifrostKey, name), notInArray(modelProviders.baseFormat, formats)));
+    await deleteSwitchesOfAzureFormatsOtherThan(tx, name, formats, null);
     await tx
       .insert(modelProviders)
       .values(
@@ -517,6 +517,7 @@ export class PlatformModelProvidersService implements OnApplicationBootstrap {
           await tx.delete(modelProviders).where(eq(modelProviders.bifrostProvider, name));
         }
         await this.modelProvidersService.forgetAvailability(tx, name);
+        await deleteSwitchesOfProvider(tx, name, null);
         for (const tenantId of affectedTenantIds) {
           await this.modelProvidersService.writeTenantKeys(tx, tenantId);
         }

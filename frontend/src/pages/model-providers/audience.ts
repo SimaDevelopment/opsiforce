@@ -1,4 +1,4 @@
-import type { TenantModelProvider } from '~/api/model-providers';
+import type { ProjectKeyType, TenantModelProvider } from '~/api/model-providers';
 import type { SplitRow } from './traffic-split';
 
 export type Audience = 'agents' | 'apps';
@@ -8,6 +8,11 @@ export const AUDIENCES: Audience[] = ['agents', 'apps'];
 export const AUDIENCE_LABEL: Record<Audience, string> = {
   agents: 'Agents',
   apps: 'Apps',
+};
+
+export const AUDIENCE_KEY_TYPE: Record<Audience, ProjectKeyType> = {
+  agents: 'chat',
+  apps: 'backend',
 };
 
 export const AUDIENCE_DESCRIPTION: Record<Audience, string> = {

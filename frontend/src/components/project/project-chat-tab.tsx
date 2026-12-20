@@ -2,7 +2,7 @@ import { Show, createMemo, createSignal, onCleanup, onMount, untrack, type Compo
 import { render } from 'solid-js/web';
 import type { BaseRouterProps } from '@solidjs/router';
 import { AppBaseProviders, AppInterface, PlatformProvider, ServerConnection } from '@opencode/app';
-import { useReachableModels } from '~/api/model-providers';
+import { useProjectReachableModels } from '~/api/model-providers';
 import { FileUpload } from '~/components/file-upload';
 import { ExternalServicesButton } from './external-services/external-services-button';
 import { SkillsButton } from './skills/skills-button';
@@ -27,7 +27,7 @@ export function ProjectChatTab(props: ProjectChatTabProps) {
   const server: ServerConnection.Http = { type: 'http', http: { url } };
   const platform = createProxyPlatform();
   const router = untrack(() => props.router);
-  const reachableModelsQuery = useReachableModels();
+  const reachableModelsQuery = useProjectReachableModels(() => props.projectId);
   const reachableModels = createMemo<ReadonlySet<string> | undefined>(() => {
     const reachable = reachableModelsQuery.data;
     return reachable ? new Set(reachable) : undefined;
