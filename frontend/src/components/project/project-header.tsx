@@ -16,6 +16,7 @@ import { ProjectActionsMenu } from '~/components/project-actions-menu';
 import { CreatorLabel } from '~/components/project/creation-fact';
 import { EnvironmentsPopover } from '~/components/project/environments/environments-popover';
 import { ProjectSchedulesButton } from '~/components/project/project-schedules-button';
+import { ProjectLinkSharePopover } from '~/components/project/project-link-share-popover';
 import type { ProjectStatus } from '~/api/client';
 import type { ProjectEnvironment } from '~/api/environments';
 
@@ -58,6 +59,10 @@ export function ProjectHeader(props: ProjectHeaderProps) {
   const canViewDb = () => hasPermission('can_view_db_tab');
   const projectQuery = useProject(() => props.projectId);
   const project = () => projectQuery.data;
+  const workspaceId = () => {
+    const loaded = project();
+    return loaded ? loaded.workspaceId : props.workspaceId;
+  };
   const appearance = useAppearance();
   // On a phone the tabs live in the bottom bar (ProjectMobileNav); the band
   // keeps the title, the environment and Publish.
@@ -132,10 +137,16 @@ export function ProjectHeader(props: ProjectHeaderProps) {
             <Sun class="w-4 h-4" />
           </Show>
         </button>
+        <ProjectLinkSharePopover
+          projectId={props.projectId}
+          workspaceId={workspaceId()}
+          project={project()}
+          activeEnvironmentId={props.activeEnvironmentId}
+        />
         <ProjectActionsMenu
           projectId={props.projectId}
           status={props.status}
-          workspaceId={props.workspaceId}
+          workspaceId={workspaceId()}
           project={project()}
           activeEnvironmentId={props.activeEnvironmentId}
           onDeleted={props.onDeleted}

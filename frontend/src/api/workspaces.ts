@@ -28,7 +28,16 @@ export function useWorkspaces(scope: 'member' | 'all' = 'member') {
   }));
 }
 
-export function useWorkspace(workspaceId: () => string | null) {
+export function useWorkspace(workspaceId: () => string | null): () => Workspace | null | undefined {
+  const workspaces = useWorkspaces();
+  return () => {
+    const id = workspaceId();
+    if (id === null) return null;
+    return workspaces.data?.find((w) => w.id === id);
+  };
+}
+
+export function useWorkspaceDetail(workspaceId: () => string | null) {
   return createAppQuery(() => ({
     queryKey: workspaceKeys.detail(workspaceId() ?? ''),
     queryFn: () => api.get<Workspace>(`/workspaces/${workspaceId()}`),
