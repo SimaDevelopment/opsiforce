@@ -16,6 +16,7 @@
 
 **Projects** (`projects/`)
 - [Environments](projects/environments.md) — the two-entity model, Environment Slugs, App Auth and the Environments switcher
+- [Project link](projects/project-link.md) — copying a Project's address for colleagues and the line saying who can open it
 - [Public URL](projects/public-url.md) — the address each App answers on, its App Slug, Edit URL and the older addresses that keep serving
 - [Custom domain](projects/custom-domain.md) — adding an address on the customer's own domain to an App, the Domains dialog, the records it shows, each status, and the Limit
 - [DNS check](projects/dns-check.md) — how a domain's record proves its owner chose the App, when Check runs, and taking a domain from another App
