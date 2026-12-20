@@ -65,6 +65,7 @@ export function ProjectActionsMenu(props: {
     hasPermission('can_manage_project_timeout_settings') ||
     hasPermission('can_manage_project_logging_settings') ||
     hasPermission('can_manage_project_pod_settings') ||
+    (hasPermission('can_manage_project_model_providers') && kind() === null) ||
     CLEANUP_STEPS.some((step) => hasPermission(step.permission));
   const canDisable = () => hasPermission('can_disable_project');
   const canRestart = () => hasPermission('can_restart_project');

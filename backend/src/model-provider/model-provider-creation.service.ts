@@ -22,11 +22,14 @@ import {
   type NewProviderDraft,
 } from './model-provider-connections.service';
 import { AzureConnectionsService, formatsOfModels } from './azure-connections.service';
-import { AZURE_PROVIDER, ModelProvidersService, baseFormatOf, nameOfRow } from './model-provider.service';
+import { AZURE_PROVIDER, ModelProvidersService } from './model-provider.service';
+import { baseFormatOf, nameOfRow } from './provider-rows';
+import { deleteSwitchesOfAzureFormatsOtherThan, deleteSwitchesOfProvider } from './project-switches';
 import {
   CUSTOM_MODEL_PROVIDER_LIMIT,
   STARTING_WEIGHT,
   type ConnectionTestPassed,
+  type CreatedTenantModelProviderView,
   type ModelProviderCreationRules,
   type TenantModelProvidersView,
 } from './model-provider.types';
@@ -71,7 +74,7 @@ export class ModelProviderCreationService {
     return { passed: true };
   }
 
-  async create(tenant: TenantContext, input: unknown): Promise<TenantModelProvidersView> {
+  async create(tenant: TenantContext, input: unknown): Promise<CreatedTenantModelProviderView> {
     if (isLinkedAccountInput(input)) return this.createLinkedAccount(tenant, input);
     if (field(input, 'kind') === 'azure-foundry') return this.createAzureConnection(tenant, input);
     const draft = await this.prepare(tenant, input);
@@ -90,10 +93,10 @@ export class ModelProviderCreationService {
         await this.modelProvidersService.writeTenantKeys(tx, tenant.tenantId);
       })
     );
-    return this.modelProvidersService.listTenantProviders(tenant);
+    return this.modelProvidersService.listTenantProvidersAfterCreating(tenant, draft.spec.name);
   }
 
-  private async createAzureConnection(tenant: TenantContext, input: unknown): Promise<TenantModelProvidersView> {
+  private async createAzureConnection(tenant: TenantContext, input: unknown): Promise<CreatedTenantModelProviderView> {
     const bifrostName = await this.preparedName(tenant, input);
     const connection = this.azure.connectionOf(input);
     await this.modelProvidersService.pinEveryTenantsAzureEntries();
@@ -116,7 +119,7 @@ export class ModelProviderCreationService {
         await this.modelProvidersService.writeTenantKeys(tx, tenant.tenantId);
       })
     );
-    return this.modelProvidersService.listTenantProviders(tenant);
+    return this.modelProvidersService.listTenantProvidersAfterCreating(tenant, bifrostName);
   }
 
   private async ownAzureConnection(
@@ -215,6 +218,7 @@ export class ModelProviderCreationService {
           notInArray(modelProviders.baseFormat, formats)
         )
       );
+    await deleteSwitchesOfAzureFormatsOtherThan(tx, bifrostName, formats, tenant.tenantId);
     await tx
       .insert(modelProviders)
       .values(
@@ -239,6 +243,7 @@ export class ModelProviderCreationService {
         await tx
           .delete(modelProviders)
           .where(and(eq(modelProviders.tenantId, tenant.tenantId), eq(modelProviders.bifrostKey, bifrostName)));
+        await deleteSwitchesOfProvider(tx, bifrostName, tenant.tenantId);
         await this.modelProvidersService.writeTenantKeys(tx, tenant.tenantId);
         await this.azure.remove(bifrostName);
       });
@@ -268,6 +273,7 @@ export class ModelProviderCreationService {
         }
         await this.vendors.revokeStoredSignIn(tx, row.id);
         await tx.delete(modelProviders).where(eq(modelProviders.id, row.id));
+        await deleteSwitchesOfProvider(tx, bifrostName, tenant.tenantId);
         await this.modelProvidersService.writeTenantKeys(tx, tenant.tenantId);
         await this.connections.remove(bifrostName);
       });
@@ -278,7 +284,7 @@ export class ModelProviderCreationService {
     return this.modelProvidersService.listTenantProviders(tenant);
   }
 
-  private async createLinkedAccount(tenant: TenantContext, input: unknown): Promise<TenantModelProvidersView> {
+  private async createLinkedAccount(tenant: TenantContext, input: unknown): Promise<CreatedTenantModelProviderView> {
     const { format, vendor } = this.connections.linkedAccountOf(input);
     const bifrostName = await this.preparedName(tenant, input);
     const callerSecret = newCallerSecret();
@@ -302,7 +308,7 @@ export class ModelProviderCreationService {
           await insertAwaitingSignIn(tx, row.id, vendor, callerSecret);
         })
     );
-    return this.modelProvidersService.listTenantProviders(tenant);
+    return this.modelProvidersService.listTenantProvidersAfterCreating(tenant, bifrostName);
   }
 
   async editConnection(tenant: TenantContext, name: string, input: unknown): Promise<TenantModelProvidersView> {

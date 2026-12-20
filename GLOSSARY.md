@@ -47,7 +47,7 @@ The share of a Budget, as a whole percent, at which a Project becomes Nearly out
 _Avoid_: Alert level, Soft limit
 
 **Model provider**:
-One upstream an Organization's Agents and Apps may send model traffic to, switched on or off and weighted within its Base format, separately for Agents and for Apps. Its key, URL and Base format live only in the LLM gateway; the platform keeps the ones new Organizations start with.
+One upstream an Organization's Agents and Apps may send model traffic to, switched on or off and weighted within its Base format, separately for Agents and for Apps. A Project can switch one off for its own Agent or its own App. Its key, URL and Base format live only in the LLM gateway; the platform keeps the ones new Organizations start with.
 _Avoid_: Provider slot, Organization provider setting
 
 **Opsiforce model provider**:

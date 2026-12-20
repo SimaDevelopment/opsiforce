@@ -5,6 +5,7 @@ import { AgentCallerRefusalGuard } from './agent-caller-refusal.guard';
 import { ModelProviderCreationService } from './model-provider-creation.service';
 import type {
   ConnectionTestPassed,
+  CreatedTenantModelProviderView,
   EditModelProviderConnectionDto,
   ModelProviderConnectionDto,
   ModelProviderCreationRules,
@@ -37,7 +38,7 @@ export class ModelProviderCreationController {
   create(
     @CurrentTenant() tenant: TenantContext,
     @Body() body: NewModelProviderDto | undefined
-  ): Promise<TenantModelProvidersView> {
+  ): Promise<CreatedTenantModelProviderView> {
     return this.creationService.create(tenant, body);
   }
 

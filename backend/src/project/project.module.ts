@@ -12,6 +12,8 @@ import { AgentObservationsController } from './agent-observations.controller';
 import { AgentObservationsService } from './agent-observations.service';
 import { AgentStatusStreamController } from './agent-status-stream.controller';
 import { PodClassController } from './pod-class.controller';
+import { ProjectModelProvidersController } from './project-model-providers.controller';
+import { ProjectModelProvidersService } from './project-model-providers.service';
 import { ProjectService } from './project.service';
 import { AppAuthRouteReconciler } from './app-auth-route.reconciler';
 import { AppSlugBackfill } from './app-slug-backfill';
@@ -98,6 +100,7 @@ import { PublishBackupModule } from '../publish-backup/publish-backup.module';
     AgentObservationsController,
     AgentStatusStreamController,
     PodClassController,
+    ProjectModelProvidersController,
     ProjectImportController,
     ProjectImportUploadController,
   ],
@@ -118,6 +121,7 @@ import { PublishBackupModule } from '../publish-backup/publish-backup.module';
     ProxyService,
     AppService,
     AgentObservationsService,
+    ProjectModelProvidersService,
   ],
   exports: [
     ProjectService,

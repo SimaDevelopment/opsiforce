@@ -19,6 +19,7 @@ import { BASE_FORMATS } from '../../src/model-provider/base-formats';
 import { servedModelsOf } from '../../src/model-provider/bifrost-provider-shape';
 
 const HELM_PROVIDERS = ['openai', 'anthropic', 'custom-openai-1'];
+const OFF_IN_NO_PROJECT = { chat: 0, backend: 0 };
 const OPENAI_FAMILY = { allowed_models: servedModelsOf(BASE_FORMATS.openai), key_ids: ['*'] };
 
 interface TenantRow {
@@ -157,6 +158,7 @@ describe('a global Built-in model provider', () => {
         backendEnabled: false,
         backendWeight: 1,
         status: 'working',
+        offInProjects: OFF_IN_NO_PROJECT,
       });
       expect(chatProvidersOf(seeded)).not.toContain(name);
     }
@@ -180,6 +182,7 @@ describe('a global Built-in model provider', () => {
       backendEnabled: false,
       backendWeight: 1,
       status: 'working',
+      offInProjects: OFF_IN_NO_PROJECT,
     });
     expect(rows.filter((row) => HELM_PROVIDERS.includes(row.name)).map((row) => [row.name, row.chatEnabled])).toEqual([
       ['anthropic', true],
@@ -211,6 +214,7 @@ describe('a global Built-in model provider', () => {
       backendEnabled: false,
       backendWeight: 1,
       status: 'working',
+      offInProjects: OFF_IN_NO_PROJECT,
     });
     expect((await remove(name)).statusCode).toBe(200);
   });

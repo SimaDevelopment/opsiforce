@@ -17,6 +17,8 @@ import {
 } from '../support/project-fixtures';
 import { createPublicApiTestApp, type PublicApiTestApp } from '../public-api/support/app';
 
+const OFF_IN_NO_PROJECT = { chat: 0, backend: 0 };
+
 const CATALOG_WIDE = { allowed_models: ['*'], key_ids: ['*'] };
 const HELM_PROVIDERS = ['openai', 'anthropic', 'custom-openai-1'];
 const WEIGHT_RULE = 'At least one enabled provider needs a weight above 0';
@@ -118,6 +120,7 @@ describe('the Model providers page', () => {
             backendEnabled: true,
             backendWeight: 1,
             status: 'working',
+            offInProjects: OFF_IN_NO_PROJECT,
           },
           {
             name: 'custom-openai-1',
@@ -127,6 +130,7 @@ describe('the Model providers page', () => {
             backendEnabled: false,
             backendWeight: 1,
             status: 'working',
+            offInProjects: OFF_IN_NO_PROJECT,
           },
           {
             name: 'openai',
@@ -136,6 +140,7 @@ describe('the Model providers page', () => {
             backendEnabled: true,
             backendWeight: 1,
             status: 'working',
+            offInProjects: OFF_IN_NO_PROJECT,
           },
         ],
       });
@@ -156,6 +161,7 @@ describe('the Model providers page', () => {
           backendEnabled: true,
           backendWeight: 1,
           status: 'failing',
+          offInProjects: OFF_IN_NO_PROJECT,
         },
         {
           name: 'custom-openai-1',
@@ -165,6 +171,7 @@ describe('the Model providers page', () => {
           backendEnabled: false,
           backendWeight: 1,
           status: 'missing',
+          offInProjects: OFF_IN_NO_PROJECT,
         },
         {
           name: 'openai',
@@ -174,6 +181,7 @@ describe('the Model providers page', () => {
           backendEnabled: true,
           backendWeight: 1,
           status: 'working',
+          offInProjects: OFF_IN_NO_PROJECT,
         },
       ]);
     });
@@ -225,6 +233,7 @@ describe('the Model providers page', () => {
         backendEnabled: true,
         backendWeight: 1,
         status: 'working',
+        offInProjects: OFF_IN_NO_PROJECT,
       });
     });
 

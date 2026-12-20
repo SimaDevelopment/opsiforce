@@ -368,6 +368,8 @@ export const projectSettings = pgTable("project_settings", {
   warningEmail: boolean("warning_email"),
   warningThresholdPercent: integer("warning_threshold_percent"),
   outOfBudgetEmail: boolean("out_of_budget_email"),
+  chatNewProvidersOn: boolean("chat_new_providers_on").notNull().default(true),
+  backendNewProvidersOn: boolean("backend_new_providers_on").notNull().default(true),
 }, (table) => [
   check("project_settings_warning_threshold_check", sql`${table.warningThresholdPercent} between 1 and 99`),
 ])
@@ -1621,6 +1623,25 @@ export const modelProviderAvailabilityTenants = pgTable(
       .notNull(),
   },
   (table) => [primaryKey({ columns: [table.name, table.tenantId] })],
+)
+
+export const projectModelProviderSwitches = pgTable(
+  "project_model_provider_switches",
+  {
+    projectId: text("project_id")
+      .references(() => projects.id, { onDelete: "cascade" })
+      .notNull(),
+    keyType: keyTypeEnum("key_type").notNull(),
+    bifrostProvider: text("bifrost_provider").notNull(),
+    bifrostKey: text("bifrost_key"),
+    baseFormat: text("base_format").$type<"openai" | "anthropic">(),
+    enabled: boolean("enabled").notNull(),
+  },
+  (table) => [
+    unique("project_model_provider_switches_identity_unique")
+      .on(table.projectId, table.keyType, table.bifrostProvider, table.bifrostKey, table.baseFormat)
+      .nullsNotDistinct(),
+  ],
 )
 
 export const linkedAccounts = pgTable("linked_accounts", {

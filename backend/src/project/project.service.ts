@@ -45,6 +45,7 @@ import { ProjectPoolService } from '../pool/project-pool.service';
 import { TimeoutService } from '../timeout/timeout.service';
 import { BifrostService } from '../bifrost/bifrost.service';
 import { ModelProvidersService } from '../model-provider/model-provider.service';
+import { copyProjectSwitches } from '../model-provider/project-switches';
 import { appSlugBrokenRule, toAppSlug } from '../common/app-slug';
 import { assertIdleTimeoutMs } from '../common/validation';
 import { restoreEnvJsonBackup } from '../common/env-file';
@@ -757,6 +758,7 @@ export class ProjectService implements OnApplicationBootstrap {
         requestLogMode: source.requestLogMode,
         requestLogBodyLimit: source.requestLogBodyLimit,
       });
+      await copyProjectSwitches(tx, source.id, id);
 
       await tx.insert(projectPodSettings).values({
         projectId: id,

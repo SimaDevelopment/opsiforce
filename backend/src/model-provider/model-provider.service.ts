@@ -1,9 +1,14 @@
-import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import {
-  keyTypeEnum,
   linkedAccounts,
   modelProviderAvailability,
   modelProviderAvailabilityTenants,
@@ -15,17 +20,20 @@ import {
 import { catalogModelIdsOf } from '../agent/agent-models';
 import { BifrostService } from '../bifrost/bifrost.service';
 import { retryBifrostWrite } from '../bifrost/bifrost-retries';
-import type {
-  BifrostProviderConfig,
-  BifrostProviderKeySummary,
-  BifrostProviderSummary,
-} from '../bifrost/bifrost.types';
+import type { BifrostProviderKeySummary } from '../bifrost/bifrost.types';
 import { lockPlatformModelProvidersShared, lockTenantModelProviders, type DbExecutor } from '../common/locks';
 import type { TenantContext } from '../tenant/tenant.decorator';
-import { agentsAffected, agentsUsingFormat } from './affected-agents';
+import {
+  agentsAffected,
+  agentsUsingFormat,
+  projectAgentModels,
+  projectsWithOwnChatSwitches,
+  type AffectedProject,
+} from './affected-agents';
+import { losesAgentModel, modelRefOf, narrowedTo, reachableRows, servedModelRefs } from './agent-reach';
 import { BASE_FORMATS, BASE_FORMAT_IDS, isBaseFormatId, type BaseFormatId } from './base-formats';
-import { isServedByLinkedAccountProxy, kindOf, servedModelsOf } from './bifrost-provider-shape';
-import { deploymentsOf, endpointOf, familyModels, keyModelsOf, servesEveryModel } from './key-model-formats';
+import { kindOf, servedModelsOf } from './bifrost-provider-shape';
+import { deploymentsOf, endpointOf, keyModelsOf } from './key-model-formats';
 import {
   BIFROST_UNREACHABLE_MESSAGE,
   APP_WEIGHT_RULE_MESSAGE,
@@ -33,11 +41,39 @@ import {
   MIN_WEIGHT,
   WEIGHT_RULE_MESSAGE,
   type AvailabilityMode,
+  type CreatedTenantModelProviderView,
   type ModelProviderStatus,
   type ModelProviderSwitch,
+  type ProjectsOffView,
   type TenantModelProviderView,
   type TenantModelProvidersView,
 } from './model-provider.types';
+import {
+  isOnForOrganization,
+  projectProviderConfigs,
+  switchedOnFor,
+  type OrganizationProjection,
+  type ProjectKeyType,
+} from './project-provider-configs';
+import { projectSwitchesFor, projectSwitchesOf } from './project-switches';
+import { organizationProjects, PROJECT_KEY_TYPES, projectsOff } from './projects-off';
+import { displayKeyOf, displayKeyOfRow, displayNameOf } from './provider-display-names';
+import {
+  connectionKeyOf,
+  identityKeyOf,
+  nameOfRow,
+  providersReadForKeys,
+  rowFormatOf,
+  rowStatusOf,
+  servedSubsetOf,
+  servingOf,
+  type BifrostProvidersByName,
+  type EffectiveRow,
+  type KeysByProvider,
+  type LinkedAccountSignIn,
+  type ProviderRowIdentity,
+  type ProviderSwitch,
+} from './provider-rows';
 
 const KEY_WRITES_IN_FLIGHT = 8;
 const ROW_ID = sql.raw('"model_providers"."id"');
@@ -52,146 +88,15 @@ export interface ProjectKeyScope {
   projectId: string;
 }
 
-export type BifrostProvidersByName = Map<string, BifrostProviderSummary>;
-
-export type KeysByProvider = Map<string, BifrostProviderKeySummary[]>;
-
-export interface LinkedAccountSignIn {
-  linkedAccountConnected: boolean;
-  linkedAccountNeedsSignIn: boolean;
-}
-
-export interface ProviderRowIdentity {
-  bifrostProvider: string;
-  bifrostKey: string | null;
-  baseFormat: BaseFormatId | null;
-}
-
-interface EffectiveRow extends LinkedAccountSignIn, ProviderSwitch, ProviderRowIdentity {
-  id: string;
-  ownsLinkedAccount: boolean;
-}
-
-export interface Serving {
-  models: string[] | null;
-  keyIds: string[];
-}
-
-const EVERY_MODEL = ['*'];
-const EVERY_KEY = ['*'];
-
-type ProjectKeyType = (typeof keyTypeEnum.enumValues)[number];
-
 interface ProjectKey {
+  projectId: string;
   bifrostKeyId: string;
   keyType: ProjectKeyType;
-}
-
-const NOT_SIGNED_IN: LinkedAccountSignIn = { linkedAccountConnected: false, linkedAccountNeedsSignIn: false };
-const IN_TRAFFIC: ReadonlySet<ModelProviderStatus> = new Set(['working', 'failing']);
-
-export function baseFormatOf(provider: BifrostProviderSummary | undefined): BaseFormatId | null {
-  if (!provider) return null;
-  const type = provider.baseProviderType ?? provider.name;
-  return isBaseFormatId(type) ? type : null;
-}
-
-export function nameOfRow(row: { bifrostProvider: string; bifrostKey: string | null }): string {
-  return row.bifrostKey ?? row.bifrostProvider;
-}
-
-export function rowFormatOf(row: ProviderRowIdentity, providers: BifrostProvidersByName | null): BaseFormatId | null {
-  return row.baseFormat ?? baseFormatOf(providers?.get(row.bifrostProvider));
-}
-
-export function readsKeyModels(provider: BifrostProviderSummary | undefined): boolean {
-  return provider !== undefined && provider.baseProviderType !== null && !provider.listsModels;
-}
-
-export function connectionKeyOf(row: ProviderRowIdentity, keys: KeysByProvider): BifrostProviderKeySummary | undefined {
-  if (!row.bifrostKey) return undefined;
-  return keys.get(row.bifrostProvider)?.find((key) => key.name === row.bifrostKey);
-}
-
-export function servingOf(
-  row: ProviderRowIdentity,
-  providers: BifrostProvidersByName | null,
-  keys: KeysByProvider
-): Serving {
-  const format = rowFormatOf(row, providers);
-  if (row.bifrostKey) {
-    const key = connectionKeyOf(row, keys);
-    if (!key || !format) return { models: [], keyIds: [] };
-    return { models: familyModels(keyModelsOf([key]), format), keyIds: [key.id] };
-  }
-  const provider = providers?.get(row.bifrostProvider);
-  if (!format) return { models: null, keyIds: EVERY_KEY };
-  const wholeCatalog = readsKeyModels(provider)
-    ? [...servedModelsOf(BASE_FORMATS[format]), ...(provider?.servesImages ? BASE_FORMATS[format].imageModels : [])]
-    : null;
-  const providerKeys = keys.get(row.bifrostProvider);
-  if (!providerKeys || provider?.keyLess) return { models: wholeCatalog, keyIds: EVERY_KEY };
-  const keyModels = keyModelsOf(providerKeys);
-  if (keyModels.length === 0 || servesEveryModel(keyModels)) return { models: wholeCatalog, keyIds: EVERY_KEY };
-  if (!readsKeyModels(provider)) return { models: keyModels, keyIds: EVERY_KEY };
-  return { models: familyModels(keyModels, format), keyIds: EVERY_KEY };
-}
-
-export function servedSubsetOf(row: ProviderRowIdentity, serving: Serving, providers: BifrostProvidersByName | null) {
-  const format = rowFormatOf(row, providers);
-  if (!serving.models || !format) return undefined;
-  const catalog = servedModelsOf(BASE_FORMATS[format]);
-  const servedFromCatalog = serving.models.filter((model) => catalog.includes(model));
-  return catalog.every((model) => servedFromCatalog.includes(model)) ? undefined : servedFromCatalog;
-}
-
-export function providersReadForKeys(rows: ProviderRowIdentity[], providers: BifrostProvidersByName | null): string[] {
-  return [...new Set(rows.filter((row) => providers?.has(row.bifrostProvider)).map((row) => row.bifrostProvider))];
-}
-
-function modelRefOf(format: BaseFormatId, model: string): string {
-  return `${BASE_FORMATS[format].modelCatalogKey}/${model}`;
+  hidden: boolean;
 }
 
 function catalogModelRefsOf(format: BaseFormatId): string[] {
   return catalogModelIdsOf(BASE_FORMATS[format].modelCatalogKey).map((model) => modelRefOf(format, model));
-}
-
-function overrideKey(row: ProviderRowIdentity): string {
-  return [row.bifrostProvider, row.bifrostKey ?? '', row.baseFormat ?? ''].join('\u0000');
-}
-
-export function statusOf(
-  providers: BifrostProvidersByName | null,
-  bifrostProvider: string,
-  linkedAccountProxyUrl: string,
-  signIn: LinkedAccountSignIn = NOT_SIGNED_IN
-): ModelProviderStatus {
-  if (!providers) return 'unknown';
-  const provider = providers.get(bifrostProvider);
-  if (!provider) return 'missing';
-  if (isServedByLinkedAccountProxy(provider, linkedAccountProxyUrl) && !signIn.linkedAccountConnected) {
-    return signIn.linkedAccountNeedsSignIn ? 'needs-sign-in' : 'not-signed-in';
-  }
-  return provider.status === 'error' ? 'failing' : 'working';
-}
-
-export function rowStatusOf(
-  row: ProviderRowIdentity,
-  providers: BifrostProvidersByName | null,
-  keys: KeysByProvider,
-  linkedAccountProxyUrl: string,
-  signIn: LinkedAccountSignIn = NOT_SIGNED_IN
-): ModelProviderStatus {
-  const status = statusOf(providers, row.bifrostProvider, linkedAccountProxyUrl, signIn);
-  if (!row.bifrostKey || !IN_TRAFFIC.has(status) || !keys.has(row.bifrostProvider)) return status;
-  return connectionKeyOf(row, keys) ? status : 'missing';
-}
-
-function displayNameOf(tenant: TenantContext, name: string, platformNames: Set<string>): string {
-  const customPrefix = `${tenant.tenantName}-`;
-  if (platformNames.has(name) || !name.startsWith(customPrefix)) return name;
-  return name.slice(customPrefix.length);
 }
 
 function isWeight(value: unknown): value is number {
@@ -236,13 +141,6 @@ function parseSwitches(input: unknown): { name: string; changes: Partial<Provide
     seen.add(entry.name);
     return { name: entry.name, changes: parseChange(entry) };
   });
-}
-
-interface ProviderSwitch {
-  chatEnabled: boolean;
-  chatWeight: number;
-  backendEnabled: boolean;
-  backendWeight: number;
 }
 
 function sameSwitch(a: ProviderSwitch, b: ProviderSwitch): boolean {
@@ -296,9 +194,10 @@ export class ModelProvidersService {
 
   async listTenantProviders(tenant: TenantContext): Promise<TenantModelProvidersView> {
     const providers = await this.bifrostProvidersOrNull();
-    const [rows, platformNames] = await Promise.all([
+    const [rows, platformNames, organization] = await Promise.all([
       this.effectiveRows(db, tenant.tenantId),
       this.platformProviderNames(),
+      organizationProjects(db, tenant.tenantId),
     ]);
     const keys = await this.keysOrEmpty(providersReadForKeys(rows, providers));
     return {
@@ -313,7 +212,11 @@ export class ModelProvidersService {
           name: displayNameOf(tenant, nameOfRow(row), platformNames),
           baseFormat: rowFormatOf(row, providers),
           ...switchOf(row),
-          status: rowStatusOf(row, providers, keys, this.linkedAccountProxyUrl, row),
+          status: this.statusOfRow(row, providers, keys),
+          offInProjects: {
+            chat: projectsOff(organization, row, 'chat').length,
+            backend: projectsOff(organization, row, 'backend').length,
+          },
         };
         const servedModels = servedSubsetOf(row, servingOf(row, providers, keys), providers);
         if (servedModels) view.servedModels = servedModels;
@@ -336,6 +239,43 @@ export class ModelProvidersService {
     };
   }
 
+  async listProjectsOff(
+    tenant: TenantContext,
+    name: string,
+    keyType: ProjectKeyType,
+    baseFormat: BaseFormatId | null
+  ): Promise<ProjectsOffView> {
+    const providers = await this.bifrostProvidersOrNull();
+    const [rows, platformNames, organization] = await Promise.all([
+      this.effectiveRows(db, tenant.tenantId),
+      this.platformProviderNames(),
+      organizationProjects(db, tenant.tenantId),
+    ]);
+    const wanted = displayKeyOf(name, baseFormat);
+    const row = rows.find((candidate) => displayKeyOfRow(tenant, candidate, platformNames, providers) === wanted);
+    if (!row) throw new NotFoundException(`${name} is not a model provider of this organization`);
+    return { projects: projectsOff(organization, row, keyType) };
+  }
+
+  async listTenantProvidersAfterCreating(
+    tenant: TenantContext,
+    bifrostName: string
+  ): Promise<CreatedTenantModelProviderView> {
+    const view = await this.listTenantProviders(tenant);
+    const [rows, organization] = await Promise.all([
+      this.effectiveRows(db, tenant.tenantId),
+      organizationProjects(db, tenant.tenantId),
+    ]);
+    const created = rows.filter((row) => nameOfRow(row) === bifrostName);
+    const startsOffIn = organization.flatMap(({ project, switchedOn }) => {
+      const sides = PROJECT_KEY_TYPES.filter((keyType) =>
+        created.some((row) => isOnForOrganization(row, keyType) && !switchedOn[keyType](row))
+      );
+      return sides.length > 0 ? [{ ...project, sides }] : [];
+    });
+    return { ...view, startsOffIn };
+  }
+
   async saveBaseFormat(
     tenant: TenantContext,
     format: string,
@@ -351,9 +291,8 @@ export class ModelProvidersService {
     await db.transaction(async (tx) => {
       await lockPlatformModelProvidersShared(tx);
       await lockTenantModelProviders(tx, tenant.tenantId);
-      const formatRows = (await this.effectiveRows(tx, tenant.tenantId)).filter(
-        (row) => rowFormatOf(row, providers) === format
-      );
+      const rows = await this.effectiveRows(tx, tenant.tenantId);
+      const formatRows = rows.filter((row) => rowFormatOf(row, providers) === format);
       const rowByName = new Map(formatRows.map((row) => [displayNameOf(tenant, nameOfRow(row), platformNames), row]));
 
       const changed = switches.map((change): EffectiveRow => {
@@ -371,16 +310,29 @@ export class ModelProvidersService {
         throw new BadRequestException(APP_WEIGHT_RULE_MESSAGE);
       }
       if (!acknowledgeAffectedAgents) {
-        const keys = await this.keys(providersReadForKeys(rowsAfter, providers));
-        if (this.reachableRows(rowsAfter, providers, keys).length === 0) {
-          const affected = await agentsUsingFormat(tx, tenant.tenantId, format);
-          if (affected.length > 0) throw agentsAffected(format, affected);
+        const keys = await this.keys(providersReadForKeys(rows, providers));
+        const affectedAgents =
+          reachableRows(this.projectionOf(rowsAfter, providers, keys)).length === 0
+            ? await agentsUsingFormat(tx, tenant.tenantId, format)
+            : [];
+        const affectedProjects = await this.projectsLosingAgentModel(
+          tx,
+          tenant.tenantId,
+          this.projectionOf(rows, providers, keys),
+          this.projectionOf(
+            rows.map((row) => changedById.get(row.id) ?? row),
+            providers,
+            keys
+          )
+        );
+        if (affectedAgents.length > 0 || affectedProjects.length > 0) {
+          throw agentsAffected(format, affectedAgents, affectedProjects);
         }
       }
 
       const platformDefaults = await this.platformDefaults(tx);
       for (const row of changed) {
-        const platformDefault = platformDefaults.get(overrideKey(row));
+        const platformDefault = platformDefaults.get(identityKeyOf(row));
         if (platformDefault) {
           await this.writePlatformOverride(tx, tenant.tenantId, row, switchOf(row), platformDefault);
           continue;
@@ -391,6 +343,32 @@ export class ModelProvidersService {
     });
 
     return this.listTenantProviders(tenant);
+  }
+
+  statusOfRow(row: EffectiveRow, providers: BifrostProvidersByName | null, keys: KeysByProvider): ModelProviderStatus {
+    return rowStatusOf(row, providers, keys, this.linkedAccountProxyUrl, row);
+  }
+
+  projectionOf(rows: EffectiveRow[], providers: BifrostProvidersByName, keys: KeysByProvider): OrganizationProjection {
+    return { rows, providers, keys, linkedAccountProxyUrl: this.linkedAccountProxyUrl };
+  }
+
+  private async projectsLosingAgentModel(
+    executor: DbExecutor,
+    tenantId: string,
+    before: OrganizationProjection,
+    after: OrganizationProjection
+  ): Promise<AffectedProject[]> {
+    const candidates = await projectsWithOwnChatSwitches(executor, tenantId);
+    const projectIds = candidates.map((project) => project.id);
+    const switchesOf = await projectSwitchesOf(executor, projectIds);
+    const agentModels = await projectAgentModels(executor, projectIds);
+    return candidates.filter((project) => {
+      const agentModel = agentModels.get(project.id);
+      if (!agentModel) return false;
+      const switchedOn = switchedOnFor(switchesOf(project.id).chat);
+      return losesAgentModel(agentModel, narrowedTo(before, switchedOn), narrowedTo(after, switchedOn));
+    });
   }
 
   async availability(executor: DbExecutor = db): Promise<Availability> {
@@ -511,20 +489,17 @@ export class ModelProvidersService {
     return rows.flatMap((row) => (row.tenantId ? [row.tenantId] : []));
   }
 
-  async reachableModels(tenantId: string): Promise<string[]> {
+  async reachableModels(tenantId: string, projectId?: string): Promise<string[]> {
     const catalogRefs = BASE_FORMAT_IDS.flatMap(catalogModelRefsOf);
     const providers = await this.bifrostProvidersOrNull();
     if (!providers) return catalogRefs;
-    const rows = await this.effectiveRows(db, tenantId);
+    const organizationRows = await this.effectiveRows(db, tenantId);
+    const rows = projectId
+      ? organizationRows.filter(switchedOnFor((await projectSwitchesFor(db, projectId)).chat))
+      : organizationRows;
     const keys = await this.keysOrNull(providersReadForKeys(rows, providers));
     if (!keys) return catalogRefs;
-    const served = new Set<string>();
-    for (const row of this.reachableRows(rows, providers, keys)) {
-      const format = rowFormatOf(row, providers);
-      if (!format) continue;
-      const models = servingOf(row, providers, keys).models ?? servedModelsOf(BASE_FORMATS[format]);
-      for (const model of models) served.add(modelRefOf(format, model));
-    }
+    const served = servedModelRefs(this.projectionOf(rows, providers, keys));
     return catalogRefs.filter((ref) => served.has(ref));
   }
 
@@ -533,7 +508,9 @@ export class ModelProvidersService {
     const rows = (await this.effectiveRows(db, tenantId)).filter(
       (row) => row.bifrostProvider === bifrostProvider && !row.bifrostKey
     );
-    return providers ? this.reachableRows(rows, providers, new Map()).length > 0 : rows.some((row) => row.chatEnabled);
+    return providers
+      ? reachableRows(this.projectionOf(rows, providers, new Map())).length > 0
+      : rows.some((row) => row.chatEnabled);
   }
 
   async rewriteEveryTenantsKeys(): Promise<string[]> {
@@ -581,45 +558,41 @@ export class ModelProvidersService {
     scope?: ProjectKeyScope,
     providers?: BifrostProvidersByName
   ): Promise<void> {
-    const configsByType = await this.providerConfigsByKeyType(tx, tenantId, providers);
+    const projection = await this.organizationProjection(tx, tenantId, providers);
     const keys = await this.projectKeys(tx, tenantId, scope);
-    for (let start = 0; start < keys.length; start += KEY_WRITES_IN_FLIGHT) {
+    const switchesOf = await projectSwitchesOf(tx, [
+      ...new Set(keys.filter((key) => !key.hidden).map((key) => key.projectId)),
+    ]);
+    const writes = this.keysByProject(keys).flatMap((projectKeys) => {
+      const configs = projectProviderConfigs(projection, switchesOf(projectKeys[0].projectId));
+      return projectKeys.map((key) => ({ bifrostKeyId: key.bifrostKeyId, configs: configs[key.keyType] }));
+    });
+    for (let start = 0; start < writes.length; start += KEY_WRITES_IN_FLIGHT) {
       await Promise.all(
-        keys
+        writes
           .slice(start, start + KEY_WRITES_IN_FLIGHT)
-          .map((key) => this.bifrostService.setVirtualKeyProviderConfigs(key.bifrostKeyId, configsByType[key.keyType]))
+          .map((write) => this.bifrostService.setVirtualKeyProviderConfigs(write.bifrostKeyId, write.configs))
       );
     }
   }
 
-  private async providerConfigsByKeyType(
+  private keysByProject(keys: ProjectKey[]): ProjectKey[][] {
+    const byProject = new Map<string, ProjectKey[]>();
+    for (const key of keys) byProject.set(key.projectId, [...(byProject.get(key.projectId) ?? []), key]);
+    return [...byProject.values()];
+  }
+
+  private async organizationProjection(
     tx: DbExecutor,
     tenantId: string,
     providers?: BifrostProvidersByName
-  ): Promise<Record<ProjectKeyType, BifrostProviderConfig[]>> {
+  ): Promise<OrganizationProjection> {
     const rows = (await this.effectiveRows(tx, tenantId)).filter((row) => row.chatEnabled || row.backendEnabled);
-    if (rows.length === 0) return { chat: [], backend: [] };
+    const projection = { rows, linkedAccountProxyUrl: this.linkedAccountProxyUrl };
+    if (rows.length === 0) return { ...projection, providers: new Map(), keys: new Map() };
 
     const inBifrost = providers ?? (await this.bifrostProviders());
-    const keys = await this.keys(providersReadForKeys(rows, inBifrost));
-    const toConfigs = (picked: EffectiveRow[], weightOf: (row: EffectiveRow) => number): BifrostProviderConfig[] =>
-      picked.flatMap((row) => {
-        const serving = servingOf(row, inBifrost, keys);
-        const allowedModels = serving.models ?? EVERY_MODEL;
-        if (allowedModels.length === 0 || serving.keyIds.length === 0) return [];
-        return [
-          {
-            provider: row.bifrostProvider,
-            weight: weightOf(row),
-            allowed_models: allowedModels,
-            key_ids: serving.keyIds,
-          },
-        ];
-      });
-    return {
-      chat: toConfigs(this.reachableRows(rows, inBifrost, keys), (row) => row.chatWeight),
-      backend: toConfigs(this.reachableBackendRows(rows, inBifrost, keys), (row) => row.backendWeight),
-    };
+    return { ...projection, providers: inBifrost, keys: await this.keys(providersReadForKeys(rows, inBifrost)) };
   }
 
   async keys(names: string[]): Promise<KeysByProvider> {
@@ -648,23 +621,7 @@ export class ModelProvidersService {
     }
   }
 
-  private reachableRows(rows: EffectiveRow[], providers: BifrostProvidersByName, keys: KeysByProvider): EffectiveRow[] {
-    return rows.filter((row) => row.chatEnabled && this.inTraffic(row, providers, keys));
-  }
-
-  private reachableBackendRows(
-    rows: EffectiveRow[],
-    providers: BifrostProvidersByName,
-    keys: KeysByProvider
-  ): EffectiveRow[] {
-    return rows.filter((row) => row.backendEnabled && this.inTraffic(row, providers, keys));
-  }
-
-  private inTraffic(row: EffectiveRow, providers: BifrostProvidersByName, keys: KeysByProvider): boolean {
-    return IN_TRAFFIC.has(rowStatusOf(row, providers, keys, this.linkedAccountProxyUrl, row));
-  }
-
-  private effectiveRows(executor: DbExecutor, tenantId: string): Promise<EffectiveRow[]> {
+  effectiveRows(executor: DbExecutor, tenantId: string): Promise<EffectiveRow[]> {
     return executor
       .select({
         id: modelProviders.id,
@@ -761,7 +718,7 @@ export class ModelProvidersService {
       .where(isNull(modelProviders.tenantId));
     return new Map(
       rows.map(({ bifrostProvider, bifrostKey, baseFormat, ...choice }) => [
-        overrideKey({ bifrostProvider, bifrostKey, baseFormat }),
+        identityKeyOf({ bifrostProvider, bifrostKey, baseFormat }),
         choice,
       ])
     );
@@ -805,7 +762,12 @@ export class ModelProvidersService {
 
   private projectKeys(tx: DbExecutor, tenantId: string, scope?: ProjectKeyScope): Promise<ProjectKey[]> {
     return tx
-      .select({ bifrostKeyId: projectVirtualKeys.bifrostKeyId, keyType: projectVirtualKeys.keyType })
+      .select({
+        projectId: projectVirtualKeys.projectId,
+        bifrostKeyId: projectVirtualKeys.bifrostKeyId,
+        keyType: projectVirtualKeys.keyType,
+        hidden: sql<boolean>`${projects.kind} is not null`,
+      })
       .from(projectVirtualKeys)
       .innerJoin(projects, eq(projects.id, projectVirtualKeys.projectId))
       .where(

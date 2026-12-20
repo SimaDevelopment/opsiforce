@@ -14,7 +14,7 @@ import {
 } from '~/api/client';
 import { usePermissions } from '~/api/permissions';
 import { useRestartProjectEnvironment } from '~/api/environments';
-import { Archive, CircleDollarSign, Clock, Cpu, RotateCcw, ScrollText, Trash2 } from '~/components/icons';
+import { Archive, CircleDollarSign, Clock, Cpu, RotateCcw, ScrollText, Trash2, Waypoints } from '~/components/icons';
 import { SettingsDialog, type SettingsDialogTab } from '~/components/ui/settings-dialog';
 import { Button } from '~/components/ui/button';
 import { ConfirmDialog } from '~/components/ui/confirm-dialog';
@@ -26,6 +26,11 @@ import { createResourcesDraft } from '~/components/resources/resources-draft';
 import { InactivityCleanupFields, createInactivityCleanupDraft } from '~/components/inactivity-cleanup-fields';
 import { BudgetNotificationFields, createBudgetNotificationDraft } from '~/components/budget-notification-fields';
 import { usePodClassCatalog } from '~/api/pod-classes';
+import {
+  ProjectAgentWarningDialog,
+  ProjectModelProvidersTab,
+  createProjectModelProvidersDraft,
+} from '~/components/project-model-providers-tab';
 import {
   CLEANUP_STEPS,
   capitalized,
@@ -73,10 +78,19 @@ export function ProjectSettings(props: {
   const canTimeouts = () => hasPermission('can_manage_project_timeout_settings');
   const canPod = () => hasPermission('can_manage_project_pod_settings');
   const canLogging = () => hasPermission('can_manage_project_logging_settings');
+  const canModelProviders = () => hasPermission('can_manage_project_model_providers');
   const canSetCleanup = (step: CleanupStep) => hasPermission(step.permission);
   const canCleanup = () => CLEANUP_STEPS.some(canSetCleanup);
   const defaultTab = createMemo(() =>
-    canBudgets() ? 'budgets' : canTimeouts() ? 'timeouts' : canPod() ? 'resources' : 'logging'
+    canBudgets()
+      ? 'budgets'
+      : canTimeouts()
+        ? 'timeouts'
+        : canPod()
+          ? 'resources'
+          : canLogging()
+            ? 'logging'
+            : 'model-providers'
   );
   const [activeTab, setActiveTab] = createSignal(defaultTab());
   createEffect(
@@ -99,6 +113,17 @@ export function ProjectSettings(props: {
   const podDraft = createResourcesDraft();
   const cleanupDraft = createInactivityCleanupDraft();
   const notificationDraft = createBudgetNotificationDraft();
+  const project = createAppQuery(() => ({
+    queryKey: ['projects', props.projectId],
+    queryFn: () => api.get<Project>(`/projects/${props.projectId}`),
+    enabled: props.open,
+  }));
+
+  const hasModelProvidersTab = () => canModelProviders() && project.data?.kind === null;
+  const modelProvidersDraft = createProjectModelProvidersDraft(
+    () => props.projectId,
+    () => props.open && hasModelProvidersTab()
+  );
   const [budgetsDirty, setBudgetsDirty] = createSignal(false);
   const [timeoutsDirty, setTimeoutsDirty] = createSignal(false);
   const [loggingDirty, setLoggingDirty] = createSignal(false);
@@ -110,12 +135,6 @@ export function ProjectSettings(props: {
   const restartTargetEnvId = () => props.activeEnvironmentId ?? props.projectId;
 
   const podClasses = usePodClassCatalog(() => props.open && canPod());
-
-  const project = createAppQuery(() => ({
-    queryKey: ['projects', props.projectId],
-    queryFn: () => api.get<Project>(`/projects/${props.projectId}`),
-    enabled: props.open,
-  }));
 
   const budgets = createAppQuery(() => ({
     queryKey: ['projects', props.projectId, 'budgets'],
@@ -205,7 +224,9 @@ export function ProjectSettings(props: {
           ? loggingDirty()
           : currentTab() === 'cleanup'
             ? cleanupDraft.dirty()
-            : podDraft.dirty();
+            : currentTab() === 'model-providers'
+              ? modelProvidersDraft.dirty()
+              : podDraft.dirty();
 
   const cleanupDueOnSave = () => {
     const data = project.data;
@@ -221,7 +242,7 @@ export function ProjectSettings(props: {
     void save();
   }
 
-  async function save() {
+  async function save(acknowledgeAgentWarning = false) {
     setSaving(true);
     try {
       if (currentTab() === 'budgets') {
@@ -295,6 +316,11 @@ export function ProjectSettings(props: {
         });
         await qc.invalidateQueries({ queryKey: ['projects', props.projectId] });
         toast.success('Request logging updated');
+      } else if (currentTab() === 'model-providers') {
+        const saved = await modelProvidersDraft.save(acknowledgeAgentWarning);
+        if (!saved) return;
+        for (const warning of saved.warnings) toast.warning(warning);
+        if (saved.warnings.length === 0) toast.success('Model providers updated');
       } else {
         await podClassApi.update(props.projectId, podDraft.toDto());
         await qc.invalidateQueries({ queryKey: ['projects', props.projectId] });
@@ -329,6 +355,16 @@ export function ProjectSettings(props: {
     ...(canPod() ? [{ value: 'resources', label: 'Resources', icon: Cpu, content: resourcesTab }] : []),
     ...(canLogging() ? [{ value: 'logging', label: 'Logging', icon: ScrollText, content: loggingTab }] : []),
     ...(canCleanup() ? [{ value: 'cleanup', label: 'Cleanup', icon: Archive, content: cleanupTab }] : []),
+    ...(hasModelProvidersTab()
+      ? [
+          {
+            value: 'model-providers',
+            label: 'Model providers',
+            icon: Waypoints,
+            content: () => <ProjectModelProvidersTab draft={modelProvidersDraft} disabled={saving()} />,
+          },
+        ]
+      : []),
   ]);
 
   const currentTab = () =>
@@ -507,7 +543,7 @@ export function ProjectSettings(props: {
     <>
       <SettingsDialog
         title="Project Settings"
-        description="Configure budgets, timeouts, resources, request logging, and inactivity cleanup for this project."
+        description="Configure budgets, timeouts, resources, request logging, inactivity cleanup, and model providers for this project."
         open={props.open && tabs().length > 0}
         onOpenChange={handleOpenChange}
         tabs={tabs()}
@@ -517,6 +553,7 @@ export function ProjectSettings(props: {
         saving={saving()}
         onSave={handleSave}
       />
+      <ProjectAgentWarningDialog draft={modelProvidersDraft} onSaveAnyway={() => void save(true)} />
       <Show when={project.data && cleanupDueOnSave()}>
         {(due) => (
           <ConfirmDialog
