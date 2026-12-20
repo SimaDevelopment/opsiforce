@@ -144,11 +144,8 @@ async function reachableViewer(
         eq(projects.tenantId, tenant.tenantId)
       )
     );
-  const [person] = await db
-    .select({ id: users.id, groups: users.groups })
-    .from(users)
-    .where(eq(users.keycloakId, user.userId));
-  const viewer = person && visibilityViewerOf(tenant.tenantId, person);
+  const [person] = await db.select({ id: users.id }).from(users).where(eq(users.keycloakId, user.userId));
+  const viewer = person && visibilityViewerOf(tenant.tenantId, { id: person.id, groups: user.groups });
   if (!row || !viewer || !(await isProjectAccessible(viewer, projectId))) {
     throw new NotFoundException(`Project ${projectId} not found`);
   }

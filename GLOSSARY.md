@@ -100,7 +100,7 @@ The durable shell a user owns — identity, ownership, and cross-environment pol
 _Avoid_: App (a Project is not the thing that gets built — it groups several; see App)
 
 **Project link**:
-The address of a Project's page, handed to colleagues in the same Organization so they can open the Project and work in it. It grants nothing: the Project's Workspace decides who can open it, so a Project in a Personal Workspace opens for its owner alone. It names the Project's Organization and may name the Environment being viewed. Distinct from the Public URL, which takes a visitor to an App.
+The address of a Project's page, handed to colleagues in the same Organization so they can open the Project and work in it. It grants nothing: the Project's Workspace decides who can open it, so a Project in a Personal Workspace opens for its owner alone, and a colleague's Restriction can still keep a Public Project from them. It names the Project's Organization and may name the Environment being viewed. Distinct from the Public URL, which takes a visitor to an App.
 _Avoid_: Project URL (too close to Public URL); Share link (suggests it grants access); Invite link (an App User's password invite)
 
 **Environment**:

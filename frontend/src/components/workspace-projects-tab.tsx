@@ -1,7 +1,6 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { type Project } from '~/api/client';
-import { useProjects } from '~/api/projects';
-import { PUBLIC_LABEL, useMoveProject } from '~/api/workspaces';
+import { PUBLIC_LABEL, useMoveProject, usePublicProjectsForAdmin } from '~/api/workspaces';
 import { projectDisplayTitle } from '~/lib/project-display';
 import { CreatorLabel } from '~/components/project/creation-fact';
 import { Button } from '~/components/ui/button';
@@ -16,10 +15,10 @@ import { ChevronDown, Plus, AppWindow, Trash2 } from '~/components/icons';
 
 export function WorkspaceProjectsTab(props: { workspaceId: string; workspaceName: string; projects: Project[] }) {
   const [pickerOpen, setPickerOpen] = createSignal(false);
-  const allProjects = useProjects({ enabled: () => pickerOpen() });
+  const publicProjects = usePublicProjectsForAdmin(() => pickerOpen());
   const move = useMoveProject();
 
-  const assignable = createMemo(() => (allProjects.data ?? []).filter((p) => p.workspaceId === null));
+  const assignable = createMemo(() => publicProjects.data ?? []);
 
   const assign = (projectId: string) => {
     move.mutate(
@@ -90,7 +89,7 @@ export function WorkspaceProjectsTab(props: { workspaceId: string; workspaceName
             when={assignable().length > 0}
             fallback={
               <Show
-                when={allProjects.isLoading}
+                when={publicProjects.isLoading}
                 fallback={
                   <div class="px-2 py-6 text-xs text-center text-muted-foreground">No public projects available.</div>
                 }

@@ -132,7 +132,8 @@ export class UserService {
   }
 
   async resolveVisibilityViewer(user: UserContext, tenantId: string): Promise<VisibilityViewer> {
-    return visibilityViewerOf(tenantId, await this.resolveUser(user, tenantId));
+    const { id } = await this.resolveUser(user, tenantId);
+    return visibilityViewerOf(tenantId, { id, groups: user.groups });
   }
 
   private resolveUser(user: UserContext, tenantId: string): Promise<UserRecord> {

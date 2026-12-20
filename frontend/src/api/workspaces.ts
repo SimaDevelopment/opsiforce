@@ -11,6 +11,7 @@ export const workspaceKeys = {
   members: (id: string) => [...workspaceKeys.all, id, 'members'] as const,
   projects: (id: string) => [...workspaceKeys.all, id, 'projects'] as const,
   folders: (id: string) => [...workspaceKeys.all, id, 'folders'] as const,
+  publicProjects: () => [...workspaceKeys.all, 'public-projects'] as const,
 };
 
 type QueryClient = ReturnType<typeof useQueryClient>;
@@ -58,6 +59,14 @@ export function useWorkspaceProjects(workspaceId: () => string | null) {
     queryKey: workspaceKeys.projects(workspaceId() ?? ''),
     queryFn: () => api.get<Project[]>(`/workspaces/${workspaceId()}/projects`),
     enabled: !!workspaceId(),
+  }));
+}
+
+export function usePublicProjectsForAdmin(enabled: () => boolean) {
+  return createAppQuery(() => ({
+    queryKey: workspaceKeys.publicProjects(),
+    queryFn: () => api.get<Project[]>('/workspaces/public-projects'),
+    enabled: enabled(),
   }));
 }
 

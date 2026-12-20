@@ -16,6 +16,7 @@ import { ProxyController } from '../../src/proxy/proxy.controller';
 import { ScheduleAdminController } from '../../src/schedule/schedule.controller.admin';
 import { ScheduleService } from '../../src/schedule/schedule.service';
 import { SCHEDULE_QUEUE_NAME } from '../../src/schedule/schedule.types';
+import { WorkspaceController } from '../../src/workspace/workspace.controller';
 import { WorkspaceService } from '../../src/workspace/workspace.service';
 import { openAgentStatusStream } from '../support/agent-status-stream';
 import { startFakePod, type FakePod } from '../support/fake-pod';
@@ -40,7 +41,13 @@ const CONTROL_TOKEN = 'proxy-control-token-for-tests';
 
 @Global()
 @Module({
-  controllers: [ProjectController, AgentStatusStreamController, ProxyController, ScheduleAdminController],
+  controllers: [
+    ProjectController,
+    AgentStatusStreamController,
+    ProxyController,
+    ScheduleAdminController,
+    WorkspaceController,
+  ],
   providers: [{ provide: getQueueToken(SCHEDULE_QUEUE_NAME), useValue: new FakeScheduleQueue() }],
   exports: [getQueueToken(SCHEDULE_QUEUE_NAME)],
 })
@@ -62,6 +69,7 @@ describe('a member restricted to their own Public Projects', () => {
   let otherPublic: string;
   let creatorless: string;
   let sharedByOther: string;
+  let sharedWorkspace: string;
 
   async function runningProject(options: ProjectFixtureOptions): Promise<string> {
     const pods = app.get<typeof PodService, FakePodService>(PodService);
@@ -118,13 +126,13 @@ describe('a member restricted to their own Public Projects', () => {
     tenant = await createTenant(app);
     restricted = await addMember(app, tenant, ['can_use_public_api', RESTRICTION]);
     ordinary = await addMember(app, tenant);
-    const workspaceId = await createSharedWorkspace(app, tenant, ordinary);
-    await app.get(WorkspaceService).addMember(workspaceId, restricted.userId, tenant.tenantId);
+    sharedWorkspace = await createSharedWorkspace(app, tenant, ordinary);
+    await app.get(WorkspaceService).addMember(sharedWorkspace, restricted.userId, tenant.tenantId);
 
     ownPublic = await runningProject({ createdBy: restricted.userId });
     otherPublic = await runningProject({ createdBy: ordinary.userId });
     creatorless = await runningProject({});
-    sharedByOther = await runningProject({ workspaceId, createdBy: ordinary.userId });
+    sharedByOther = await runningProject({ workspaceId: sharedWorkspace, createdBy: ordinary.userId });
   });
 
   afterAll(async () => {
@@ -181,6 +189,25 @@ describe('a member restricted to their own Public Projects', () => {
     }
   });
 
+  it('narrows a session the moment it forwards the Restriction, before any request has stored it', async () => {
+    const member = await addMember(app, tenant);
+    await app.get(WorkspaceService).addMember(sharedWorkspace, member.userId, tenant.tenantId);
+    const refreshed = proxyHeaders({
+      userId: member.keycloakId,
+      tenants: [tenant.name],
+      permissions: ['can_use_public_api', RESTRICTION],
+    });
+
+    const stream = await openAgentStatusStream(baseUrl, refreshed);
+    try {
+      await waitFor(() => stream.statusesOf(sharedByOther).length > 0);
+      expect(stream.statusesOf(otherPublic)).toEqual([]);
+      expect(stream.statusesOf(creatorless)).toEqual([]);
+    } finally {
+      stream.close();
+    }
+  });
+
   it('leaves an ordinary member seeing the restricted member’s Public Project', async () => {
     expect(await appList(ordinary.headers)).toEqual(sorted([ownPublic, otherPublic, creatorless, sharedByOther]));
     expect(await appOpen(ordinary.headers, ownPublic)).toBe(200);
@@ -194,6 +221,25 @@ describe('a member restricted to their own Public Projects', () => {
     expect(sorted(res.json<{ id: string }[]>().map((row) => row.id))).toEqual(
       sorted([ownPublic, otherPublic, creatorless, sharedByOther])
     );
+  });
+
+  it('offers every Public Project in the Workspace admin picker to a restricted holder of can_manage_workspaces', async () => {
+    const admin = await addMember(app, tenant, [RESTRICTION, 'can_manage_workspaces']);
+    const res = await app.inject({ method: 'GET', url: '/api/workspaces/public-projects', headers: admin.headers });
+
+    expect(res.statusCode).toBe(200);
+    expect(sorted(res.json<{ id: string }[]>().map((row) => row.id))).toEqual(
+      sorted([ownPublic, otherPublic, creatorless])
+    );
+  });
+
+  it('keeps the Workspace admin picker from members without can_manage_workspaces', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/workspaces/public-projects',
+      headers: restricted.headers,
+    });
+    expect(res.statusCode).toBe(403);
   });
 
   it('restores the full Public list once the Restriction is dropped from their groups', async () => {

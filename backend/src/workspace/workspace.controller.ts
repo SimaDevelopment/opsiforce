@@ -6,7 +6,6 @@ import { getGroupsHeader, hasPermission } from '../permission/permission.utils';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
 import { UserService, type UserRecord } from '../user/user.service';
 import type { ProjectResponse } from '../project/project.types';
-import { visibilityViewerOf } from '../project/visibility-viewer';
 import { WorkspaceService } from './workspace.service';
 import type {
   AddWorkspaceMemberDto,
@@ -54,6 +53,12 @@ export class WorkspaceController {
       userId: dbUser.id,
       tenantId: tenant.tenantId,
     });
+  }
+
+  @Get('public-projects')
+  @RequirePermission('can_manage_workspaces')
+  listPublicProjects(@CurrentTenant() tenant: TenantContext): Promise<ProjectResponse[]> {
+    return this.workspaceService.listPublicProjects(tenant.tenantId);
   }
 
   @Post()
@@ -271,12 +276,12 @@ export class WorkspaceController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ): Promise<ProjectResponse> {
-    const dbUser = await this.ensureDbUser(user, tenant.tenantId);
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
     return this.workspaceService.assignProject({
       workspaceId: id,
       projectId,
       folderId: dto ? dto.folderId : undefined,
-      viewer: visibilityViewerOf(tenant.tenantId, dbUser),
+      viewer,
       ...readPerms(req),
     });
   }
@@ -290,11 +295,11 @@ export class WorkspaceController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ): Promise<ProjectResponse> {
-    const dbUser = await this.ensureDbUser(user, tenant.tenantId);
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
     return this.workspaceService.assignProject({
       workspaceId: null,
       projectId,
-      viewer: visibilityViewerOf(tenant.tenantId, dbUser),
+      viewer,
       ...readPerms(req),
     });
   }

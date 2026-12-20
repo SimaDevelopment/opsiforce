@@ -42,6 +42,7 @@ import type { AgentConnection } from '../agent-session/agent-session.types';
 import { ProjectEnvironmentService } from '../project-environment/project-environment.service';
 import { EnvironmentVariablesService } from '../project-environment/environment-variables.service';
 import type { UpdateEnvironmentVariablesDto } from '../project-environment/environment-variables.types';
+import { loadVisibilityViewer } from './project-visibility';
 
 const DELETE_SERVICE_FROM_ITS_PAGE =
   'Delete an External Service from its page in Store → External Services, where you confirm its slug and see who uses it';
@@ -96,7 +97,11 @@ export class ProjectController {
     @Res() reply: FastifyReply
   ) {
     const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
-    const loadStatus = () => this.projectService.getState(id, viewer);
+    const loadStatus = async (reloadViewer: boolean) =>
+      this.projectService.getState(
+        id,
+        reloadViewer ? await loadVisibilityViewer(tenant.tenantId, viewer.userId) : viewer
+      );
 
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -124,10 +129,10 @@ export class ProjectController {
       close();
     };
 
-    const send = async () => {
+    const send = async (reloadViewer: boolean) => {
       if (closed) return;
       try {
-        const status = await loadStatus();
+        const status = await loadStatus(reloadViewer);
         if (closed) return;
         reply.raw.write(`data: ${JSON.stringify(status)}\n\n`);
       } catch (err) {
@@ -138,11 +143,11 @@ export class ProjectController {
     };
 
     unsubscribe = this.projectEventsService.subscribe(id, () => {
-      void send();
+      void send(true);
     });
 
     req.raw.on('close', close);
-    await send();
+    await send(false);
   }
 
   @Get(':id')

@@ -1055,6 +1055,10 @@ export class ProjectService implements OnApplicationBootstrap {
     return rows.map((row) => row.id);
   }
 
+  async findAllPublic(tenantId: string): Promise<ProjectResponse[]> {
+    return this.selectProjects(tenantId, isNull(projects.workspaceId));
+  }
+
   async findAllInWorkspace(tenantId: string, workspaceId: string): Promise<ProjectResponse[]> {
     return this.selectProjects(tenantId, eq(projects.workspaceId, workspaceId));
   }

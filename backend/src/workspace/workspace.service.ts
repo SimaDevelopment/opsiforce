@@ -282,6 +282,10 @@ export class WorkspaceService {
     return rows.length > 0;
   }
 
+  listPublicProjects(tenantId: string): Promise<ProjectResponse[]> {
+    return this.projectService.findAllPublic(tenantId);
+  }
+
   async listProjects(params: WorkspaceAccessParams): Promise<ProjectResponse[]> {
     await this.findOne(params);
     return this.projectService.findAllInWorkspace(params.tenantId, params.workspaceId);

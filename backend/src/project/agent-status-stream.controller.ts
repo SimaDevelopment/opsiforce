@@ -6,7 +6,6 @@ import { CurrentTenant, type TenantContext } from '../tenant/tenant.decorator';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
 import { UserService } from '../user/user.service';
 import { ProjectService } from './project.service';
-import { visibilityViewerOf } from './visibility-viewer';
 import { ProjectEventsService } from './project-events.service';
 import { AgentStatusService } from './agent-status.service';
 import { AppReadinessService } from './app-readiness.service';
@@ -33,15 +32,7 @@ export class AgentStatusStreamController {
     @Req() req: FastifyRequest,
     @Res() reply: FastifyReply
   ) {
-    const dbUser = await this.userService.getOrCreateUser(
-      {
-        keycloakId: user.userId,
-        email: user.email ?? undefined,
-        displayName: user.displayName ?? undefined,
-      },
-      tenant.tenantId
-    );
-    const viewer = visibilityViewerOf(tenant.tenantId, dbUser);
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
     const visibleIds = await this.projectService.findVisibleProjectIds(viewer);
     const access: Map<string, SidebarAccess> = await this.projectAccess.sidebarAccessOf(viewer, visibleIds);
 
