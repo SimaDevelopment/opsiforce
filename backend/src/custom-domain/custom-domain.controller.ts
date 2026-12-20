@@ -124,17 +124,17 @@ export class CustomDomainController {
     user: UserContext
   ): Promise<ProjectEnvironmentContext> {
     if (!customDomainsOffered(this.config)) throw new NotFoundException('This deployment offers no custom domains');
-    const userId = await this.users.resolveUserId(user, tenant.tenantId);
+    const viewer = await this.users.resolveVisibilityViewer(user, tenant.tenantId);
     const env = await this.environments.findByIdOrNull(environmentId);
     if (
       !env ||
       env.projectId !== projectId ||
       env.servesAnExternalService ||
-      !(await isProjectAccessible(tenant.tenantId, userId, projectId))
+      !(await isProjectAccessible(viewer, projectId))
     ) {
       throw new NotFoundException(`Project ${projectId} not found`);
     }
-    await this.projectAccess.assertCanOpen({ tenantId: tenant.tenantId, userId }, projectId);
+    await this.projectAccess.assertCanOpen(viewer, projectId);
     return env;
   }
 }

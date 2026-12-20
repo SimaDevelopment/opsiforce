@@ -24,6 +24,7 @@ import {
 import { ProjectAccess } from '../project/project-access';
 import { hasPermission } from '../permission/permission.utils';
 import { isProjectAccessible } from '../project/project-visibility';
+import { visibilityViewerOf, type VisibilityViewer } from '../project/visibility-viewer';
 import { visibleSkillsWhere } from '../store/skill-visibility';
 import { CurrentTenant, type TenantContext } from '../tenant/tenant.decorator';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
@@ -74,9 +75,9 @@ export class ProjectSkillsController {
     projectId: string,
     projectEnvironmentId: string
   ): Promise<string> {
-    const userId = await reachableUserId(tenant, user, projectId, projectEnvironmentId);
-    await this.projectAccess.assertCanOpen({ tenantId: tenant.tenantId, userId }, projectId);
-    return userId;
+    const viewer = await reachableViewer(tenant, user, projectId, projectEnvironmentId);
+    await this.projectAccess.assertCanOpen(viewer, projectId);
+    return viewer.userId;
   }
 }
 
@@ -126,12 +127,12 @@ function asHttpError(err: unknown): unknown {
   return err;
 }
 
-async function reachableUserId(
+async function reachableViewer(
   tenant: TenantContext,
   user: UserContext,
   projectId: string,
   projectEnvironmentId: string
-): Promise<string> {
+): Promise<VisibilityViewer> {
   const [row] = await db
     .select({ id: projectEnvironments.id })
     .from(projectEnvironments)
@@ -144,8 +145,9 @@ async function reachableUserId(
       )
     );
   const [person] = await db.select({ id: users.id }).from(users).where(eq(users.keycloakId, user.userId));
-  if (!row || !person || !(await isProjectAccessible(tenant.tenantId, person.id, projectId))) {
+  const viewer = person && visibilityViewerOf(tenant.tenantId, { id: person.id, groups: user.groups });
+  if (!row || !viewer || !(await isProjectAccessible(viewer, projectId))) {
     throw new NotFoundException(`Project ${projectId} not found`);
   }
-  return person.id;
+  return viewer;
 }

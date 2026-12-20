@@ -180,6 +180,6 @@ export class ProjectServicesController {
     projectId: string,
     projectEnvironmentId: string
   ): ProjectEnvironmentViewer {
-    return { tenantId: tenant.tenantId, keycloakId: user.userId, projectId, projectEnvironmentId };
+    return { tenantId: tenant.tenantId, keycloakId: user.userId, groups: user.groups, projectId, projectEnvironmentId };
   }
 }

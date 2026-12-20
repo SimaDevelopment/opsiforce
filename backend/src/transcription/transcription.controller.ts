@@ -58,15 +58,8 @@ export class TranscriptionController {
     @CurrentUser() user: UserContext,
     @Req() req: MultipartRequest
   ): Promise<{ text: string }> {
-    const dbUser = await this.userService.getOrCreateUser(
-      { keycloakId: user.userId, email: user.email ?? undefined, displayName: user.displayName ?? undefined },
-      tenant.tenantId
-    );
-    await this.projectService.findOneForUser({
-      projectId,
-      tenantId: tenant.tenantId,
-      userId: dbUser.id,
-    });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    await this.projectService.findOneForUser(projectId, viewer);
 
     const env = await this.projectEnvironmentService.findRequestedForProject(projectId, environmentId);
     const projectEnvironmentId = env?.id;

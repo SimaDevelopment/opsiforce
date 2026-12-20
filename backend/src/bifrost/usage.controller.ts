@@ -56,8 +56,8 @@ export class UsageController {
     tenant: TenantContext,
     user: UserContext
   ): Promise<ProjectResponse> {
-    const userId = await this.userService.resolveUserId(user, tenant.tenantId);
-    return this.projectService.findOneForUser({ projectId, tenantId: tenant.tenantId, userId });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    return this.projectService.findOneForUser(projectId, viewer);
   }
 
   @Get('projects/:id/budgets')

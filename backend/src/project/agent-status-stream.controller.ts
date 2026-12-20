@@ -32,19 +32,8 @@ export class AgentStatusStreamController {
     @Req() req: FastifyRequest,
     @Res() reply: FastifyReply
   ) {
-    const dbUser = await this.userService.getOrCreateUser(
-      {
-        keycloakId: user.userId,
-        email: user.email ?? undefined,
-        displayName: user.displayName ?? undefined,
-      },
-      tenant.tenantId
-    );
-    const visibleIds = await this.projectService.findVisibleProjectIds({
-      tenantId: tenant.tenantId,
-      userId: dbUser.id,
-    });
-    const viewer = { tenantId: tenant.tenantId, userId: dbUser.id };
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    const visibleIds = await this.projectService.findVisibleProjectIds(viewer);
     const access: Map<string, SidebarAccess> = await this.projectAccess.sidebarAccessOf(viewer, visibleIds);
 
     reply.raw.writeHead(200, {

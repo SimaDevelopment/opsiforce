@@ -22,6 +22,7 @@ import { gatewayBearerOf } from '../public-api/auth/gateway-bearer';
 import { callingProjectReachOf, isReachedByCallingProject } from '../project/calling-project-reach';
 import { ProjectProvenanceRepository } from '../project/project-provenance.repository';
 import { isHiddenProjectReachable, isProjectAccessible } from '../project/project-visibility';
+import { visibilityViewerOf, type VisibilityViewer } from '../project/visibility-viewer';
 import { ProjectService, type EnsureEnvironmentResult, type ProjectActivityKind } from '../project/project.service';
 import { RequestLogMode } from '../project/project.types';
 import { ProjectEnvironmentService } from '../project-environment/project-environment.service';
@@ -219,17 +220,18 @@ export class ProxyController {
     }
 
     const identity = await this.identities.resolve(forwarded, tenantId);
-    await this.assertKindStampedVisibility(tenantId, projectId, identity.platformId);
-    if (!(await isProjectAccessible(tenantId, identity.platformId, projectId))) {
+    const viewer = visibilityViewerOf(tenantId, { id: identity.platformId, groups: identity.groups });
+    await this.assertKindStampedVisibility(viewer, projectId);
+    if (!(await isProjectAccessible(viewer, projectId))) {
       throw new NotFoundException('Project not found');
     }
-    await this.projectAccess.assertCanOpen({ tenantId, userId: identity.platformId }, projectId);
+    await this.projectAccess.assertCanOpen(viewer, projectId);
   }
 
   /** The third predicate beside tenant membership and project visibility (ADR-0064). */
-  private async assertKindStampedVisibility(tenantId: string, projectId: string, userId: string): Promise<void> {
+  private async assertKindStampedVisibility(viewer: VisibilityViewer, projectId: string): Promise<void> {
     if ((await this.provenance.findKind(projectId)) === null) return;
-    if (await isHiddenProjectReachable(tenantId, userId, projectId)) return;
+    if (await isHiddenProjectReachable(viewer, projectId)) return;
     throw new ForbiddenException("This chat's skill or agent is private to the member who created it");
   }
 
@@ -253,13 +255,14 @@ export class ProxyController {
       throw new NotFoundException(this.publicApiSettings.unreachedProjectDetail());
     }
 
+    const viewer = visibilityViewerOf(tenantId, { id: creatorId, groups: creator.groups });
     if (
-      !(await isProjectAccessible(tenantId, creatorId, projectId)) ||
+      !(await isProjectAccessible(viewer, projectId)) ||
       !(await isReachedByCallingProject(projectId, callingProjectReachOf(caller.projectId, settings)))
     ) {
       throw new NotFoundException(this.publicApiSettings.unreachedProjectDetail());
     }
-    await this.projectAccess.assertCanOpen({ tenantId, userId: creatorId }, projectId);
+    await this.projectAccess.assertCanOpen(viewer, projectId);
   }
 
   private assertToken(token: string | undefined): void {

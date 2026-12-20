@@ -209,10 +209,7 @@ export class PublicProjectsService {
   async requireVisible(caller: Caller, projectId: string): Promise<ProjectRow> {
     const project = await this.findReachable(caller, projectId);
     if (project) {
-      const access = await this.projectAccess.check(
-        { tenantId: caller.tenant.id, userId: caller.user.platformId },
-        projectId
-      );
+      const access = await this.projectAccess.check(caller.viewer, projectId);
       if (access.state === 'blocked') throw Errors.projectAccessBlocked(access.reasons);
       return project;
     }
@@ -222,7 +219,7 @@ export class PublicProjectsService {
   }
 
   private async scopeOf(caller: Caller): Promise<ProjectScope> {
-    const scope = { tenantId: caller.tenant.id, userId: caller.user.platformId };
+    const scope = { viewer: caller.viewer };
     if (caller.projectId === undefined) return scope;
     const settings = caller.projectEnvironmentId ? await this.publicApiSettings.of(caller.projectEnvironmentId) : null;
     return { ...scope, callingProject: callingProjectReachOf(caller.projectId, settings) };

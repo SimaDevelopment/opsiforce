@@ -21,6 +21,7 @@ terms: [Project link]
 - When the browser refuses the clipboard, as on a plain-HTTP origin, a "Couldn't copy the project link" toast shows and the button keeps its label.
 - When the Workspace list has not loaded, the popover shows a placeholder instead of an audience line, and the menu toast has no description.
 - When a connected External Service refuses a colleague, the link still opens to the refusal reasons only, whatever the audience line says ([Project access check](../external-services/project-access-check.md)).
+- A colleague holding a [Restriction](../../GLOSSARY.md) gets not found for a Public Project they did not create, whatever the audience line says ([Permissions](../organization/permissions.md)).
 
 ## Code
 

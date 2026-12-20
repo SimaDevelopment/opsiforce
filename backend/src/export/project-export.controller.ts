@@ -146,8 +146,8 @@ export class ProjectExportController {
   }
 
   private async gate(projectId: string, tenantId: string, user: UserContext): Promise<ProjectResponse> {
-    const userId = await this.userService.resolveUserId(user, tenantId);
-    return this.projectService.findOneForUser({ projectId, tenantId, userId });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenantId);
+    return this.projectService.findOneForUser(projectId, viewer);
   }
 }
 

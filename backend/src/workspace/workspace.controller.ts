@@ -55,6 +55,12 @@ export class WorkspaceController {
     });
   }
 
+  @Get('public-projects')
+  @RequirePermission('can_manage_workspaces')
+  listPublicProjects(@CurrentTenant() tenant: TenantContext): Promise<ProjectResponse[]> {
+    return this.workspaceService.listPublicProjects(tenant.tenantId);
+  }
+
   @Post()
   @RequirePermission('can_manage_workspaces')
   async create(
@@ -270,13 +276,12 @@ export class WorkspaceController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ): Promise<ProjectResponse> {
-    const dbUser = await this.ensureDbUser(user, tenant.tenantId);
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
     return this.workspaceService.assignProject({
       workspaceId: id,
       projectId,
       folderId: dto ? dto.folderId : undefined,
-      tenantId: tenant.tenantId,
-      userId: dbUser.id,
+      viewer,
       ...readPerms(req),
     });
   }
@@ -290,12 +295,11 @@ export class WorkspaceController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ): Promise<ProjectResponse> {
-    const dbUser = await this.ensureDbUser(user, tenant.tenantId);
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
     return this.workspaceService.assignProject({
       workspaceId: null,
       projectId,
-      tenantId: tenant.tenantId,
-      userId: dbUser.id,
+      viewer,
       ...readPerms(req),
     });
   }

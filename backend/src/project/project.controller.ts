@@ -42,6 +42,7 @@ import type { AgentConnection } from '../agent-session/agent-session.types';
 import { ProjectEnvironmentService } from '../project-environment/project-environment.service';
 import { EnvironmentVariablesService } from '../project-environment/environment-variables.service';
 import type { UpdateEnvironmentVariablesDto } from '../project-environment/environment-variables.types';
+import { loadVisibilityViewer } from './project-visibility';
 
 const DELETE_SERVICE_FROM_ITS_PAGE =
   'Delete an External Service from its page in Store → External Services, where you confirm its slug and see who uses it';
@@ -83,11 +84,8 @@ export class ProjectController {
 
   @Get()
   async findAll(@CurrentTenant() tenant: TenantContext, @CurrentUser() user: UserContext) {
-    const dbUserId = await this.userService.resolveUserId(user, tenant.tenantId);
-    return this.projectService.findAllForUser({
-      tenantId: tenant.tenantId,
-      userId: dbUserId,
-    });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    return this.projectService.findAllForUser(viewer);
   }
 
   @Get(':id/events')
@@ -98,13 +96,12 @@ export class ProjectController {
     @Req() req: FastifyRequest,
     @Res() reply: FastifyReply
   ) {
-    const dbUserId = await this.userService.resolveUserId(user, tenant.tenantId);
-    const loadStatus = () =>
-      this.projectService.getState({
-        projectId: id,
-        tenantId: tenant.tenantId,
-        userId: dbUserId,
-      });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    const loadStatus = async (reloadViewer: boolean) =>
+      this.projectService.getState(
+        id,
+        reloadViewer ? await loadVisibilityViewer(tenant.tenantId, viewer.userId) : viewer
+      );
 
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -132,10 +129,10 @@ export class ProjectController {
       close();
     };
 
-    const send = async () => {
+    const send = async (reloadViewer: boolean) => {
       if (closed) return;
       try {
-        const status = await loadStatus();
+        const status = await loadStatus(reloadViewer);
         if (closed) return;
         reply.raw.write(`data: ${JSON.stringify(status)}\n\n`);
       } catch (err) {
@@ -146,21 +143,17 @@ export class ProjectController {
     };
 
     unsubscribe = this.projectEventsService.subscribe(id, () => {
-      void send();
+      void send(true);
     });
 
     req.raw.on('close', close);
-    await send();
+    await send(false);
   }
 
   @Get(':id')
   async findOne(@Param('id') id: string, @CurrentTenant() tenant: TenantContext, @CurrentUser() user: UserContext) {
-    const dbUserId = await this.userService.resolveUserId(user, tenant.tenantId);
-    return this.projectService.findOneForUser({
-      projectId: id,
-      tenantId: tenant.tenantId,
-      userId: dbUserId,
-    });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    return this.projectService.findOneForUser(id, viewer);
   }
 
   @Patch(':id')
@@ -438,8 +431,8 @@ export class ProjectController {
   }
 
   private async gatedProject(projectId: string, tenant: TenantContext, user: UserContext) {
-    const userId = await this.userService.resolveUserId(user, tenant.tenantId);
-    const project = await this.projectService.findOneForUser({ projectId, tenantId: tenant.tenantId, userId });
-    return { userId, project };
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    const project = await this.projectService.findOneForUser(projectId, viewer);
+    return { userId: viewer.userId, project };
   }
 }

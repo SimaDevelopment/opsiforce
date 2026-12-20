@@ -24,7 +24,7 @@ import type { ProjectExportService } from '../src/export/project-export.service'
 import { MissingPermissionException } from '../src/permission/missing-permission.exception';
 import { PermissionGuard } from '../src/permission/permission.guard';
 import type { ProjectEventsService } from '../src/project/project-events.service';
-import { isProjectAccessible } from '../src/project/project-visibility';
+import { isProjectAccessible, loadVisibilityViewer } from '../src/project/project-visibility';
 import type { TenantContext } from '../src/tenant/tenant.decorator';
 import { TenantGuard } from '../src/tenant/tenant.guard';
 import type { UserContext } from '../src/user/user.decorator';
@@ -209,13 +209,15 @@ describe('who reaches a chat', () => {
     const chat = await harness.builderChats.openFor(creator, { agentId });
     const testProjectId = await seedTestProject(chat.id, agentId);
 
-    expect(await isProjectAccessible(tenantId, colleague.userId, chat.id)).toBe(false);
-    expect(await isProjectAccessible(tenantId, colleague.userId, testProjectId)).toBe(false);
+    expect(await isProjectAccessible(await loadVisibilityViewer(tenantId, colleague.userId), chat.id)).toBe(false);
+    expect(await isProjectAccessible(await loadVisibilityViewer(tenantId, colleague.userId), testProjectId)).toBe(
+      false
+    );
 
     await db.update(agents).set({ visibility: 'public' }).where(eq(agents.id, agentId));
 
-    expect(await isProjectAccessible(tenantId, colleague.userId, chat.id)).toBe(true);
-    expect(await isProjectAccessible(tenantId, colleague.userId, testProjectId)).toBe(true);
+    expect(await isProjectAccessible(await loadVisibilityViewer(tenantId, colleague.userId), chat.id)).toBe(true);
+    expect(await isProjectAccessible(await loadVisibilityViewer(tenantId, colleague.userId), testProjectId)).toBe(true);
     expect((await harness.builderChats.openFor(colleague, { agentId })).id).toBe(chat.id);
   });
 
@@ -224,15 +226,15 @@ describe('who reaches a chat', () => {
     const chat = await harness.builderChats.openFor(creator, { skillId });
     await db.update(skills).set({ builderChatId: null }).where(eq(skills.id, skillId));
 
-    expect(await isProjectAccessible(tenantId, creator.userId, chat.id)).toBe(true);
-    expect(await isProjectAccessible(tenantId, colleague.userId, chat.id)).toBe(false);
+    expect(await isProjectAccessible(await loadVisibilityViewer(tenantId, creator.userId), chat.id)).toBe(true);
+    expect(await isProjectAccessible(await loadVisibilityViewer(tenantId, colleague.userId), chat.id)).toBe(false);
   });
 
   it('keeps a chat out of the ordinary Project list', async () => {
     const skillId = await seedSkill({ visibility: 'public' });
     const chat = await harness.builderChats.openFor(creator, { skillId });
 
-    const listed = await harness.projects.findAllForUser({ tenantId, userId: colleague.userId });
+    const listed = await harness.projects.findAllForUser(await loadVisibilityViewer(tenantId, colleague.userId));
 
     expect(listed.map((row) => row.id)).not.toContain(chat.id);
   });
@@ -291,7 +293,7 @@ describe('starting over and deleting', () => {
       { startExport } as unknown as ProjectExportService,
       harness.projects,
       {} as ProjectEventsService,
-      { resolveUserId: () => Promise.resolve(creator.userId) } as unknown as UserService
+      { resolveVisibilityViewer: () => loadVisibilityViewer(tenantId, creator.userId) } as unknown as UserService
     );
 
     await expect(controller.start(chat.id, { tenantId } as TenantContext, {} as UserContext)).rejects.toBeInstanceOf(

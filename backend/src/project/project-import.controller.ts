@@ -131,7 +131,7 @@ export class ProjectImportController {
   }
 
   private async gate(projectId: string, tenantId: string, user: UserContext): Promise<void> {
-    const userId = await this.userService.resolveUserId(user, tenantId);
-    await this.projectService.findOneForUser({ projectId, tenantId, userId });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenantId);
+    await this.projectService.findOneForUser(projectId, viewer);
   }
 }
