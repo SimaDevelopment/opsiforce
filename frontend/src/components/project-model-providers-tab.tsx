@@ -101,12 +101,15 @@ export function createProjectModelProvidersDraft(projectId: () => string, enable
           const saved = await saveSide.mutateAsync({
             projectId: projectId(),
             keyType,
-            providers: providersOf(keyType).map((provider) => ({
-              name: provider.name,
-              baseFormat: provider.baseFormat,
-              enabled: enabledOf(keyType, provider),
-            })),
-            newProvidersOn: newProvidersOnOf(keyType),
+            providers: providersOf(keyType)
+              .filter((provider) => enabledOf(keyType, provider) !== provider.enabled)
+              .map((provider) => ({
+                name: provider.name,
+                baseFormat: provider.baseFormat,
+                enabled: enabledOf(keyType, provider),
+              })),
+            newProvidersOn:
+              newProvidersOnOf(keyType) === savedNewProvidersOn(keyType) ? undefined : newProvidersOnOf(keyType),
             acknowledgeAgentWarning,
           });
           if (saved.appFormatsLost.length > 0) warnings.push(appFormatsLostWarning(saved.appFormatsLost));

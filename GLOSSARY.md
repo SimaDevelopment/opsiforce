@@ -196,7 +196,7 @@ Creating a new Project in the same tenant and workspace from an existing one, pr
 _Avoid_: Copy, Clone, Fork (non-canonical); conflating with Publish (which transports App source, and App data only as a Publish with data, never the conversation or the rest of the working state); Duplicate (Agent) (the Agent sense)
 
 **Export**:
-Producing a Project export from a Project's Development working state, to carry it to a *different* Opsiforce deployment. The cross-deployment sibling of Duplicate — same bundle and carry-rules — but the destination is another instance reached through a file rather than a local copy. Only the Development ProjectEnvironment is exported.
+Producing a Project export from a Project's Development working state, to carry it to a *different* Opsiforce deployment. The cross-deployment sibling of Duplicate — same bundle and carry-rules, except the Model provider switches, which stay behind — but the destination is another instance reached through a file rather than a local copy. Only the Development ProjectEnvironment is exported.
 _Avoid_: Share; Download (the chat file-download is a different feature); conflating with Publish (which moves App source between Environments within one deployment) or Duplicate (same-deployment copy); Export (Agent) (the Agent sense)
 
 **Import**:

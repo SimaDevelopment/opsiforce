@@ -157,6 +157,21 @@ describe('a Project’s Model provider switches', () => {
     );
   });
 
+  it('keeps the switches a save leaves out, so two members’ saves both hold', async () => {
+    const s = await scene();
+
+    await saveSide(s.projectId, 'backend', s.projectAdmin, [
+      { name: 'anthropic', baseFormat: 'anthropic', enabled: false },
+    ]);
+    const res = await saveSide(s.projectId, 'backend', s.projectAdmin, [
+      { name: 'openai', baseFormat: 'openai', enabled: false },
+    ]);
+
+    expect(res.statusCode, res.body).toBe(200);
+    expect(providersOn(bifrost.backendKeyOf(s.projectId).provider_configs)).not.toContain('anthropic');
+    expect(providersOn(bifrost.backendKeyOf(s.projectId).provider_configs)).not.toContain('openai');
+  });
+
   it('removes a provider switched off for the App from that Project’s backend key only', async () => {
     const s = await scene();
     const chatBefore = bifrost.chatKeyOf(s.projectId).provider_configs;

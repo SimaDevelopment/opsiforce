@@ -330,7 +330,7 @@ export function useSaveProjectModelProviders() {
       projectId: string;
       keyType: ProjectKeyType;
       providers: ProjectModelProviderSwitch[];
-      newProvidersOn: boolean;
+      newProvidersOn?: boolean;
       acknowledgeAgentWarning: boolean;
     }) =>
       api.put<SavedProjectModelProviders>(`/projects/${vars.projectId}/model-providers/${vars.keyType}`, {
