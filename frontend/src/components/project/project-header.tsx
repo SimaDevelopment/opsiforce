@@ -137,12 +137,14 @@ export function ProjectHeader(props: ProjectHeaderProps) {
             <Sun class="w-4 h-4" />
           </Show>
         </button>
-        <ProjectLinkSharePopover
-          projectId={props.projectId}
-          workspaceId={workspaceId()}
-          project={project()}
-          activeEnvironmentId={props.activeEnvironmentId}
-        />
+        <Show when={project()?.kind === null}>
+          <ProjectLinkSharePopover
+            projectId={props.projectId}
+            workspaceId={workspaceId()}
+            project={project()}
+            activeEnvironmentId={props.activeEnvironmentId}
+          />
+        </Show>
         <ProjectActionsMenu
           projectId={props.projectId}
           status={props.status}

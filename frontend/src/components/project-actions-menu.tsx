@@ -165,9 +165,11 @@ export function ProjectActionsMenu(props: {
             Rename
           </ActionsMenuItem>
         </Show>
-        <ActionsMenuItem icon={Link2} onSelect={() => void copyLink()}>
-          Copy project link
-        </ActionsMenuItem>
+        <Show when={kind() === null}>
+          <ActionsMenuItem icon={Link2} onSelect={() => void copyLink()}>
+            Copy project link
+          </ActionsMenuItem>
+        </Show>
         <Show when={showDuplicate()}>
           <ActionsMenuItem icon={Copy} onSelect={() => setConfirmAction('duplicate')}>
             Duplicate

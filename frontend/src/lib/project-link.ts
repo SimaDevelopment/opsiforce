@@ -1,4 +1,4 @@
-import type { Workspace } from '~/api/client';
+import { currentTenant, type Workspace } from '~/api/client';
 import { useOrganizationName } from '~/api/tenants';
 import { toast } from '~/lib/toast';
 
@@ -11,6 +11,8 @@ export function projectLink(projectId: string, viewedEnvironmentId?: string): st
   if (viewedEnvironmentId && !isDevelopmentEnvironment(projectId, viewedEnvironmentId)) {
     url.searchParams.set('environment', viewedEnvironmentId);
   }
+  const tenant = currentTenant();
+  if (tenant) url.searchParams.set('tenant', tenant);
   return url.toString();
 }
 
