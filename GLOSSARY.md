@@ -99,6 +99,10 @@ The request format a Model provider speaks, which decides which catalog models i
 The durable shell a user owns — identity, ownership, and cross-environment policy. It holds no running state of its own; it groups one or more ProjectEnvironments, each running its own App.
 _Avoid_: App (a Project is not the thing that gets built — it groups several; see App)
 
+**Project link**:
+The address of a Project's page, handed to colleagues in the same Organization so they can open the Project and work in it. It grants nothing: the Project's Workspace decides who can open it, so a Project in a Personal Workspace opens for its owner alone. It names the Project's Organization and may name the Environment being viewed. Distinct from the Public URL, which takes a visitor to an App.
+_Avoid_: Project URL (too close to Public URL); Share link (suggests it grants access); Invite link (an App User's password invite)
+
 **Environment**:
 A tenant-scoped, named target a Project can run in and a Custom Agent can publish to (name + description). Every tenant has two protected Environments — **Development** and **Production** — created with the tenant; admins add others (e.g. Staging). A protected Environment cannot be renamed or deleted, and neither can one holding a Custom Agent's Agent Profile or named as its Default environment (Agent). The set of Environments is the list of publish targets offered to every Project and every Custom Agent in the tenant.
 _Avoid_: Tier, Target, Deployment target

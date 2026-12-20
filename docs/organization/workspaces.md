@@ -57,5 +57,6 @@ adrs: [0021, 0025, 0029]
 
 - [Folder](folder.md) — the single-level grouping inside a Workspace.
 - [Permissions](permissions.md) — how the two permission strings flow from the identity provider.
+- [Project link](../projects/project-link.md) — the copied address and the audience line its Workspace decides.
 - [Settings](settings.md) — the management surface's section.
 - [API Token](../public-api/api-token.md) — where a service account's Projects land.
