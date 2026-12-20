@@ -6,6 +6,7 @@ import { getGroupsHeader, hasPermission } from '../permission/permission.utils';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
 import { UserService, type UserRecord } from '../user/user.service';
 import type { ProjectResponse } from '../project/project.types';
+import { visibilityViewerOf } from '../project/visibility-viewer';
 import { WorkspaceService } from './workspace.service';
 import type {
   AddWorkspaceMemberDto,
@@ -275,8 +276,7 @@ export class WorkspaceController {
       workspaceId: id,
       projectId,
       folderId: dto ? dto.folderId : undefined,
-      tenantId: tenant.tenantId,
-      userId: dbUser.id,
+      viewer: visibilityViewerOf(tenant.tenantId, dbUser),
       ...readPerms(req),
     });
   }
@@ -294,8 +294,7 @@ export class WorkspaceController {
     return this.workspaceService.assignProject({
       workspaceId: null,
       projectId,
-      tenantId: tenant.tenantId,
-      userId: dbUser.id,
+      viewer: visibilityViewerOf(tenant.tenantId, dbUser),
       ...readPerms(req),
     });
   }

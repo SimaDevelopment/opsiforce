@@ -45,3 +45,7 @@ export const PERMISSIONS = [
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
+
+export const RESTRICTIONS = ['restrict_public_to_own_projects'] as const;
+
+export type Restriction = (typeof RESTRICTIONS)[number];

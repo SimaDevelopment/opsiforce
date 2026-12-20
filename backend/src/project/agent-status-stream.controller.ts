@@ -6,6 +6,7 @@ import { CurrentTenant, type TenantContext } from '../tenant/tenant.decorator';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
 import { UserService } from '../user/user.service';
 import { ProjectService } from './project.service';
+import { visibilityViewerOf } from './visibility-viewer';
 import { ProjectEventsService } from './project-events.service';
 import { AgentStatusService } from './agent-status.service';
 import { AppReadinessService } from './app-readiness.service';
@@ -40,11 +41,8 @@ export class AgentStatusStreamController {
       },
       tenant.tenantId
     );
-    const visibleIds = await this.projectService.findVisibleProjectIds({
-      tenantId: tenant.tenantId,
-      userId: dbUser.id,
-    });
-    const viewer = { tenantId: tenant.tenantId, userId: dbUser.id };
+    const viewer = visibilityViewerOf(tenant.tenantId, dbUser);
+    const visibleIds = await this.projectService.findVisibleProjectIds(viewer);
     const access: Map<string, SidebarAccess> = await this.projectAccess.sidebarAccessOf(viewer, visibleIds);
 
     reply.raw.writeHead(200, {

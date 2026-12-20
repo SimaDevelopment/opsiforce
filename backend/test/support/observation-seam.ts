@@ -7,6 +7,7 @@ import { AgentObservationsController } from '../../src/project/agent-observation
 import { AGENT_STATUS_TIMER } from '../../src/project/agent-status.service';
 import { AgentStatusStreamController } from '../../src/project/agent-status-stream.controller';
 import { ProjectService } from '../../src/project/project.service';
+import { loadVisibilityViewer } from '../../src/project/project-visibility';
 import { ProjectStatus } from '../../src/project/project.types';
 import { ProjectEnvironmentService } from '../../src/project-environment/project-environment.service';
 import { TimeoutService } from '../../src/timeout/timeout.service';
@@ -138,7 +139,7 @@ export async function createObservationSeam(options: ObservationSeamOptions = {}
   async function waitingForInputOf(project: ObservedProject): Promise<boolean> {
     const rows = await app
       .get(ProjectService)
-      .findAllForUser({ tenantId: project.tenant.tenantId, userId: project.member.userId });
+      .findAllForUser(await loadVisibilityViewer(project.tenant.tenantId, project.member.userId));
     const listed = rows.find((row) => row.id === project.projectId);
     if (!listed) throw new Error(`Project ${project.projectId} is not in the list`);
     return listed.waitingForInput === true;

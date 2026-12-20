@@ -14,6 +14,7 @@ import {
 import type { Multipart, MultipartFile } from '@fastify/multipart';
 import { FastifyRequest } from 'fastify';
 import { TranscriptionService } from './transcription.service';
+import { visibilityViewerOf } from '../project/visibility-viewer';
 import {
   audioExtensionFor,
   isTranscriptionLanguage,
@@ -62,11 +63,7 @@ export class TranscriptionController {
       { keycloakId: user.userId, email: user.email ?? undefined, displayName: user.displayName ?? undefined },
       tenant.tenantId
     );
-    await this.projectService.findOneForUser({
-      projectId,
-      tenantId: tenant.tenantId,
-      userId: dbUser.id,
-    });
+    await this.projectService.findOneForUser(projectId, visibilityViewerOf(tenant.tenantId, dbUser));
 
     const env = await this.projectEnvironmentService.findRequestedForProject(projectId, environmentId);
     const projectEnvironmentId = env?.id;

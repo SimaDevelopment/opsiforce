@@ -79,6 +79,17 @@ describe('public api caller and GET /me', () => {
       expect(res.json().permissions).toEqual([...PERMISSIONS].toSorted());
     });
 
+    it('leaves the Restriction out of every permission, even for a caller whose groups carry it', async () => {
+      const headers = proxyHeaders({
+        tenants: [tenantName()],
+        permissions: ['can_use_public_api', 'restrict_public_to_own_projects'],
+      });
+
+      const res = await app.inject({ method: 'GET', url: '/api/v1/me', headers });
+
+      expect(res.json().permissions).not.toContain('restrict_public_to_own_projects');
+    });
+
     it('creates the user row on the first call', async () => {
       const userId = randomUUID();
       const headers = proxyHeaders({ userId, tenants: [tenantName()] });

@@ -13,6 +13,7 @@ import { PUBLIC_API_SERVICE } from '../../external-services/built-ins/public-api
 import { SecretSealer } from '../../sealing/secret-sealer';
 import { SERVICE_ROUTE_KEY } from './service-route.decorator';
 import { ProjectProvenanceRepository } from '../../project/project-provenance.repository';
+import { visibilityViewerOf } from '../../project/visibility-viewer';
 import type { Caller, CallerRequest } from './caller';
 import { podCredentialOf, type PodCredential } from './gateway-bearer';
 
@@ -79,6 +80,7 @@ export class PublicApiGuard implements CanActivate {
       tenant: toRef(tenantContext),
       tenants,
       permissions: EVERY_PERMISSION,
+      viewer: visibilityViewerOf(tenantContext.tenantId, { id: identity.platformId, groups: identity.groups }),
     };
   }
 
@@ -121,6 +123,7 @@ export class PublicApiGuard implements CanActivate {
       tenant,
       tenants: [tenant],
       permissions: new Set(parsePermissions(identity.groups)),
+      viewer: visibilityViewerOf(tenant.id, { id: identity.platformId, groups: identity.groups }),
     };
   }
 

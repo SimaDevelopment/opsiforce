@@ -83,11 +83,8 @@ export class ProjectController {
 
   @Get()
   async findAll(@CurrentTenant() tenant: TenantContext, @CurrentUser() user: UserContext) {
-    const dbUserId = await this.userService.resolveUserId(user, tenant.tenantId);
-    return this.projectService.findAllForUser({
-      tenantId: tenant.tenantId,
-      userId: dbUserId,
-    });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    return this.projectService.findAllForUser(viewer);
   }
 
   @Get(':id/events')
@@ -98,13 +95,8 @@ export class ProjectController {
     @Req() req: FastifyRequest,
     @Res() reply: FastifyReply
   ) {
-    const dbUserId = await this.userService.resolveUserId(user, tenant.tenantId);
-    const loadStatus = () =>
-      this.projectService.getState({
-        projectId: id,
-        tenantId: tenant.tenantId,
-        userId: dbUserId,
-      });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    const loadStatus = () => this.projectService.getState(id, viewer);
 
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -155,12 +147,8 @@ export class ProjectController {
 
   @Get(':id')
   async findOne(@Param('id') id: string, @CurrentTenant() tenant: TenantContext, @CurrentUser() user: UserContext) {
-    const dbUserId = await this.userService.resolveUserId(user, tenant.tenantId);
-    return this.projectService.findOneForUser({
-      projectId: id,
-      tenantId: tenant.tenantId,
-      userId: dbUserId,
-    });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    return this.projectService.findOneForUser(id, viewer);
   }
 
   @Patch(':id')
@@ -438,8 +426,8 @@ export class ProjectController {
   }
 
   private async gatedProject(projectId: string, tenant: TenantContext, user: UserContext) {
-    const userId = await this.userService.resolveUserId(user, tenant.tenantId);
-    const project = await this.projectService.findOneForUser({ projectId, tenantId: tenant.tenantId, userId });
-    return { userId, project };
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    const project = await this.projectService.findOneForUser(projectId, viewer);
+    return { userId: viewer.userId, project };
   }
 }

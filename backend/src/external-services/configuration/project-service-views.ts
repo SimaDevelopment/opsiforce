@@ -16,7 +16,7 @@ import { ProjectAccess } from '../../project/project-access';
 import { ConfigurationWriteCheck } from '../access/configuration-write-check';
 import { notAllowedToUseMessage } from '../access/access-refusal';
 import { ConfigurationDelivery } from './configuration-delivery';
-import { isProjectAccessible } from '../../project/project-visibility';
+import { isProjectAccessible, loadVisibilityViewer } from '../../project/project-visibility';
 import { DeliveryService } from '../../delivery/delivery.service';
 import { ServiceSkills } from '../knowledge/service-skills';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
@@ -405,15 +405,16 @@ export class ProjectServiceViews {
         )
       );
     const userId = await userIdOf(viewer.keycloakId);
-    if (!row || !userId || !(await isProjectAccessible(viewer.tenantId, userId, viewer.projectId))) {
+    const visibilityViewer = userId ? await loadVisibilityViewer(viewer.tenantId, userId) : null;
+    if (!row || !visibilityViewer || !(await isProjectAccessible(visibilityViewer, viewer.projectId))) {
       throw new NotFoundException(`Project ${viewer.projectId} not found`);
     }
-    await this.projectAccess.assertCanOpen({ tenantId: viewer.tenantId, userId }, viewer.projectId);
+    await this.projectAccess.assertCanOpen(visibilityViewer, viewer.projectId);
     return {
       agentId: row.agentId,
       projectTitle: row.projectTitle,
       environment: row.environment ?? 'default',
-      userId,
+      userId: visibilityViewer.userId,
     };
   }
 }

@@ -8,7 +8,7 @@ import { agentDisabledIn, liveAgentsWhere } from '../../agent/agent-visibility';
 import { containsPattern } from '../../common/like-pattern';
 import { formCallRequester } from '../gate/form-call-requester';
 import { otherProjectCandidatesWhere } from '../../project/calling-project-reach';
-import { visibleProjectsFilter } from '../../project/project-visibility';
+import { loadVisibilityViewer, visibleProjectsFilter } from '../../project/project-visibility';
 
 export const OTHER_PROJECT_CHOICES = 'otherProjectChoices';
 
@@ -48,7 +48,7 @@ export async function otherProjectChoicesFor(caller: CallerIdentity, query: stri
   const viewer = await choicesViewerOf(caller);
   if (!viewer) return [];
 
-  const visible = visibleProjectsFilter(caller.tenantId, viewer.userId);
+  const visible = visibleProjectsFilter(await loadVisibilityViewer(caller.tenantId, viewer.userId));
   const candidates = viewer.callingProjectId
     ? otherProjectCandidatesWhere(viewer.callingProjectId)
     : isNull(projects.kind);

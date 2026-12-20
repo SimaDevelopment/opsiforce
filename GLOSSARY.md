@@ -19,7 +19,7 @@ The one private Workspace a member gets in an Organization, created on first sig
 _Avoid_: Private workspace (the internal type name, not user-facing copy); My workspace, Home
 
 **Public Workspace**:
-The Organization-wide surface for Projects that belong to no Workspace, visible to every member of the Organization. Placing a Project there widens its audience to the whole Organization.
+The Organization-wide surface for Projects that belong to no Workspace, visible to every member of the Organization. Placing a Project there widens its audience to the whole Organization. A member restricted to their own Public Projects sees there only the Projects they created, while their own Projects there stay visible to everyone else.
 _Avoid_: Unassigned (retired label); Default workspace, Shared (a shared Workspace is member-scoped, Public is not)
 
 **Folder**:
@@ -652,6 +652,10 @@ _Avoid_: Marketplace, Catalog, Library (non-canonical — say Store); Skill Stor
 **Platform-scope permission**:
 A permission whose view spans **all Organizations** rather than the one chosen in the selector — the `platform_` segment in its name marks the scope (e.g. `can_view_platform_storage`). Granting one is granting cross-Organization visibility, so it is never part of the default admin bundle; the `opsiforce_platform_admin` Keycloak group bundles all of them, and each also keeps its own group. There is no "super admin" in the code: every route checks individual permissions, and the platform bundle is only a way to grant them together.
 _Avoid_: Super admin, Global admin (role concepts — the system has only flat permissions); Cross-tenant permission (say Platform-scope)
+
+**Restriction**:
+A role assigned to a member, alone or through a group, that narrows what they see instead of granting anything; a member holds none unless one is assigned on purpose, and granting every permission never includes one. The only Restriction is `restrict_public_to_own_projects`: in the Public Workspace its holder sees only the Projects they created. A Restriction never narrows a page governed by an admin permission the member also holds.
+_Avoid_: Negative permission, Deny permission (a Restriction is not a permission and is never granted with them)
 
 **Storage**:
 The Admin view of disk usage on the shared volume — one measured number per ProjectEnvironment directory, rolled up Environment → Project → Organization, plus Unattributed storage, reconciled against the volume's actual usage. Gated by a Platform-scope permission, so it shows all Organizations and ignores the selector. Read-only, current-state snapshot; sizes may lag recent writes.

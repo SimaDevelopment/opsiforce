@@ -34,12 +34,8 @@ import {
   projectTransferJobs,
   users,
 } from '../../db/schema';
-import {
-  accessibleProjectsFilter,
-  hiddenProjectReachOf,
-  isHiddenProjectReachable,
-  visibleProjectsFilter,
-} from './project-visibility';
+import { accessibleProjectsFilter, isHiddenProjectReachable, visibleProjectsFilter } from './project-visibility';
+import type { VisibilityViewer } from './visibility-viewer';
 import { PodService, PodStartupFailedError } from '../pod/pod.service';
 import { PodCacheService } from '../pod/pod.cache.service';
 import { ProxyService } from '../proxy/proxy.service';
@@ -147,6 +143,13 @@ interface AppDetailsPatch {
   name?: string;
   description?: string | null;
   appSlug?: string;
+}
+
+interface ProjectVisibilityFacts {
+  id: string;
+  workspaceId: string | null;
+  kind: string | null;
+  createdBy: string | null;
 }
 
 function environmentIdFromPodLabels(pod: V1Pod): string | null {
@@ -1014,9 +1017,8 @@ export class ProjectService implements OnApplicationBootstrap {
     return this.selectProjects(tenantId);
   }
 
-  async findAllForUser(params: { tenantId: string; userId: string }): Promise<ProjectResponse[]> {
-    const { tenantId, userId } = params;
-    const visible = visibleProjectsFilter(tenantId, userId);
+  async findAllForUser(viewer: VisibilityViewer): Promise<ProjectResponse[]> {
+    const visible = visibleProjectsFilter(viewer);
 
     const rows = (await db
       .select(projectSelectFields)
@@ -1030,7 +1032,7 @@ export class ProjectService implements OnApplicationBootstrap {
       .orderBy(...projectOrderBy())) as ProjectResponse[];
 
     const access = await this.projectAccess.sidebarAccessOf(
-      { tenantId, userId },
+      viewer,
       rows.map((row) => row.id)
     );
     for (const row of rows) {
@@ -1042,9 +1044,8 @@ export class ProjectService implements OnApplicationBootstrap {
   }
 
   /** Every Project this user may watch: the ordinary visible set plus the hidden ones they created. */
-  async findVisibleProjectIds(params: { tenantId: string; userId: string }): Promise<string[]> {
-    const { tenantId, userId } = params;
-    const accessible = accessibleProjectsFilter(tenantId, userId, await hiddenProjectReachOf(userId));
+  async findVisibleProjectIds(viewer: VisibilityViewer): Promise<string[]> {
+    const accessible = accessibleProjectsFilter(viewer);
 
     const rows = await db
       .select({ id: projects.id })
@@ -1083,37 +1084,36 @@ export class ProjectService implements OnApplicationBootstrap {
     return project;
   }
 
-  async findOneUnlessHidden(id: string, tenantId: string, userId: string): Promise<ProjectResponse> {
-    const project = await this.findOne(id, tenantId);
-    if (project.kind !== null && !(await isHiddenProjectReachable(tenantId, userId, id))) {
+  async findOneUnlessHidden(id: string, viewer: VisibilityViewer): Promise<ProjectResponse> {
+    const project = await this.findOne(id, viewer.tenantId);
+    if (project.kind !== null && !(await isHiddenProjectReachable(viewer, id))) {
       throw new NotFoundException(`Project ${id} not found`);
     }
     return project;
   }
 
-  async findOneForUser(params: { projectId: string; tenantId: string; userId: string }): Promise<ProjectResponse> {
-    const project = await this.findOneVisibleToUser(params);
-    await this.projectAccess.assertCanOpen({ tenantId: params.tenantId, userId: params.userId }, project.id);
+  async findOneForUser(projectId: string, viewer: VisibilityViewer): Promise<ProjectResponse> {
+    const project = await this.findOneVisibleToUser(projectId, viewer);
+    await this.projectAccess.assertCanOpen(viewer, project.id);
     return project;
   }
 
-  async findOneVisibleToUser(params: {
-    projectId: string;
-    tenantId: string;
-    userId: string;
-  }): Promise<ProjectResponse> {
-    const { projectId, tenantId, userId } = params;
-    const project = await this.findOneUnlessHidden(projectId, tenantId, userId);
-    await this.assertProjectVisibleToUser(project.id, project.workspaceId, userId);
+  async findOneVisibleToUser(projectId: string, viewer: VisibilityViewer): Promise<ProjectResponse> {
+    const project = await this.findOneUnlessHidden(projectId, viewer);
+    await this.assertProjectVisibleToUser(project, viewer);
     return project;
   }
 
   private async assertProjectVisibleToUser(
-    projectId: string,
-    workspaceId: string | null,
-    userId: string
+    { id: projectId, workspaceId, kind, createdBy }: ProjectVisibilityFacts,
+    { userId, publicLimitedToOwnProjects }: VisibilityViewer
   ): Promise<void> {
-    if (!workspaceId) return;
+    if (!workspaceId) {
+      if (kind === null && publicLimitedToOwnProjects && createdBy !== userId) {
+        throw new NotFoundException(`Project ${projectId} not found`);
+      }
+      return;
+    }
 
     const [ws] = await db
       .select({
@@ -1144,8 +1144,8 @@ export class ProjectService implements OnApplicationBootstrap {
     }
   }
 
-  async getState(params: { projectId: string; tenantId: string; userId: string }): Promise<ProjectState> {
-    const { projectId, tenantId, userId } = params;
+  async getState(projectId: string, viewer: VisibilityViewer): Promise<ProjectState> {
+    const { tenantId } = viewer;
 
     const [row] = await db
       .select({
@@ -1162,12 +1162,12 @@ export class ProjectService implements OnApplicationBootstrap {
       .where(and(eq(projects.id, projectId), eq(projects.tenantId, tenantId)));
 
     if (!row) throw new NotFoundException(`Project ${projectId} not found`);
-    if (row.kind !== null && !(await isHiddenProjectReachable(tenantId, userId, projectId))) {
+    if (row.kind !== null && !(await isHiddenProjectReachable(viewer, projectId))) {
       throw new NotFoundException(`Project ${projectId} not found`);
     }
 
-    await this.assertProjectVisibleToUser(row.id, row.workspaceId, userId);
-    await this.projectAccess.assertCanOpen({ tenantId, userId }, row.id);
+    await this.assertProjectVisibleToUser(row, viewer);
+    await this.projectAccess.assertCanOpen(viewer, row.id);
 
     const status = row.disabled ? ProjectStatus.Disabled : (row.status as ProjectStatus);
     const app = status === ProjectStatus.Active ? await this.appService.get(row.id) : null;

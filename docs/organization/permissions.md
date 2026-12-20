@@ -1,23 +1,24 @@
 ---
 kind: explanation
-terms: [Platform-scope permission]
-adrs: [0027, 0096]
+terms: [Platform-scope permission, Restriction]
+adrs: [0027, 0096, 0123]
 ---
 
 # Permissions
 
-> How do permissions flow from the identity provider to the UI and the backend, and what does the backend enforce?
+> How do permissions and Restrictions flow from the identity provider to the UI and the backend, and what does the backend enforce?
 
 ## How it works
 
 ### The flow
 
-- Opsiforce has no roles of its own, only flat permission strings (`can_*`) issued through Keycloak groups: a group bundles realm roles such as `role:opsiforce_can_publish_project`, oauth2-proxy forwards them in `x-forwarded-groups`, and the backend's permissions endpoint keeps the `role:opsiforce_*` entries, strips the prefix and returns the list the frontend gates on.
+- Opsiforce reads two kinds of flat role strings issued through Keycloak: permissions (`can_*`), which grant, and [Restrictions](../../GLOSSARY.md), which narrow. A group bundles realm roles such as `role:opsiforce_can_publish_project`, oauth2-proxy forwards them in `x-forwarded-groups`, and the backend's permissions endpoint keeps the `role:opsiforce_*` entries, strips the prefix and returns the permissions among them, the list the frontend gates on.
 - Permissions come in two bundles, one per scope: `opsiforce_admin` grants every Organization permission and `opsiforce_platform_admin` grants every Platform-scope one; neither includes the other, so an operator who needs both holds both. Only `can_manage_users`, `can_use_public_api` and the Platform-scope permissions also have Keycloak groups of their own, because User Management assigns groups, never single roles.
 - Opsiforce's list of strings is `PERMISSIONS` in the backend's `permission.constants.ts` ([ADR-0096](../adr/0096-the-frontend-and-the-static-identity-derive-their-permissions-from-the-backends-list.md)). Backend guards and frontend gates both name a permission by its `can_*` string, typed by the list's `Permission` type, and Tilt gives the static identity its permissions from it. The guards and `hasPermission` accept only names on the list, so an unknown or misspelled string fails to compile.
 - Keycloak's realm roles and bundles are written by hand in the configurator, from the same list.
-- A standalone install without Keycloak maps its identity provider's groups through `SSO_GROUP_MAP`, a JSON object from group name to `{permissions, tenants}`; a group granting Model providers lists `can_manage_tenant_model_providers` there like any other string. The Azure deployment's workflow builds its map from the backend's list: `opsiforce_admin` holds every permission in it, and `opsiforce_user` holds only the Organization.
-- In static auth mode nginx injects a fixed identity into the same header, and everything downstream is identical ([Local orchestration](../operations/local-orchestration.md)). The identity carries every permission except `can_manage_users`, because no identity provider or User Management runs in static mode.
+- The Restrictions are `RESTRICTIONS`, beside `PERMISSIONS` in the same file and never inside it, so every path that grants every permission (the static identity, the Azure admin group, an API Token's set) leaves them out ([ADR-0123](../adr/0123-a-restriction-is-a-role-defined-apart-from-permissions-assigned-the-same-way-so-that-grant-everything-never-includes-it.md)). The only one, `restrict_public_to_own_projects`, is the realm role `opsiforce_restrict_public_to_own_projects` in no bundle and no group of its own, assigned to a user or a group in User Management; the backend reads it with `hasRestriction` from the member's stored groups, and the frontend never sees it ([Workspaces](workspaces.md)).
+- A standalone install without Keycloak maps its identity provider's groups through `SSO_GROUP_MAP`, a JSON object from group name to `{permissions, tenants}`; a group granting Model providers lists `can_manage_tenant_model_providers` there like any other string, and a group carrying a Restriction lists it in the same `permissions` array. The Azure deployment's workflow builds its map from the backend's list: `opsiforce_admin` holds every permission in it, and `opsiforce_user` holds only the Organization.
+- In static auth mode nginx injects a fixed identity into the same header, and everything downstream is identical ([Local orchestration](../operations/local-orchestration.md)). The identity carries every permission except `can_manage_users`, because no identity provider or User Management runs in static mode, and no Restriction.
 
 ```
 Keycloak realm roles
@@ -60,7 +61,7 @@ oauth2-proxy  ──  x-forwarded-groups  ──▶  Backend  ──▶  GET /ap
 
 ## Code
 
-- `backend/src/permission/` — `PERMISSIONS`, the `Permission` type, the guard and the decorators.
+- `backend/src/permission/` — `PERMISSIONS`, `RESTRICTIONS`, their types, the group readers, the guard and the decorators.
 - `frontend/src/api/permissions.ts` — the permissions query and `hasPermission`.
 - `frontend/src/constants/permissions.ts` — the `Permission` type from the backend's list and the `HasPermission` type the gates take.
 - `frontend/src/lib/tenant-state.ts` — the selected Organization and taking it from a link's `tenant` parameter.

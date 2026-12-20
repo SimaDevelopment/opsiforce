@@ -16,11 +16,8 @@ import {
 import { connectedMainDomain } from '../../custom-domain/main-domain';
 import { servesAnExternalService } from '../../external-services/gate/service-projects';
 import { reachedByCallingProjectWhere, type CallingProjectReach } from '../../project/calling-project-reach';
-import {
-  hiddenProjectReachOf,
-  reachableHiddenProjectsWhere,
-  visibleProjectsFilter,
-} from '../../project/project-visibility';
+import { reachableHiddenProjectsWhere, visibleProjectsFilter } from '../../project/project-visibility';
+import type { VisibilityViewer } from '../../project/visibility-viewer';
 import type { ProjectKind, ProjectStatus } from '../../project/project.types';
 import { beforeCursor, cursorValue, takePage, type TakenPage } from '../pagination';
 import type { ProjectListQuery } from './projects.schema';
@@ -91,15 +88,14 @@ export interface EnvironmentRow {
 }
 
 export interface ProjectScope {
-  tenantId: string;
-  userId: string;
+  viewer: VisibilityViewer;
   callingProject?: CallingProjectReach;
 }
 
 @Injectable()
 export class PublicProjectsRepository {
   async page(scope: ProjectScope, query: ProjectListQuery): Promise<TakenPage<ProjectRow>> {
-    const visible = visibleProjectsFilter(scope.tenantId, scope.userId);
+    const visible = visibleProjectsFilter(scope.viewer);
     const rows = await this.baseQuery()
       .leftJoin(workspaceMembers, visible.workspaceMemberJoin)
       .where(
@@ -123,7 +119,7 @@ export class PublicProjectsRepository {
   }
 
   async findVisible(scope: ProjectScope, projectId: string): Promise<ProjectRow | null> {
-    const visible = visibleProjectsFilter(scope.tenantId, scope.userId);
+    const visible = visibleProjectsFilter(scope.viewer);
     const [row] = await this.baseQuery()
       .leftJoin(workspaceMembers, visible.workspaceMemberJoin)
       .where(
@@ -143,7 +139,7 @@ export class PublicProjectsRepository {
       .where(
         and(
           eq(projects.id, projectId),
-          reachableHiddenProjectsWhere(scope.tenantId, scope.userId, await hiddenProjectReachOf(scope.userId)),
+          reachableHiddenProjectsWhere(scope.viewer),
           scope.callingProject && reachedByCallingProjectWhere(scope.callingProject)
         )
       )

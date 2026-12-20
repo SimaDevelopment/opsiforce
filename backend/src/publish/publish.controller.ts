@@ -177,7 +177,7 @@ export class PublishController {
   }
 
   private async gated(projectId: string, tenantId: string, user: UserContext) {
-    const userId = await this.userService.resolveUserId(user, tenantId);
-    return { userId, project: await this.projectService.findOneForUser({ projectId, tenantId, userId }) };
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenantId);
+    return { userId: viewer.userId, project: await this.projectService.findOneForUser(projectId, viewer) };
   }
 }
