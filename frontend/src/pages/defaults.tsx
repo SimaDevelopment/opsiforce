@@ -454,28 +454,40 @@ type MeterSettingField =
   | 'projectRefillPerSecond'
   | 'platformRatePerSecond';
 
+const PARSERS: Record<MeterSettingField, (draft: string) => number | null | undefined> = {
+  tenantAllowance: parseAllowance,
+  projectAllowance: parseAllowance,
+  projectBurst: parseBurst,
+  projectRefillPerSecond: parseRate,
+  platformRatePerSecond: parseRate,
+};
+
 function MeterAllowancesCard(props: { settings: PlatformMeterSettings }) {
   const update = useUpdatePlatformMeterSettings();
   const [edits, setEdits] = createSignal<Partial<Record<MeterSettingField, string>>>({});
   const draft = (field: MeterSettingField) => edits()[field] ?? draftOf(props.settings[field]);
-  const edit = (field: MeterSettingField) => (value: string) => setEdits((current) => ({ ...current, [field]: value }));
+  function edit(field: MeterSettingField, value: string) {
+    setEdits(({ [field]: _previous, ...rest }) =>
+      PARSERS[field](value) === props.settings[field] ? rest : { ...rest, [field]: value }
+    );
+  }
   const tenantAllowance = () => draft('tenantAllowance');
   const projectAllowance = () => draft('projectAllowance');
   const projectBurst = () => draft('projectBurst');
   const projectRefill = () => draft('projectRefillPerSecond');
   const platformRate = () => draft('platformRatePerSecond');
-  const setTenantAllowance = edit('tenantAllowance');
-  const setProjectAllowance = edit('projectAllowance');
-  const setProjectBurst = edit('projectBurst');
-  const setProjectRefill = edit('projectRefillPerSecond');
-  const setPlatformRate = edit('platformRatePerSecond');
+  const setTenantAllowance = (value: string) => edit('tenantAllowance', value);
+  const setProjectAllowance = (value: string) => edit('projectAllowance', value);
+  const setProjectBurst = (value: string) => edit('projectBurst', value);
+  const setProjectRefill = (value: string) => edit('projectRefillPerSecond', value);
+  const setPlatformRate = (value: string) => edit('platformRatePerSecond', value);
 
   const parsed = () => ({
-    tenantAllowance: parseAllowance(tenantAllowance()),
-    projectAllowance: parseAllowance(projectAllowance()),
-    projectBurst: parseBurst(projectBurst()),
-    projectRefillPerSecond: parseRate(projectRefill()),
-    platformRatePerSecond: parseRate(platformRate()),
+    tenantAllowance: PARSERS.tenantAllowance(tenantAllowance()),
+    projectAllowance: PARSERS.projectAllowance(projectAllowance()),
+    projectBurst: PARSERS.projectBurst(projectBurst()),
+    projectRefillPerSecond: PARSERS.projectRefillPerSecond(projectRefill()),
+    platformRatePerSecond: PARSERS.platformRatePerSecond(platformRate()),
   });
   const invalid = () => Object.values(parsed()).some((value) => value === undefined);
   const changed = () => {
@@ -491,8 +503,13 @@ function MeterAllowancesCard(props: { settings: PlatformMeterSettings }) {
   async function save() {
     if (invalid()) return;
     try {
+      const submitted = edits();
       await update.mutateAsync({ meter: props.settings.meter, update: changed() });
-      setEdits({});
+      setEdits((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([field, value]) => submitted[field as MeterSettingField] !== value)
+        )
+      );
       toast.success('Allowances updated');
     } catch {
       toast.error('Failed to save allowances');
