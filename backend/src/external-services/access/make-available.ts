@@ -1,7 +1,13 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../../../db';
-import { externalServiceProjectConfigs, externalServices, projectEnvironments, projects, workspaces } from '../../../db/schema';
+import {
+  externalServiceProjectConfigs,
+  externalServices,
+  projectEnvironments,
+  projects,
+  workspaces,
+} from '../../../db/schema';
 import { ProjectEventsService } from '../../project/project-events.service';
 import { isProjectAccessible, loadVisibilityViewer } from '../../project/project-visibility';
 import type { Transaction } from '../configuration/transaction';
@@ -48,7 +54,7 @@ export class MakeAvailable {
     const label = `Make available to ${audience} again`;
     const connected = await this.connectedPersonalServices(db, viewer);
     if (connected.length > 0) {
-      return { state: 'personal-service-connected', label, message: connectedMessage(connected) };
+      return { state: 'personal-service-connected', label, message: await this.connectedMessage(viewer, connected) };
     }
     return {
       state: 'ready',
@@ -59,19 +65,25 @@ export class MakeAvailable {
 
   async run(viewer: MakeAvailableViewer): Promise<void> {
     await this.assertOwner(viewer);
-    await db.transaction(async (tx) => {
+    const connected = await db.transaction(async (tx) => {
       const [locked] = await tx
         .select({ owner: projects.ownerOnlyUserId })
         .from(projects)
         .where(eq(projects.id, viewer.projectId))
         .for('update');
       if (locked?.owner !== viewer.userId) throw notOwnerOnly();
-      const connected = await this.connectedPersonalServices(tx, viewer);
-      if (connected.length > 0) {
-        throw new ConflictException({ code: PERSONAL_SERVICE_CONNECTED, message: connectedMessage(connected) });
+      const stillConnected = await this.connectedPersonalServices(tx, viewer);
+      if (stillConnected.length === 0) {
+        await tx.update(projects).set({ ownerOnlyUserId: null }).where(eq(projects.id, viewer.projectId));
       }
-      await tx.update(projects).set({ ownerOnlyUserId: null }).where(eq(projects.id, viewer.projectId));
+      return stillConnected;
     });
+    if (connected.length > 0) {
+      throw new ConflictException({
+        code: PERSONAL_SERVICE_CONNECTED,
+        message: await this.connectedMessage(viewer, connected),
+      });
+    }
     await this.projectEvents.publish(viewer.projectId);
   }
 
@@ -94,21 +106,28 @@ export class MakeAvailable {
     return row?.name ?? null;
   }
 
-  private async connectedPersonalServices(
+  private connectedPersonalServices(
     executor: typeof db | Transaction,
     viewer: MakeAvailableViewer
-  ): Promise<string[]> {
-    const rows = await executor
+  ): Promise<{ id: string; slug: string }[]> {
+    return executor
       .selectDistinct({ id: externalServices.id, slug: externalServices.slug })
       .from(externalServiceProjectConfigs)
       .innerJoin(projectEnvironments, eq(projectEnvironments.id, externalServiceProjectConfigs.projectEnvironmentId))
       .innerJoin(externalServices, eq(externalServices.id, externalServiceProjectConfigs.externalServiceId))
       .where(and(eq(projectEnvironments.projectId, viewer.projectId), eq(externalServices.mode, 'personal')));
-    if (rows.length === 0) return [];
+  }
+
+  private async connectedMessage(
+    viewer: MakeAvailableViewer,
+    connected: readonly { id: string; slug: string }[]
+  ): Promise<string> {
     const names = new Map(
       (await this.registry.listForTenant(viewer.tenantId)).map((service) => [service.id, service.manifest.displayName])
     );
-    return rows.map((row) => names.get(row.id) ?? row.slug).toSorted();
+    return connectedMessage(
+      connected.map((row) => names.get(row.id) ?? row.slug).toSorted((a, b) => a.localeCompare(b))
+    );
   }
 }
 

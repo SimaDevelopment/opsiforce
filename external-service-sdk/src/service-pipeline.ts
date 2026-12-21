@@ -196,6 +196,10 @@ export function secretValuesOf(fields: readonly Field[] | undefined, values: unk
   return valueFieldsOf(fields ?? []).flatMap((field) => {
     const value = record[field.key];
     if (field.type === 'secret' && typeof value === 'string' && value !== '') return [value];
+    if (field.type === 'oauth' && typeof value === 'object' && value !== null) {
+      const accessToken = (value as { accessToken?: unknown }).accessToken;
+      if (typeof accessToken === 'string' && accessToken !== '') return [accessToken];
+    }
     if (field.type === 'list' && Array.isArray(value)) return value.flatMap((item) => secretValuesOf(field.item, item));
     return [];
   });

@@ -24,6 +24,17 @@
       "authorizeParams": { "prompt": "consent" },
       "accountLabel": { "pointer": "/user/email" }
     },
-    { "key": "journal", "type": "text", "label": "Journal", "required": true }
+    { "key": "journal", "type": "text", "label": "Journal", "required": true },
+    { "key": "mirror", "type": "toggle", "label": "Mirror to a second journal", "default": false },
+    {
+      "key": "mirrorAccount",
+      "type": "oauth",
+      "label": "Mirror account",
+      "visibleWhen": { "field": "mirror", "equals": true },
+      "authorizeUrl": "authorizeUrl",
+      "tokenUrl": "tokenUrl",
+      "clientId": "clientId",
+      "clientSecret": "clientSecret"
+    }
   ]
 }

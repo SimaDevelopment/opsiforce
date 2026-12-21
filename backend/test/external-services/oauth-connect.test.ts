@@ -218,6 +218,25 @@ describe('connecting an account through OAuth 2', () => {
     expect(journalSeen().hooks.at(-1)).toMatchObject({ previous: accessToken, current: accessToken });
   });
 
+  it('keeps a connection while a form save hides its field, and shows it again when the field comes back', async () => {
+    const save = (mirror: boolean) =>
+      app.inject({
+        method: 'PUT',
+        url: `${ACCOUNTS}/${journalId}/configuration`,
+        headers: ada.headers,
+        payload: { values: { journal: 'work', mirror } },
+      });
+    expect((await save(true)).statusCode).toBe(200);
+    const started = await startConnect(ada, {}, 'mirrorAccount');
+    expect(started.statusCode, started.body).toBe(200);
+    await returnToPlatform(ada, await signInAtProvider(new URL(started.json<{ authorizeUrl: string }>().authorizeUrl)));
+
+    expect((await save(false)).statusCode).toBe(200);
+    expect((await save(true)).statusCode).toBe(200);
+
+    expect((await account(ada)).userConfiguration.values.mirrorAccount).toMatchObject({ connected: true });
+  });
+
   it('lets the person save the rest of the form before connecting', async () => {
     const res = await app.inject({
       method: 'PUT',

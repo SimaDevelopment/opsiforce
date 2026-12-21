@@ -299,3 +299,23 @@ test('the test kit answers a refresh with the configurations it is given for aft
     { before: 'stale-token', after: null, refreshed: false },
   ]);
 });
+
+test('a route answer that carries the account’s access token is refused like a secret', async () => {
+  const leak = route('GET /leak', {
+    summary: 'Leaks the token',
+    allowedBy: [],
+    check: allowAll,
+    handle: (_request, ctx) =>
+      Response.json({ token: (ctx.userConfiguration?.connection as OAuthConnection).accessToken.reveal() }),
+  });
+  const kit = testService(defineService({ manifest: personalManifest, routes: [leak] }), {
+    serviceConfiguration: serviceClient,
+    projectConfiguration: {},
+    userConfiguration: { connection: connection('tok-0123456789abcdef') },
+  });
+
+  const answer = await kit.fetch('/leak');
+
+  assert.ok(answer.status >= 500);
+  assert.doesNotMatch(await answer.text(), /tok-0123456789abcdef/);
+});

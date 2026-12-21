@@ -16,7 +16,7 @@ import {
 } from './configuration-values';
 import { isGeneratedField, type GeneratedValue, type GeneratedValueSource } from './generated-values';
 import { InvalidConfigurationError, type ConfigurationIssue } from './invalid-configuration.error';
-import { readTolerantly } from './tolerant-read';
+import { readTolerantly, storedConnectionsOf } from './tolerant-read';
 import { checkedUserPickers } from './user-pickers';
 
 export interface Generation {
@@ -190,12 +190,15 @@ function sealedLevel(
   const level: ConfigurationValues = {};
   for (const field of valueFieldsOf(form)) {
     const value = validated[field.key];
-    if (value === undefined) continue;
     const path = `${prefix}${field.key}`;
+    if (field.type === 'oauth') {
+      const connection = merged[field.key];
+      if (connection instanceof StoredOAuthConnection) level[field.key] = storedOAuthAt(save, connection, path);
+      continue;
+    }
+    if (value === undefined) continue;
     if (field.type === 'secret') {
       level[field.key] = sealedSecret(save, merged[field.key], path);
-    } else if (field.type === 'oauth') {
-      level[field.key] = storedOAuthAt(save, merged[field.key] as StoredOAuthConnection, path);
     } else if (field.type === 'list' && Array.isArray(value)) {
       const mergedItems = merged[field.key] as ConfigurationValues[];
       level[field.key] = value.map((item: ConfigurationValues, index) => {
@@ -265,7 +268,10 @@ export function savedFormValues(save: FormSave): SavedFormValues {
   if (!isPlainValues(save.submitted)) {
     throw new InvalidConfigurationError([{ pointer: '/', message: 'must be an object of field values' }]);
   }
-  const current = readTolerantly(save.form, save.stored).values;
+  const current = {
+    ...storedConnectionsOf(save.form, save.stored),
+    ...readTolerantly(save.form, save.stored).values,
+  };
   const merged = mergedSubmission(
     save.form,
     save.submitted,

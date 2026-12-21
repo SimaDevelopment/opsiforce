@@ -98,9 +98,17 @@ export function withoutField<Stored extends Record<string, unknown>>(
   stored: Stored,
   fieldKey: string
 ): Stored {
-  const field = form.find((candidate) => 'key' in candidate && candidate.key === fieldKey);
-  const was = field && 'was' in field && typeof field.was === 'string' ? field.was : null;
+  const was = valueFieldsOf(form).find((field) => field.key === fieldKey)?.was ?? null;
   return Object.fromEntries(Object.entries(stored).filter(([key]) => key !== fieldKey && key !== was)) as Stored;
+}
+
+export function storedConnectionsOf(form: readonly Field[], stored: ConfigurationValues): ConfigurationValues {
+  const moved = movedLevel(form, stored);
+  return Object.fromEntries(
+    valueFieldsOf(form)
+      .filter((field) => field.type === 'oauth' && moved[field.key] !== undefined)
+      .map((field) => [field.key, moved[field.key]])
+  );
 }
 
 export function readTolerantly(form: readonly Field[], stored: ConfigurationValues): TolerantRead {
