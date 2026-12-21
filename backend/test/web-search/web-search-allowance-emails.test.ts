@@ -205,7 +205,7 @@ describe('Allowance emails', () => {
     );
   });
 
-  it('sends each email once when many searches cross the thresholds at the same moment', async () => {
+  it('sends Out of allowance once, and no late Nearly out, when many searches cross both thresholds at the same moment', async () => {
     const project = await authoredProject();
     await setProjectAllowance(project, 5);
 
@@ -214,8 +214,7 @@ describe('Allowance emails', () => {
     );
 
     expect(responses.filter((res) => res.statusCode === 200)).toHaveLength(5);
-    expect((await sendEmails()).map((mail) => mail.subject).toSorted()).toEqual([
-      `"${project.title}" is nearly out of its Web search allowance`,
+    expect((await sendEmails()).map((mail) => mail.subject)).toEqual([
       `"${project.title}" is out of its Web search allowance`,
     ]);
   });
@@ -261,6 +260,30 @@ describe('Allowance emails', () => {
     expect((await sendEmails()).map((mail) => mail.subject)).toEqual([
       `"${project.title}" is out of its Web search allowance`,
     ]);
+  });
+
+  it('sends no email queued for a month that has ended, and no Nearly out once Out of allowance is recorded', async () => {
+    const project = await authoredProject();
+    const crossing = {
+      scope: 'project' as const,
+      scopeId: project.projectId,
+      meter: 'websearch' as const,
+      used: 5,
+      allowance: 5,
+    };
+    const period = new Date().toISOString().slice(0, 7);
+    await db.insert(meterThresholds).values([
+      { ...crossing, period: '2000-01', kind: 'out' },
+      { ...crossing, period, kind: 'nearly_out' },
+      { ...crossing, period, kind: 'out' },
+    ]);
+    const job = (data: object) =>
+      ({ data: { ...data, userId: project.author.userId }, attemptsMade: 0, opts: {} }) as unknown as Job;
+
+    await processor.process(job({ ...crossing, period: '2000-01', kind: 'out' }));
+    await processor.process(job({ ...crossing, period, kind: 'nearly_out' }));
+
+    expect(mailgun.sent).toEqual([]);
   });
 
   it("drops a past month's crossing that was never queued instead of emailing it late", async () => {

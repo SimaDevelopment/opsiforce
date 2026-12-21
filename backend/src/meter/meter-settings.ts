@@ -63,12 +63,20 @@ export function assertTenantSettingKey(key: string): MeterSettingKey {
   return key as MeterSettingKey;
 }
 
+const MAX_ALLOWANCE = 2_147_483_647;
+
+function isAllowance(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_ALLOWANCE;
+}
+
 export function assertSettingValue(key: MeterSettingKey, value: unknown): number | null {
   const { kind } = METER_SETTINGS[key];
   if (value === null) return null;
   if (kind === 'allowance') {
-    if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
-    throw new BadRequestException(`${key} must be a whole number of 0 or more, or null for no ceiling`);
+    if (isAllowance(value)) return value;
+    throw new BadRequestException(
+      `${key} must be a whole number from 0 to ${MAX_ALLOWANCE.toLocaleString('en-US')}, or null for no ceiling`
+    );
   }
   if (kind === 'count') {
     if (typeof value === 'number' && Number.isInteger(value) && value >= 1) return value;
@@ -79,6 +87,6 @@ export function assertSettingValue(key: MeterSettingKey, value: unknown): number
 }
 
 export function assertProjectAllowance(value: unknown): number {
-  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
-  throw new BadRequestException('value must be a whole number of 0 or more');
+  if (isAllowance(value)) return value;
+  throw new BadRequestException(`value must be a whole number from 0 to ${MAX_ALLOWANCE.toLocaleString('en-US')}`);
 }

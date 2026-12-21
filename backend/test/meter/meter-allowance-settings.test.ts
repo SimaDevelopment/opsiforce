@@ -138,6 +138,13 @@ describe('Meter Allowance and Rate limit settings', () => {
     expect((await patchPlatform(admin.headers, { projectAllowance: -1 })).statusCode).toBe(400);
     expect((await patchPlatform(admin.headers, { projectBurst: 0 })).statusCode).toBe(400);
     expect((await patchPlatform(admin.headers, { projectRefillPerSecond: 0 })).statusCode).toBe(400);
+    expect((await patchPlatform(admin.headers, { projectAllowance: 3_000_000_000 })).statusCode).toBe(400);
+  });
+
+  it("refuses a Project's own Allowance beyond what a monthly count can hold", async () => {
+    const project = await searchApp.createGatewayKey();
+
+    expect((await setProjectAllowance(project, 3_000_000_000)).statusCode).toBe(400);
   });
 
   it('makes an Organization follow the platform values live until it has its own, and follow them again once that is cleared', async () => {

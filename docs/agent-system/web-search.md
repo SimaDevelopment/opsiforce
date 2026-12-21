@@ -58,7 +58,7 @@ The status of one Allowance in the current month, as Billing shows it and the em
 - When the backend dies between taking a use and giving it back, or the give-back fails, the month keeps one extra use.
 - When a search held at the edge of an Allowance fails and is given back, nothing is emailed; the answered search that later reaches the line claims the crossing.
 - When an Allowance is lowered mid-month, the next counted search at or past the new line claims the crossing.
-- When outgoing email is off, a crossing is still claimed and nothing is queued; when queueing fails, the crossing stays pending for the hourly job, whose jobs are keyed by crossing and recipient so nobody is queued twice; a crossing still pending when its month ends is dropped, not emailed late.
+- When outgoing email is off, a crossing is still claimed and nothing is queued; when queueing fails, the crossing stays pending for the hourly job, whose jobs are keyed by crossing and recipient so nobody is queued twice; a crossing still pending when its month ends is dropped, not emailed late, and the email worker likewise sends nothing for a month that has ended, nor a Nearly out of allowance email once that Allowance's Out of allowance is recorded.
 - When a pod lacks `SERVICE_GATEWAY_URL` or `SERVICE_GATEWAY_API_KEY`, the provider still registers and every search fails with a plain message.
 
 ## Code

@@ -228,19 +228,17 @@ function overrideValueOf(draft: OverrideDraft): number | null | 'platform' | und
 function AllowanceOverrideForm(props: { view: OrganizationMeterView; onDone: () => void }) {
   const override = useOverrideTenantAllowance();
   const platform = usePlatformMeterSettings();
-  const [tenantDraft, setTenantDraft] = createSignal(draftOf(props.view.organization.allowance));
-  const [projectDraft, setProjectDraft] = createSignal(draftOf(props.view.projectAllowance));
+  const tenantInitial = draftOf(props.view.organization.allowance);
+  const projectInitial = draftOf(props.view.projectAllowance);
+  const [tenantDraft, setTenantDraft] = createSignal(tenantInitial);
+  const [projectDraft, setProjectDraft] = createSignal(projectInitial);
   const platformValue = (setting: TenantAllowanceSetting) =>
     platform.data?.find((settings) => settings.meter === props.view.meter)?.[setting];
 
   async function save() {
     const changes = [
-      {
-        setting: 'tenantAllowance' as const,
-        draft: tenantDraft(),
-        initial: draftOf(props.view.organization.allowance),
-      },
-      { setting: 'projectAllowance' as const, draft: projectDraft(), initial: draftOf(props.view.projectAllowance) },
+      { setting: 'tenantAllowance' as const, draft: tenantDraft(), initial: tenantInitial },
+      { setting: 'projectAllowance' as const, draft: projectDraft(), initial: projectInitial },
     ].filter(({ draft, initial }) => draft.mode !== initial.mode || draft.value !== initial.value);
     if (changes.some(({ draft }) => overrideValueOf(draft) === undefined)) {
       toast.error('A custom Allowance must be a whole number of searches');
