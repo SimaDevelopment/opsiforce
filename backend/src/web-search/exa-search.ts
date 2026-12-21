@@ -70,11 +70,19 @@ export class ExaSearch {
     const message = answerOf(body);
     if (message?.result?.['_meta']?.[RATE_LIMITED] === true) throw new WebSearchVendorBusy(undefined, 'rate_limited');
     const content = message?.result?.content;
-    if (!message?.result || message.error || message.result.isError || !Array.isArray(content)) {
+    if (
+      !message?.result ||
+      message.error ||
+      message.result.isError ||
+      !Array.isArray(content) ||
+      !content.every(isContentBlock)
+    ) {
       this.logger.warn(`Search provider failed the call: ${body.slice(0, 500)}`);
       throw new WebSearchVendorFailed('tool_error');
     }
-    const text = (content as unknown[]).map(textOf).find((item) => item !== undefined);
+    const text = content
+      .map((block) => block.text)
+      .find((item): item is string => typeof item === 'string' && item.trim() !== '');
     return text === undefined ? [] : parseWebSearchResults(text);
   }
 
@@ -128,9 +136,14 @@ async function boundedTextOf(response: Response): Promise<string | undefined> {
   }
 }
 
-function textOf(item: unknown): string | undefined {
-  if (typeof item !== 'object' || item === null || !('text' in item)) return undefined;
-  return typeof item.text === 'string' ? item.text : undefined;
+function isContentBlock(block: unknown): block is { type: string; text?: unknown } {
+  return (
+    typeof block === 'object' &&
+    block !== null &&
+    'type' in block &&
+    typeof block.type === 'string' &&
+    (block.type !== 'text' || ('text' in block && typeof block.text === 'string'))
+  );
 }
 
 function answerOf(body: string): McpMessage | undefined {

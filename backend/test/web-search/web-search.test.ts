@@ -157,12 +157,25 @@ describe('web search without a configured vendor key', () => {
     });
     exa.answer(reply({ content: [] }));
     const empty = await searchApp.search(gatewayKey, { query: 'effect typescript' });
-    exa.answer(reply({ content: 'not a list' }));
-    const malformed = await searchApp.search(gatewayKey, { query: 'effect typescript' });
+    exa.answer(
+      reply({
+        content: [
+          { type: 'text', text: '' },
+          { type: 'text', text: 'Title: Effect\nURL: https://effect.website\nPublished: N/A' },
+        ],
+      })
+    );
+    const afterEmptyBlock = await searchApp.search(gatewayKey, { query: 'effect typescript' });
+    const malformed = [];
+    for (const content of ['not a list', [null], [{ type: 'text', text: 7 }]]) {
+      exa.answer(reply({ content }));
+      malformed.push((await searchApp.search(gatewayKey, { query: 'effect typescript' })).statusCode);
+    }
 
     expect(empty.statusCode).toBe(200);
     expect(empty.json()).toMatchObject({ results: [] });
-    expect(malformed.statusCode).toBe(502);
+    expect(afterEmptyBlock.json()).toMatchObject({ results: [{ url: 'https://effect.website' }] });
+    expect(malformed).toEqual([502, 502, 502]);
   });
 
   it('stops reading an answer bigger than 256 KiB and answers a plain error', async () => {

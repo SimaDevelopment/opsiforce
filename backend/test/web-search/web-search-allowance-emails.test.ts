@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { db } from '../../db';
 import { meterThresholds, tenants, users } from '../../db/schema';
 import { MeterEmailProcessor } from '../../src/meter/meter-email.processor';
+import { OPSIFORCE_TENANT_GROUP_PREFIX } from '../../src/permission/sso-group-map';
 import { METER_EMAIL_RETRY_JOB, MeterEventCleanupProcessor } from '../../src/meter/meter-event-cleanup.processor';
 import { MeterThresholds } from '../../src/meter/meter-thresholds';
 import { METER_EMAIL_QUEUE } from '../../src/meter/meter-email-job';
@@ -327,7 +328,7 @@ describe('Allowance emails', () => {
     expect(await sendEmails()).toEqual([]);
   });
 
-  it("sends an Organization's queued email only to members who still manage its budget", async () => {
+  it("sends an Organization's queued email only to members who can still reach it and manage its budget", async () => {
     const project = await authoredProject();
     const [staying, leaving] = await Promise.all([
       addMember(searchApp.app, project.tenant, ['can_manage_tenant_budget']),
@@ -338,7 +339,12 @@ describe('Allowance emails', () => {
 
     expect(await searchTimes(project, 1)).toEqual([200]);
     await queueingSettled();
-    await db.update(users).set({ groups: '' }).where(eq(users.id, leaving.userId));
+    const [{ groups }] = await db.select({ groups: users.groups }).from(users).where(eq(users.id, leaving.userId));
+    const withoutThisOrganization = (groups ?? '')
+      .split(',')
+      .filter((group) => !group.trim().startsWith(OPSIFORCE_TENANT_GROUP_PREFIX))
+      .join(',');
+    await db.update(users).set({ groups: withoutThisOrganization }).where(eq(users.id, leaving.userId));
 
     expect((await sendEmails()).map((mail) => mail.to)).toEqual([stayingEmail]);
   });

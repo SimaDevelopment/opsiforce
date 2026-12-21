@@ -38,6 +38,7 @@ export interface AllowanceUse {
 export interface ProjectAllowanceUse extends AllowanceUse {
   projectId: string;
   title: string | null;
+  searches: number;
 }
 
 export interface OrganizationMeterView {
@@ -130,7 +131,12 @@ export class MeterOrganizationView {
           )
         ),
       db
-        .select({ projectId: projects.id, title: projects.title, used: sql<number>`coalesce(${meterUsage.used}, 0)` })
+        .select({
+          projectId: projects.id,
+          title: projects.title,
+          used: sql<number>`coalesce(${meterUsage.used}, 0)`,
+          searches: sql<number>`coalesce(${meterUsage.answered}, 0)`,
+        })
         .from(projects)
         .leftJoin(workspaceMembers, visible.workspaceMemberJoin)
         .leftJoin(

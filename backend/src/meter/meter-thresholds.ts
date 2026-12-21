@@ -6,6 +6,7 @@ import { db } from '../../db';
 import {
   meterThresholds,
   projects,
+  tenants,
   userTenants,
   users,
   type MeterThresholdKindValue,
@@ -14,6 +15,7 @@ import {
 import type { DbExecutor } from '../common/locks';
 import { Mailer } from '../mail/mailer';
 import { hasPermission } from '../permission/permission.utils';
+import { accessibleTenantNamesOf } from '../permission/sso-group-map';
 import {
   METER_EMAIL_ATTEMPTS,
   METER_EMAIL_FIRST_RETRY_MS,
@@ -60,12 +62,17 @@ export async function recipientsOf(scope: AllowanceScope, scopeId: string): Prom
     return project?.createdBy ? [project.createdBy] : [];
   }
   const members = await db
-    .select({ id: users.id, groups: users.groups })
+    .select({ id: users.id, groups: users.groups, tenantName: tenants.name })
     .from(users)
     .innerJoin(userTenants, and(eq(userTenants.userId, users.id), eq(userTenants.tenantId, scopeId)))
+    .innerJoin(tenants, eq(tenants.id, userTenants.tenantId))
     .where(isNotNull(users.email));
   return members
-    .filter((member) => hasPermission(member.groups ?? '', 'can_manage_tenant_budget'))
+    .filter(
+      (member) =>
+        accessibleTenantNamesOf(member.groups ?? '').includes(member.tenantName) &&
+        hasPermission(member.groups ?? '', 'can_manage_tenant_budget')
+    )
     .map((member) => member.id);
 }
 

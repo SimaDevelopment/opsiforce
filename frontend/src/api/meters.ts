@@ -103,6 +103,7 @@ export interface AllowanceUse {
 }
 
 export interface ProjectAllowanceUse extends AllowanceUse {
+  searches: number;
   projectId: string;
   title: string | null;
 }

@@ -45,3 +45,19 @@ export function mapGroupsToTenants(groupsHeader: string): string[] | null {
 export function getDefaultTenantName(): string | null {
   return process.env.DEFAULT_TENANT_NAME || null;
 }
+
+export const OPSIFORCE_TENANT_GROUP_PREFIX = 'role:opsiforce_tenant_name_';
+
+export function groupsByPrefix(groupsHeader: string, prefix: string): string[] {
+  return groupsHeader
+    .split(',')
+    .map((g) => g.trim())
+    .filter((g) => g.startsWith(prefix))
+    .map((g) => g.slice(prefix.length));
+}
+
+export function accessibleTenantNamesOf(groupsHeader: string): string[] {
+  const defaultTenantName = getDefaultTenantName();
+  const groupTenants = mapGroupsToTenants(groupsHeader) ?? groupsByPrefix(groupsHeader, OPSIFORCE_TENANT_GROUP_PREFIX);
+  return defaultTenantName ? [...new Set([defaultTenantName, ...groupTenants])] : groupTenants;
+}

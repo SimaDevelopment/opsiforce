@@ -426,7 +426,7 @@ function ProjectAllowanceRows(props: {
           </span>
         </TableCell>
         <TableCell label="Searches" class="text-right text-xs tabular-nums">
-          {props.project.used.toLocaleString()}
+          {props.project.searches.toLocaleString()}
         </TableCell>
         <TableCell label="Allowance" class="text-xs">
           <div class="w-36 space-y-1">

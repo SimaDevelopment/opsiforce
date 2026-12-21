@@ -121,7 +121,7 @@ describe('the Organization view of a Meter', () => {
     });
   });
 
-  it('shows each Project its use against the Allowance in force, with OK, Nearly out of allowance or Out of allowance', async () => {
+  it('shows each Project its answered searches and its use against the Allowance in force, with OK, Nearly out of allowance or Out of allowance', async () => {
     const { tenant, owner } = await organization();
     const quiet = await createProject(searchApp.app, tenant, { title: 'quiet' });
     const nearlyOut = await createProject(searchApp.app, tenant, { title: 'nearly out' });
@@ -129,23 +129,45 @@ describe('the Organization view of a Meter', () => {
     const busy = await createProject(searchApp.app, tenant, { title: 'busy' });
     await setProjectAllowance(tenant, nearlyOut, 10);
     await setProjectAllowance(tenant, out, 10);
-    await seedUsage('project', nearlyOut, 8);
-    await seedUsage('project', out, 10);
-    await seedUsage('project', busy, 2399);
+    await seedUsage('project', nearlyOut, 8, { answered: 7, costMicrousd: 0 });
+    await seedUsage('project', out, 10, { answered: 10, costMicrousd: 0 });
+    await seedUsage('project', busy, 2399, { answered: 2398, costMicrousd: 0 });
 
     const projects = (await view(owner)).json().projects;
 
     expect(projects).toEqual([
-      { projectId: busy, title: 'busy', used: 2399, allowance: { value: null, source: 'tenant' }, status: 'ok' },
-      { projectId: out, title: 'out', used: 10, allowance: { value: 10, source: 'project' }, status: 'out' },
+      {
+        projectId: busy,
+        title: 'busy',
+        searches: 2398,
+        used: 2399,
+        allowance: { value: null, source: 'tenant' },
+        status: 'ok',
+      },
+      {
+        projectId: out,
+        title: 'out',
+        searches: 10,
+        used: 10,
+        allowance: { value: 10, source: 'project' },
+        status: 'out',
+      },
       {
         projectId: nearlyOut,
         title: 'nearly out',
+        searches: 7,
         used: 8,
         allowance: { value: 10, source: 'project' },
         status: 'nearly_out',
       },
-      { projectId: quiet, title: 'quiet', used: 0, allowance: { value: null, source: 'tenant' }, status: 'ok' },
+      {
+        projectId: quiet,
+        title: 'quiet',
+        searches: 0,
+        used: 0,
+        allowance: { value: null, source: 'tenant' },
+        status: 'ok',
+      },
     ]);
   });
 
