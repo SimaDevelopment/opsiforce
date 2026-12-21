@@ -80,9 +80,7 @@ export class ExaSearch {
       this.logger.warn(`Search provider failed the call: ${body.slice(0, 500)}`);
       throw new WebSearchVendorFailed('tool_error');
     }
-    const text = content
-      .map((block) => block.text)
-      .find((item): item is string => typeof item === 'string' && item.trim() !== '');
+    const text = content.map((block) => block.text).find((item) => item.trim() !== '');
     return text === undefined ? [] : parseWebSearchResults(text);
   }
 
@@ -136,13 +134,14 @@ async function boundedTextOf(response: Response): Promise<string | undefined> {
   }
 }
 
-function isContentBlock(block: unknown): block is { type: string; text?: unknown } {
+function isContentBlock(block: unknown): block is { type: 'text'; text: string } {
   return (
     typeof block === 'object' &&
     block !== null &&
     'type' in block &&
-    typeof block.type === 'string' &&
-    (block.type !== 'text' || ('text' in block && typeof block.text === 'string'))
+    block.type === 'text' &&
+    'text' in block &&
+    typeof block.text === 'string'
   );
 }
 

@@ -139,6 +139,9 @@ describe('Meter Allowance and Rate limit settings', () => {
     expect((await patchPlatform(admin.headers, { projectBurst: 0 })).statusCode).toBe(400);
     expect((await patchPlatform(admin.headers, { projectRefillPerSecond: 0 })).statusCode).toBe(400);
     expect((await patchPlatform(admin.headers, { projectAllowance: 3_000_000_000 })).statusCode).toBe(400);
+    expect((await patchPlatform(admin.headers, { projectBurst: 10_000_000 })).statusCode).toBe(400);
+    expect((await patchPlatform(admin.headers, { projectRefillPerSecond: 1e-20 })).statusCode).toBe(400);
+    expect((await patchPlatform(admin.headers, { platformRatePerSecond: 1e20 })).statusCode).toBe(400);
   });
 
   it("refuses a Project's own Allowance beyond what a monthly count can hold", async () => {

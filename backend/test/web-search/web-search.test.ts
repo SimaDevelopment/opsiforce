@@ -167,7 +167,12 @@ describe('web search without a configured vendor key', () => {
     );
     const afterEmptyBlock = await searchApp.search(gatewayKey, { query: 'effect typescript' });
     const malformed = [];
-    for (const content of ['not a list', [null], [{ type: 'text', text: 7 }]]) {
+    for (const content of [
+      'not a list',
+      [null],
+      [{ type: 'text', text: 7 }],
+      [{ type: 'image', data: 'aW1n', mimeType: 'image/png' }],
+    ]) {
       exa.answer(reply({ content }));
       malformed.push((await searchApp.search(gatewayKey, { query: 'effect typescript' })).statusCode);
     }
@@ -175,7 +180,7 @@ describe('web search without a configured vendor key', () => {
     expect(empty.statusCode).toBe(200);
     expect(empty.json()).toMatchObject({ results: [] });
     expect(afterEmptyBlock.json()).toMatchObject({ results: [{ url: 'https://effect.website' }] });
-    expect(malformed).toEqual([502, 502, 502]);
+    expect(malformed).toEqual([502, 502, 502, 502]);
   });
 
   it('stops reading an answer bigger than 256 KiB and answers a plain error', async () => {

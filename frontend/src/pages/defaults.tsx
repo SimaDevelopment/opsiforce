@@ -447,21 +447,28 @@ function AllowancesSection() {
   );
 }
 
+type MeterSettingField =
+  | 'tenantAllowance'
+  | 'projectAllowance'
+  | 'projectBurst'
+  | 'projectRefillPerSecond'
+  | 'platformRatePerSecond';
+
 function MeterAllowancesCard(props: { settings: PlatformMeterSettings }) {
   const update = useUpdatePlatformMeterSettings();
-  const [tenantAllowance, setTenantAllowance] = createSignal('');
-  const [projectAllowance, setProjectAllowance] = createSignal('');
-  const [projectBurst, setProjectBurst] = createSignal('');
-  const [projectRefill, setProjectRefill] = createSignal('');
-  const [platformRate, setPlatformRate] = createSignal('');
-
-  createEffect(() => {
-    setTenantAllowance(draftOf(props.settings.tenantAllowance));
-    setProjectAllowance(draftOf(props.settings.projectAllowance));
-    setProjectBurst(draftOf(props.settings.projectBurst));
-    setProjectRefill(draftOf(props.settings.projectRefillPerSecond));
-    setPlatformRate(draftOf(props.settings.platformRatePerSecond));
-  });
+  const [edits, setEdits] = createSignal<Partial<Record<MeterSettingField, string>>>({});
+  const draft = (field: MeterSettingField) => edits()[field] ?? draftOf(props.settings[field]);
+  const edit = (field: MeterSettingField) => (value: string) => setEdits((current) => ({ ...current, [field]: value }));
+  const tenantAllowance = () => draft('tenantAllowance');
+  const projectAllowance = () => draft('projectAllowance');
+  const projectBurst = () => draft('projectBurst');
+  const projectRefill = () => draft('projectRefillPerSecond');
+  const platformRate = () => draft('platformRatePerSecond');
+  const setTenantAllowance = edit('tenantAllowance');
+  const setProjectAllowance = edit('projectAllowance');
+  const setProjectBurst = edit('projectBurst');
+  const setProjectRefill = edit('projectRefillPerSecond');
+  const setPlatformRate = edit('platformRatePerSecond');
 
   const parsed = () => ({
     tenantAllowance: parseAllowance(tenantAllowance()),
@@ -471,27 +478,21 @@ function MeterAllowancesCard(props: { settings: PlatformMeterSettings }) {
     platformRatePerSecond: parseRate(platformRate()),
   });
   const invalid = () => Object.values(parsed()).some((value) => value === undefined);
-  const dirty = () => {
+  const changed = () => {
     const next = parsed();
-    return (
-      next.tenantAllowance !== props.settings.tenantAllowance ||
-      next.projectAllowance !== props.settings.projectAllowance ||
-      next.projectBurst !== props.settings.projectBurst ||
-      next.projectRefillPerSecond !== props.settings.projectRefillPerSecond ||
-      next.platformRatePerSecond !== props.settings.platformRatePerSecond
+    return Object.fromEntries(
+      (Object.keys(edits()) as MeterSettingField[])
+        .filter((field) => next[field] !== props.settings[field])
+        .map((field) => [field, next[field]])
     );
   };
+  const dirty = () => Object.keys(changed()).length > 0;
 
   async function save() {
     if (invalid()) return;
     try {
-      const next = parsed();
-      const changed = Object.fromEntries(
-        (Object.keys(next) as (keyof typeof next)[])
-          .filter((key) => next[key] !== props.settings[key])
-          .map((key) => [key, next[key]])
-      );
-      await update.mutateAsync({ meter: props.settings.meter, update: changed });
+      await update.mutateAsync({ meter: props.settings.meter, update: changed() });
+      setEdits({});
       toast.success('Allowances updated');
     } catch {
       toast.error('Failed to save allowances');
@@ -591,19 +592,19 @@ function parseAllowance(draft: string): number | null | undefined {
   const trimmed = draft.trim();
   if (trimmed === '') return null;
   const value = Number(trimmed);
-  return Number.isInteger(value) && value >= 0 ? value : undefined;
+  return Number.isInteger(value) && value >= 0 && value <= 2_147_483_647 ? value : undefined;
 }
 
 function parseBurst(draft: string): number | null | undefined {
   if (draft.trim() === '') return null;
   const value = Number(draft.trim());
-  return Number.isInteger(value) && value >= 1 ? value : undefined;
+  return Number.isInteger(value) && value >= 1 && value <= 1_000_000 ? value : undefined;
 }
 
 function parseRate(draft: string): number | null | undefined {
   if (draft.trim() === '') return null;
   const value = Number(draft.trim());
-  return Number.isFinite(value) && value > 0 ? value : undefined;
+  return value >= 0.001 && value <= 1_000_000 ? value : undefined;
 }
 
 function SectionCard(props: {

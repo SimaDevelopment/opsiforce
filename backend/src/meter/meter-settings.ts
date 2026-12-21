@@ -65,6 +65,12 @@ export function assertTenantSettingKey(key: string): MeterSettingKey {
 
 const MAX_ALLOWANCE = 2_147_483_647;
 
+const MAX_BURST = 1_000_000;
+
+const MIN_RATE_PER_SECOND = 0.001;
+
+const MAX_RATE_PER_SECOND = 1_000_000;
+
 function isAllowance(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_ALLOWANCE;
 }
@@ -79,11 +85,15 @@ export function assertSettingValue(key: MeterSettingKey, value: unknown): number
     );
   }
   if (kind === 'count') {
-    if (typeof value === 'number' && Number.isInteger(value) && value >= 1) return value;
-    throw new BadRequestException(`${key} must be a whole number of 1 or more, or null for no limit`);
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_BURST) return value;
+    throw new BadRequestException(
+      `${key} must be a whole number from 1 to ${MAX_BURST.toLocaleString('en-US')}, or null for no limit`
+    );
   }
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
-  throw new BadRequestException(`${key} must be a number above 0, or null for no limit`);
+  if (typeof value === 'number' && value >= MIN_RATE_PER_SECOND && value <= MAX_RATE_PER_SECOND) return value;
+  throw new BadRequestException(
+    `${key} must be a number from ${MIN_RATE_PER_SECOND} to ${MAX_RATE_PER_SECOND.toLocaleString('en-US')}, or null for no limit`
+  );
 }
 
 export function assertProjectAllowance(value: unknown): number {
