@@ -2,10 +2,7 @@ import type { JSX } from 'solid-js';
 import { useNavigate } from '@tanstack/solid-router';
 import { openChatNextTime } from '~/components/project/use-opencode-connection';
 import { cn } from '~/lib/cn';
-
-function isPlainClick(event: MouseEvent): boolean {
-  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-}
+import { isPlainClick } from '~/lib/plain-click';
 
 export function projectEnvironmentHref(projectId: string, projectEnvironmentId: string): string {
   return projectEnvironmentId === projectId

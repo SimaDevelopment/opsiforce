@@ -363,11 +363,13 @@ describe('a Custom service reached through the Gate', () => {
             projectId: consumer.projectId,
             projectEnvironmentId: consumer.projectEnvironmentId,
             projectConfiguration: { boardIds: ['b1'] },
+            owner: null,
           },
           {
             projectId: other.projectId,
             projectEnvironmentId: other.projectEnvironmentId,
             projectConfiguration: { boardIds: ['b2'] },
+            owner: null,
           },
         ])
       );

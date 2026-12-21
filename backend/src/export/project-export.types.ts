@@ -116,6 +116,7 @@ export interface ExportManifest {
   resources: ExportManifestResources;
   appDetails: ExportManifestAppDetails | null;
   schedules: ExportManifestSchedule[];
+  ownerOnly?: true;
   /** Workspace entries owned by someone other than the exporting backend; zip entries carry modes only. */
   owners?: ExportManifestOwner[];
   stamp: ExportManifestStamp;

@@ -10,6 +10,7 @@ import type { ServiceSkillAudience } from '../../delivery/service-skill-source';
 import { SkillDeliveryService } from '../../delivery/skill-delivery.service';
 import type { ProjectViewer } from '../../project/project-access';
 import { ConfigurationWriteCheck, type WriteRefusal } from '../access/configuration-write-check';
+import { makeOwnerOnly } from '../access/owner-only';
 import { ProjectConfigurationSaveHooks } from '../configuration/project-configuration-save-hooks';
 import type { ConfigurationValues } from '../configuration/configuration-values';
 import { withNewListItemIds } from '../configuration/form-save';
@@ -17,6 +18,7 @@ import {
   ProjectConfigurationStore,
   type ProjectConfigurationStart,
 } from '../configuration/project-configuration.store';
+import type { Transaction } from '../configuration/transaction';
 import { ServiceAvailability } from '../configuration/service-availability';
 import { profileIdAt, serviceSettingsCarriedBy } from '../knowledge/service-skill.repository';
 import { servableOrNone } from '../registry/custom-service-catalog';
@@ -32,6 +34,19 @@ interface Creator {
   writer: ProjectViewer;
   projectId: string;
   environment: string;
+}
+
+interface NewProject {
+  kind: string | null;
+  creator: Creator | null;
+}
+
+type PersonalStart = { lockFirst?: (tx: Transaction) => Promise<void> } | 'left-out';
+
+function personalStartOf({ kind, creator }: NewProject): PersonalStart {
+  if (kind !== null) return {};
+  if (!creator) return 'left-out';
+  return { lockFirst: (tx) => makeOwnerOnly(tx, creator.projectId, creator.writer.userId) };
 }
 
 export const AGENT_SERVICE_SETTINGS_NOT_ALLOWED = 'agent-service-settings-not-allowed';
@@ -122,10 +137,19 @@ export class ConfigurationsAtCreate {
   }
 
   async startConfigurations(projectEnvironmentId: string): Promise<void> {
-    const creator = await this.creatorOf(projectEnvironmentId);
+    const project = await this.newProjectOf(projectEnvironmentId);
+    if (!project) return;
+    const { creator } = project;
     for (const starting of await this.startingConfigurationsOf(projectEnvironmentId)) {
       if (creator && !(await this.allowsCreator(creator, projectEnvironmentId, starting))) continue;
-      await this.projectConfigurationStore.startWith(starting.service, projectEnvironmentId, starting.start);
+      const personal = starting.service.mode === 'personal' ? personalStartOf(project) : {};
+      if (personal === 'left-out') continue;
+      await this.projectConfigurationStore.startWith(
+        starting.service,
+        projectEnvironmentId,
+        starting.start,
+        personal.lockFirst
+      );
     }
   }
 
@@ -143,25 +167,30 @@ export class ConfigurationsAtCreate {
     return refusal === null;
   }
 
-  private async creatorOf(projectEnvironmentId: string): Promise<Creator | null> {
+  private async newProjectOf(projectEnvironmentId: string): Promise<NewProject | null> {
     const [row] = await db
       .select({
         projectId: projects.id,
         tenantId: projects.tenantId,
         createdBy: projects.createdBy,
+        kind: projects.kind,
         environment: environments.slug,
       })
       .from(projectEnvironments)
       .innerJoin(projects, eq(projects.id, projectEnvironments.projectId))
       .leftJoin(environments, eq(environments.id, projectEnvironments.environmentId))
       .where(eq(projectEnvironments.id, projectEnvironmentId));
-    if (!row?.createdBy || !row.tenantId) return null;
-    if ((await governedByExternalServiceAmong([row.projectId])).has(row.projectId)) return null;
-    return {
-      writer: { tenantId: row.tenantId, userId: row.createdBy },
-      projectId: row.projectId,
-      environment: row.environment ?? 'default',
-    };
+    if (!row) return null;
+    const governed = (await governedByExternalServiceAmong([row.projectId])).has(row.projectId);
+    const creator =
+      row.createdBy && row.tenantId && !governed
+        ? {
+            writer: { tenantId: row.tenantId, userId: row.createdBy },
+            projectId: row.projectId,
+            environment: row.environment ?? 'default',
+          }
+        : null;
+    return { kind: row.kind, creator };
   }
 
   async announceStartedConfigurations(projectEnvironmentId: string): Promise<void> {

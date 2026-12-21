@@ -18,6 +18,7 @@ import { Spinner } from '~/components/ui/spinner';
 import { PaneStrip } from '~/components/ui/pane-strip';
 import { Bot, Cable, ChevronLeft, Files, KeyRound, MessageSquare, Rocket } from '~/components/icons';
 import { DevelopmentConfigurationDialog } from '~/components/external-service/development-configuration-dialog';
+import { useOAuthOutcome } from '~/components/external-service-form/oauth-return';
 import { PublishServiceDialog } from '~/components/external-service/publish-service-dialog';
 import { ProjectTitleLabel } from '~/components/project/project-header';
 import type { InitialPrompt } from '~/components/project/use-opencode-connection';
@@ -53,6 +54,7 @@ export function BuilderPage(props: {
   onConfigurationLinkClosed?: () => void;
 }) {
   const navigate = useNavigate();
+  useOAuthOutcome();
   const chat = useBuilderChatFor(() => props.subject);
   createDocumentTitle(() => chat.data && `${subjectLabel(chat.data.subject)} · ${builderLabel(props.subject.type)}`);
   const refresh = useRefreshBuilderSubject();

@@ -85,6 +85,23 @@ describe("the External Service Builder package", () => {
     assert.throws(() => accessSync(path.join(app, "handlers.ts")))
   })
 
+  it("lays a Personal service over the template: one secret in the User form, credentials read from it, an OAuth field to swap in", async () => {
+    const variant = path.join(packageRoot, "template-variants", "personal", "app")
+    const manifest = readJson(path.join(variant, "service.json"))
+    const upstreams = readFileSync(path.join(variant, "src", "upstreams.ts"), "utf8")
+
+    assert.deepEqual((await readdir(variant)).toSorted(), ["service.json", "service.types.ts", "src", "test"])
+    assert.equal(manifest.mode, "personal")
+    assert.deepEqual(
+      manifest.userForm.map((field) => field.type),
+      ["secret"],
+    )
+    assert.match(readFileSync(path.join(variant, "service.types.ts"), "utf8"), /^export type UserConfiguration = \{$/m)
+    assert.match(upstreams, /credentials: \(\{ userConfiguration \}\)/)
+    assert.match(upstreams, /^\/\/ .*"type": "oauth"/m)
+    assert.match(readFileSync(path.join(variant, "test", "service.test.ts"), "utf8"), /userConfiguration: \{ apiToken:/)
+  })
+
   it("lays upstreams, groups, tests, the Service skill and a README", async () => {
     for (const file of ["src/upstreams.ts", "test/service.test.ts", "SKILL.md", "README.md"]) {
       accessSync(path.join(app, file))

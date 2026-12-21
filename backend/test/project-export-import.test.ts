@@ -19,7 +19,10 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import archiver from 'archiver';
 import type { Job } from 'bullmq';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { db } from '../db';
+import { projects } from '../db/schema';
 import { DEFAULT_AGENT_NAME } from '../src/agent/agent.types';
 import { ProjectExportProcessor } from '../src/export/project-export.processor';
 import { ProjectExportService } from '../src/export/project-export.service';
@@ -80,9 +83,10 @@ async function exportProject(prepare: (workspace: string) => Promise<void>): Pro
   return artifact;
 }
 
-async function runExport(prepare: (workspace: string) => Promise<void>) {
+async function runExport(prepare: (workspace: string) => Promise<void>, lock?: (projectId: string) => Promise<void>) {
   const config = harness.moduleRef.get(ConfigService);
   const projectId = await projectWith(prepare);
+  await lock?.(projectId);
 
   const events = harness.fakes.projectEvents as never;
   const exports = new ProjectExportService(config, events, new FakeQueue() as never);
@@ -123,6 +127,31 @@ async function importInto(archive: string): Promise<string> {
   const target = await mkdtemp(path.join(scratch, 'imported-'));
   await harness.projectImports.unpack(archive, target, async () => {});
   return target;
+}
+
+async function ownerOnlyUserOf(projectId: string): Promise<string | null> {
+  const [row] = await db.select({ owner: projects.ownerOnlyUserId }).from(projects).where(eq(projects.id, projectId));
+  return row?.owner ?? null;
+}
+
+function lockedTo(owner: string) {
+  return async (projectId: string) => {
+    await db.update(projects).set({ ownerOnlyUserId: owner }).where(eq(projects.id, projectId));
+  };
+}
+
+async function importAs(userId: string, archive: string): Promise<string> {
+  const { projectId } = await harness.projectImports.startImport({
+    tenantId,
+    workspaceId: null,
+    folderId: null,
+    userId,
+    canManageWorkspaces: false,
+    titleOverride: null,
+    timezone: 'UTC',
+    uploadPath: archive,
+  });
+  return projectId;
 }
 
 type HandmadeEntry = { name: string; content?: string; symlinkTo?: string };
@@ -203,6 +232,24 @@ describe('Project Export and Import', () => {
     expect((await stat(path.join(imported, 'pg_logical/snapshots'))).isDirectory()).toBe(true);
     expect(await readFile(path.join(imported, 'PG_VERSION'), 'utf8')).toBe('17\n');
     expect(await modeOf(imported)).toBe(0o700);
+  });
+
+  it('carry the Owner-only lock to whoever imports the export', async () => {
+    const owner = await createUserRow();
+    const importer = await createUserRow();
+    const { artifact } = await runExport(async () => {}, lockedTo(owner));
+
+    const imported = await importAs(importer, artifact);
+
+    expect(await ownerOnlyUserOf(imported)).toBe(importer);
+  });
+
+  it('import an export without the Owner-only flag open, as before', async () => {
+    const { artifact } = await runExport(async () => {});
+
+    const imported = await importAs(await createUserRow(), artifact);
+
+    expect(await ownerOnlyUserOf(imported)).toBeNull();
   });
 
   it('fail an Export with the folder that holds its own git repository named in the error', async () => {

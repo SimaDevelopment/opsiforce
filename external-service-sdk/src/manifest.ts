@@ -9,6 +9,10 @@ export const manifestLimits = {
   maxIconBytes: 32 * 1024,
 } as const;
 
+export const serviceModes = ['shared', 'personal'] as const;
+
+export type ServiceMode = (typeof serviceModes)[number];
+
 export const eventTypeSchema = z
   .string()
   .max(100)
@@ -56,10 +60,12 @@ export const serviceManifestSchema = z
           'icon must be a relative path to an .svg file in the service folder'
         )
         .optional(),
+      mode: z.enum(serviceModes).optional(),
       inbound: z.boolean().optional(),
       connectedByDefault: z.boolean().optional(),
       serviceForm: formSchema.optional(),
       projectForm: formSchema.optional(),
+      userForm: formSchema.optional(),
       events: z.record(eventTypeSchema, eventSchema).optional(),
     },
     {
@@ -71,6 +77,10 @@ export const serviceManifestSchema = z
 
 export type ServiceManifest = z.infer<typeof serviceManifestSchema>;
 export type ServiceEvent = z.infer<typeof eventSchema>;
+
+export function serviceModeOf(manifest: Pick<ServiceManifest, 'mode'>): ServiceMode {
+  return manifest.mode ?? 'shared';
+}
 
 export function manifestSdkOf(input: unknown): unknown {
   return typeof input === 'object' && input !== null ? (input as { sdk?: unknown }).sdk : undefined;

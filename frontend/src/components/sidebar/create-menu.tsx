@@ -1,13 +1,15 @@
 import { For, Show, type JSX } from 'solid-js';
+import { useNavigate } from '@tanstack/solid-router';
 import { type Agent } from '~/api/client';
 import { useReachedLimit } from '~/api/limits';
+import { useAgentAccounts, type AgentAccount } from '~/api/your-accounts';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
 } from '~/components/ui/dropdown-menu';
-import { Boxes, Bot, FolderPlus, Package } from '~/components/icons';
+import { Boxes, Bot, FolderPlus, Lock, Package, Plug } from '~/components/icons';
 import { FOLDER_DESCRIPTION } from '~/components/folder-dialog';
 import { ScrollShadow } from '~/components/ui/scroll-shadow';
 import { cn } from '~/lib/cn';
@@ -26,6 +28,9 @@ export function CreateMenu(props: {
 }) {
   const canCreateProject = () => props.canCreateProject ?? true;
   const reachedLimit = useReachedLimit('projects');
+  const agentAccounts = useAgentAccounts();
+  const accountsOf = (agentId: string) =>
+    agentAccounts.data?.find((entry) => entry.agentId === agentId)?.accounts ?? [];
   const hasSecondary = () => !!props.canCreateWorkspace || !!props.onOpenCreateFolder || !!props.canImport;
 
   return (
@@ -48,13 +53,19 @@ export function CreateMenu(props: {
             <ScrollShadow class="max-h-[min(22rem,50vh)]" label="Agents">
               <For each={props.agents}>
                 {(agent) => (
-                  <RichMenuItem
-                    icon={<Bot class="w-4 h-4" />}
-                    title={agent.displayName ?? agent.name}
-                    description={agent.description ?? 'Start a new project with this agent.'}
-                    disabled={props.disabled || reachedLimit() !== null}
-                    onSelect={() => props.onCreateProject(agent.id)}
-                  />
+                  <>
+                    <RichMenuItem
+                      icon={<Bot class="w-4 h-4" />}
+                      title={agent.displayName ?? agent.name}
+                      description={agent.description ?? 'Start a new project with this agent.'}
+                      note={accountsOf(agent.id).length > 0 ? 'Projects from this Agent open only for you' : undefined}
+                      disabled={props.disabled || reachedLimit() !== null}
+                      onSelect={() => props.onCreateProject(agent.id)}
+                    />
+                    <For each={accountsOf(agent.id).filter((account) => account.status !== 'connected')}>
+                      {(account) => <ConnectAccountItem account={account} />}
+                    </For>
+                  </>
                 )}
               </For>
             </ScrollShadow>
@@ -106,10 +117,25 @@ function MenuDividerLabel(props: { children: JSX.Element; class?: string }) {
   );
 }
 
+function ConnectAccountItem(props: { account: AgentAccount }) {
+  const navigate = useNavigate();
+  return (
+    <DropdownMenuItem
+      class="ml-6.5 gap-2 py-1 text-xs"
+      onSelect={() => void navigate({ to: '/accounts', search: { service: props.account.serviceId } })}
+    >
+      <Plug class="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span class="font-medium text-foreground">Connect your account</span>
+      <span class="truncate text-muted-foreground">{props.account.displayName}</span>
+    </DropdownMenuItem>
+  );
+}
+
 function RichMenuItem(props: {
   icon: JSX.Element;
   title: string;
   description: string;
+  note?: string;
   compact?: boolean;
   disabled?: boolean;
   onSelect: () => void;
@@ -126,6 +152,14 @@ function RichMenuItem(props: {
           {props.title}
         </span>
         <span class="line-clamp-2 text-xs leading-snug text-muted-foreground">{props.description}</span>
+        <Show when={props.note}>
+          {(note) => (
+            <span class="flex items-center gap-1 text-xs leading-snug text-muted-foreground">
+              <Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
+              {note()}
+            </span>
+          )}
+        </Show>
       </span>
     </DropdownMenuItem>
   );

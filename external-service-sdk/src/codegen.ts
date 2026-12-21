@@ -57,6 +57,8 @@ function fieldValueType(field: ValueField): string {
       return 'Record<string, string>';
     case 'users':
       return 'UserSelection';
+    case 'oauth':
+      return 'OAuthConnection';
     case 'list':
       return `Array<${formType(field.item, true)}>`;
   }

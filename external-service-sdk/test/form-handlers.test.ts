@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { allowAll, route, Secret, upstream } from '@opsiforce/external-service-sdk';
+import {
+  allowAll,
+  defineService,
+  route,
+  Secret,
+  upstream,
+  type ServiceDefinition,
+} from '@opsiforce/external-service-sdk';
 import { mintCallerIdentity, type CallerIdentity } from '@opsiforce/external-service-sdk/server';
 import { testGatewayKey, testService, testServiceCaller } from '@opsiforce/external-service-sdk/testing';
 
-import { definedWith, privateKey, projectConfiguration, refusalSeen, serviceConfiguration } from './support/github.ts';
+import {
+  definedWith,
+  githubManifest,
+  privateKey,
+  projectConfiguration,
+  refusalSeen,
+  serviceConfiguration,
+} from './support/github.ts';
 
 function revealed(value: unknown): unknown {
   if (value instanceof Secret) return { secret: value.reveal() };
@@ -388,6 +402,148 @@ test('onProjectConfigurationSaved names one ProjectEnvironment', async () => {
 
   const seen = await refusalSeen(
     await kit.fetch('/.well-known/opsiforce/hooks/onProjectConfigurationSaved', {
+      method: 'POST',
+      headers: asPlatform(),
+      body: JSON.stringify({ previous: null, current: null }),
+    })
+  );
+
+  assert.equal(seen.status, 404);
+});
+
+function personalWith(definition: Partial<Omit<ServiceDefinition, 'routes'>>) {
+  return defineService({
+    manifest: {
+      ...githubManifest(),
+      mode: 'personal',
+      userForm: [
+        { key: 'workspace', type: 'select', label: 'Workspace', options: { call: 'workspaces' } },
+        { key: 'personalToken', type: 'secret', label: 'Your token', required: true },
+        { key: 'testToken', type: 'button', label: 'Test your token', call: 'testToken' },
+      ],
+    },
+    routes: [],
+    ...definition,
+  });
+}
+
+const personCaller = { kind: 'platform', tenantId: 'tenant_test', user: 'user_ada' } as const;
+
+test('a User-form button sees the person’s draft beside the saved Service configuration, outside any Project', async () => {
+  const seen: unknown[] = [];
+  const kit = testService(
+    personalWith({
+      buttons: {
+        testToken: (draft, ctx) => {
+          seen.push(
+            revealed({
+              draft,
+              form: ctx.form,
+              user: ctx.user,
+              serviceConfiguration: ctx.serviceConfiguration,
+              projectConfiguration: ctx.projectConfiguration,
+            })
+          );
+          return { message: 'Your token works', level: 'success' };
+        },
+      },
+    }),
+    { serviceConfiguration, projectConfiguration }
+  );
+
+  const answer = await kit.fetch('/.well-known/opsiforce/buttons/testToken', {
+    method: 'POST',
+    headers: asPlatform(personCaller),
+    body: JSON.stringify({ form: 'userForm', values: { personalToken: 'typed-personal-token' } }),
+  });
+
+  assert.equal(answer.status, 200);
+  assert.deepEqual(await answer.json(), { message: 'Your token works', level: 'success' });
+  assert.deepEqual(seen, [
+    {
+      draft: { form: 'userForm', values: { personalToken: { secret: 'typed-personal-token' } } },
+      form: 'userForm',
+      user: 'user_ada',
+      serviceConfiguration: { appId: '1', privateKey: { secret: privateKey } },
+      projectConfiguration: null,
+    },
+  ]);
+});
+
+test('a User-form call names the person whose form it is', async () => {
+  let ran = false;
+  const kit = testService(
+    personalWith({
+      options: {
+        workspaces: () => {
+          ran = true;
+          return [];
+        },
+      },
+    }),
+    { serviceConfiguration, projectConfiguration }
+  );
+
+  const seen = await refusalSeen(
+    await kit.fetch('/.well-known/opsiforce/options/workspaces', {
+      method: 'POST',
+      headers: asPlatform(),
+      body: JSON.stringify({ form: 'userForm', values: {} }),
+    })
+  );
+
+  assert.equal(seen.status, 404);
+  assert.equal(seen.outcome, 'not supported');
+  assert.equal(ran, false);
+});
+
+test('onUserConfigurationSaved gets the person’s change with secrets wrapped, a removal as current null', async () => {
+  const seen: unknown[] = [];
+  const kit = testService(
+    personalWith({
+      hooks: {
+        onUserConfigurationSaved: (change, ctx) => {
+          seen.push(revealed({ change, form: ctx.form, user: ctx.user, caller: ctx.caller }));
+        },
+      },
+    }),
+    { serviceConfiguration, projectConfiguration }
+  );
+
+  const saved = await kit.fetch('/.well-known/opsiforce/hooks/onUserConfigurationSaved', {
+    method: 'POST',
+    headers: asPlatform(personCaller),
+    body: JSON.stringify({ previous: null, current: { personalToken: 'new-personal-token' } }),
+  });
+  const removed = await kit.fetch('/.well-known/opsiforce/hooks/onUserConfigurationSaved', {
+    method: 'POST',
+    headers: asPlatform(personCaller),
+    body: JSON.stringify({ previous: { personalToken: 'new-personal-token' }, current: null }),
+  });
+
+  assert.equal(saved.status, 204);
+  assert.equal(removed.status, 204);
+  assert.deepEqual(seen, [
+    {
+      change: { previous: null, current: { personalToken: { secret: 'new-personal-token' } } },
+      form: 'userForm',
+      user: 'user_ada',
+      caller: personCaller,
+    },
+    {
+      change: { previous: { personalToken: { secret: 'new-personal-token' } }, current: null },
+      form: 'userForm',
+      user: 'user_ada',
+      caller: personCaller,
+    },
+  ]);
+});
+
+test('onUserConfigurationSaved names one person', async () => {
+  const kit = testService(personalWith({}), { serviceConfiguration, projectConfiguration });
+
+  const seen = await refusalSeen(
+    await kit.fetch('/.well-known/opsiforce/hooks/onUserConfigurationSaved', {
       method: 'POST',
       headers: asPlatform(),
       body: JSON.stringify({ previous: null, current: null }),

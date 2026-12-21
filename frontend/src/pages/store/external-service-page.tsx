@@ -18,7 +18,9 @@ import {
   isUncallableCustomServiceView,
   useOperatorService,
   useTenantService,
+  startServiceConnection,
   useDiscardServiceConfigurationHook,
+  useForgetServiceConnection,
   useRetryServiceConfigurationHook,
   useRotateServiceConfiguration,
   useSaveServiceConfiguration,
@@ -42,6 +44,7 @@ import { DuplicateServiceDialog, ExportServiceDialog } from '~/components/extern
 import { SdkBadge, UpgradeSdkButton } from '~/components/external-service/sdk-badge';
 import { canManageExternalService, canSeeExternalServices } from '~/components/external-service/service-access';
 import { DeleteServiceDialog, DisableServiceDialog } from '~/components/external-service/service-lifecycle-dialogs';
+import { YourAccountSection } from '~/components/external-service/your-account-card';
 import { ChangeMark, NeedsSetupBadge, ServiceIcon } from '~/components/external-service/service-marks';
 import {
   ConfigurationFooter,
@@ -52,6 +55,7 @@ import {
 import { ReadOnlyNotice, ServiceFormFields } from '~/components/external-service-form/form-renderer';
 import type { FormContext } from '~/components/external-service-form/form-context';
 import { storedOrDefaults } from '~/components/external-service-form/form-values';
+import { signInAtProvider, useOAuthOutcome } from '~/components/external-service-form/oauth-return';
 import { HookFailureNotice } from '~/components/external-service-form/save-notices';
 import { EnvironmentList, EnvironmentSplit, type EnvironmentRowStatus } from '~/components/store/environment-list';
 import { StorePageHeader } from '~/components/store/store-page';
@@ -63,6 +67,7 @@ import {
   OriginBadge,
   RowList,
   SectionTitle,
+  ServiceModeBadge,
 } from '~/components/store/store-list';
 import { Button } from '~/components/ui/button';
 import { Spinner } from '~/components/ui/spinner';
@@ -205,6 +210,7 @@ export function ExternalServicePage(props: {
     [operatorView, tenantView].some((query) => query.isError && !isNotFound(query.error));
   const allowed = () => permissions.data === undefined || canSeeExternalServices(hasPermission);
   createDocumentTitle(() => model()?.displayName);
+  useOAuthOutcome();
 
   return (
     <div class="h-full overflow-y-auto bg-background">
@@ -400,6 +406,7 @@ function ServiceHeader(props: { service: ServicePageModel; editable: OperatorSer
         badges={
           <>
             <OriginBadge origin={props.service.origin} />
+            <ServiceModeBadge mode={props.service.mode} />
             <Show when={props.service.defaultEnvironment}>
               {(environment) => (
                 <Badge variant="success" class="font-medium">
@@ -627,6 +634,10 @@ function OverviewTab(props: {
         editable={choosesUsers()}
       />
 
+      <Show when={props.service.mode === 'personal'}>
+        <YourAccountSection serviceId={props.service.id} />
+      </Show>
+
       <Show when={props.canManage && props.service.origin === 'custom'}>
         <ConnectedProjects serviceId={props.service.id} serviceName={props.service.displayName} />
       </Show>
@@ -767,10 +778,12 @@ function ServiceConfigurationTab(props: { view: OperatorServiceView }) {
     () => props.view.id,
     () => props.view.origin
   );
+  const forgetConnection = useForgetServiceConnection(() => props.view.id);
   const edits = createConfigurationEdits(
     untrack(() => props.view),
     {
       rotate: (target) => rotate.mutateAsync(target),
+      forgetConnection: (fieldKey) => forgetConnection.mutateAsync(fieldKey),
       retry: () => retry.mutateAsync(undefined),
       discard: () => discard.mutateAsync(undefined),
     }
@@ -819,6 +832,14 @@ function ServiceConfigurationEditor(props: {
       callServiceForm(props.view, route, name, { values: configuration.draftValues(), ...request }),
     revealed: props.edits.revealed,
     rotate: props.edits.rotate,
+    oauth:
+      props.view.origin === 'custom'
+        ? {
+            connect: (fieldKey) =>
+              signInAtProvider((returnTo) => startServiceConnection(props.view.id, fieldKey, returnTo)),
+            remove: props.edits.forgetConnection,
+          }
+        : undefined,
   };
 
   return (

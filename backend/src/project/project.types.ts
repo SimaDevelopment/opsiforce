@@ -117,6 +117,7 @@ export interface ProjectResponse {
   createdByName: string | null;
   createdByProjectId: string | null;
   kind: ProjectKind | null;
+  ownerOnlyUserId: string | null;
   importedAgent: string | null;
   directory: string;
   status: ProjectStatus;

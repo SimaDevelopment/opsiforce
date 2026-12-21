@@ -1,5 +1,5 @@
 import { createMutation, useQueryClient } from '@tanstack/solid-query';
-import type { ServiceManifest } from '@opsiforce/external-service-sdk/forms';
+import type { ServiceManifest, ServiceMode } from '@opsiforce/external-service-sdk/forms';
 import { createAppQuery } from '~/lib/create-app-query';
 import { api } from './client';
 
@@ -18,6 +18,7 @@ export interface ExternalServiceSummary {
   id: string;
   slug: string;
   origin: ExternalServiceOrigin;
+  mode: ServiceMode;
   displayName: string;
   description: string;
   icon: string | null;
@@ -121,6 +122,11 @@ export type TenantServiceEntry = TenantServiceView | CustomServiceSummary;
 export interface NewCustomService {
   name: string;
   slug: string;
+  mode: ServiceMode;
+}
+
+export interface ServiceModeOptions {
+  personal: { available: boolean; sdkVersion: string };
 }
 
 export const SERVICE_SLUG_MAX_LENGTH = 31;
@@ -283,6 +289,23 @@ export function useRotateServiceConfiguration(id: () => string, origin: () => Ex
   );
 }
 
+export function startServiceConnection(
+  id: string,
+  fieldKey: string,
+  returnTo: string
+): Promise<{ authorizeUrl: string }> {
+  return api.post<{ authorizeUrl: string }>(
+    `${TENANT_SERVICES}/${id}/configuration/oauth/${encodeURIComponent(fieldKey)}/start`,
+    { returnTo }
+  );
+}
+
+export function useForgetServiceConnection(id: () => string) {
+  return useServiceViewMutation((fieldKey: string) =>
+    api.delete<OperatorServiceView>(`${TENANT_SERVICES}/${id()}/configuration/oauth/${encodeURIComponent(fieldKey)}`)
+  );
+}
+
 export function useRetryServiceConfigurationHook(id: () => string, origin: () => ExternalServiceOrigin) {
   return useServiceViewMutation(() =>
     api.post<OperatorServiceView>(`${configurationPath(id(), origin())}/hook/retry`, {})
@@ -362,6 +385,23 @@ export function useRotateDevelopmentConfiguration(id: () => string) {
   );
 }
 
+export function startDevelopmentConnection(
+  id: string,
+  fieldKey: string,
+  returnTo: string
+): Promise<{ authorizeUrl: string }> {
+  return api.post<{ authorizeUrl: string }>(
+    `${developmentPath(id)}/configuration/oauth/${encodeURIComponent(fieldKey)}/start`,
+    { returnTo }
+  );
+}
+
+export function useForgetDevelopmentConnection(id: () => string) {
+  return useDevelopmentMutation(id, (fieldKey: string) =>
+    api.delete<DevelopmentServiceView>(`${developmentPath(id())}/configuration/oauth/${encodeURIComponent(fieldKey)}`)
+  );
+}
+
 export function useRetryDevelopmentConfigurationHook(id: () => string) {
   return useDevelopmentMutation(id, (_: undefined) =>
     api.post<DevelopmentServiceView>(`${developmentPath(id())}/configuration/hook/retry`, {})
@@ -378,6 +418,14 @@ export function useCopyProductionToDevelopment(id: () => string) {
   return useDevelopmentMutation(id, (_: undefined) =>
     api.post<DevelopmentServiceView>(`${developmentPath(id())}/configuration/copy-from-production`, {})
   );
+}
+
+export function useServiceModeOptions(enabled: () => boolean) {
+  return createAppQuery(() => ({
+    queryKey: [...externalServiceViewKeys.all, 'tenant', 'new'] as const,
+    queryFn: () => api.get<ServiceModeOptions>(`${TENANT_SERVICES}/new`),
+    enabled: enabled(),
+  }));
 }
 
 export function useCreateCustomService() {

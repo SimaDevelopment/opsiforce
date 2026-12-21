@@ -37,6 +37,9 @@ function serviceStatus(service: ProjectServiceSummary): ServiceStatus {
   }
   if (service.state === 'available')
     return { label: 'Available · Click to enable', icon: Plug, tone: 'text-muted-foreground' };
+  if (service.reconnectRequired) {
+    return { label: 'Reconnect required', icon: AlertTriangle, tone: 'of-ink of-tone-needs-you' };
+  }
   if (needsAttention(service.configuration)) {
     return { label: 'Needs attention', icon: AlertTriangle, tone: 'of-ink of-tone-needs-you' };
   }
@@ -102,7 +105,9 @@ export function ExternalServicesButton(props: {
   const [openServiceId, setOpenServiceId] = createSignal<string | null>(null);
   const canManageAgents = () => hasPermission('can_manage_agents');
   const attentionCount = () =>
-    services().filter((service) => service.allowed && needsAttention(service.configuration)).length;
+    services().filter(
+      (service) => service.allowed && (service.reconnectRequired || needsAttention(service.configuration))
+    ).length;
   const names = () =>
     services()
       .filter((service) => service.state === 'enabled')

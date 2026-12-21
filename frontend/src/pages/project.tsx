@@ -2,10 +2,10 @@ import { Show, createEffect, createMemo, createSignal, on, onCleanup, untrack, t
 import { useQueryClient } from '@tanstack/solid-query';
 import { useNavigate } from '@tanstack/solid-router';
 import { usePermissions } from '~/api/permissions';
-import { markProjectBlocked, onAppServing, onEnvironmentIdle } from '~/api/agent-status';
+import { markProjectBlocked, onAppServing, onEnvironmentIdle, ownerOnlyNameOf } from '~/api/agent-status';
 import { createDesktopSessions } from '~/api/desktops';
 import { ApiError } from '~/api/client';
-import { accessRefusalsOf, projectKeys, useProject, useProjectStatus } from '~/api/projects';
+import { accessRefusalsOf, ownerOnlyRefusalOf, projectKeys, useProject, useProjectStatus } from '~/api/projects';
 import { useProjectEnvironments } from '~/api/environments';
 import { deletionCoversPath } from '~/api/files';
 import {
@@ -62,13 +62,25 @@ export function ProjectView(props: ProjectViewProps) {
   createEffect(
     on(refusals, (blocked) => {
       if (!blocked) return;
-      if (blocked.some((reason) => reason.kind !== 'unavailable')) markProjectBlocked(props.projectId);
+      const ownerOnly = ownerOnlyRefusalOf(blocked);
+      if (ownerOnly) markProjectBlocked(props.projectId, { ownerOnly: ownerOnly.ownerName });
+      else if (blocked.some((reason) => reason.kind !== 'unavailable')) markProjectBlocked(props.projectId);
       const detail = projectKeys.detail(props.projectId);
       qc.removeQueries({
         queryKey: detail,
         predicate: (query) => query.queryKey.length > detail.length,
       });
     })
+  );
+
+  createEffect(
+    on(
+      () => ownerOnlyNameOf(props.projectId),
+      (ownerName, previous) => {
+        if (previous && !ownerName && ownerOnlyRefusalOf(refusals() ?? [])) void project.refetch();
+      },
+      { defer: true }
+    )
   );
 
   return (

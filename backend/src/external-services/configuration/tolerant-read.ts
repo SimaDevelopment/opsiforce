@@ -12,6 +12,7 @@ import {
   itemPrefix,
   sealedSecretOf,
   StoredSecret,
+  storedOAuthConnectionOf,
   withStandIns,
   type ConfigurationValues,
 } from './configuration-values';
@@ -38,6 +39,7 @@ function movedValue(field: ValueField, raw: unknown, storedPath: string): unknow
     const sealed = sealedSecretOf(raw);
     return sealed ? new StoredSecret(sealed, storedPath) : undefined;
   }
+  if (field.type === 'oauth') return storedOAuthConnectionOf(raw, storedPath) ?? undefined;
   if (field.type === 'list' && Array.isArray(raw)) {
     return raw.map((item) =>
       isListItem(item)
@@ -89,6 +91,24 @@ function delivered(form: readonly Field[], values: ConfigurationValues): Configu
     }
   }
   return result;
+}
+
+export function withoutField<Stored extends Record<string, unknown>>(
+  form: readonly Field[],
+  stored: Stored,
+  fieldKey: string
+): Stored {
+  const was = valueFieldsOf(form).find((field) => field.key === fieldKey)?.was ?? null;
+  return Object.fromEntries(Object.entries(stored).filter(([key]) => key !== fieldKey && key !== was)) as Stored;
+}
+
+export function storedConnectionsOf(form: readonly Field[], stored: ConfigurationValues): ConfigurationValues {
+  const moved = movedLevel(form, stored);
+  return Object.fromEntries(
+    valueFieldsOf(form)
+      .filter((field) => field.type === 'oauth' && moved[field.key] !== undefined)
+      .map((field) => [field.key, moved[field.key]])
+  );
 }
 
 export function readTolerantly(form: readonly Field[], stored: ConfigurationValues): TolerantRead {

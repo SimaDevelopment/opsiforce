@@ -23,6 +23,7 @@ import { Skeleton } from '~/components/ui/skeleton';
 import { ProjectAuthDialog } from '~/components/project-auth-dialog';
 import { useJobDock } from '~/components/project/jobs/job-dock-context';
 import { EnvManageRow } from './env-manage-row';
+import { OwnerOnlyAppNotice } from './owner-only-app-notice';
 import { EnvTargetRow } from './env-target-row';
 import { EnvStatusDot } from './env-status-dot';
 import { PublishDialog } from './publish-dialog';
@@ -283,6 +284,7 @@ export function EnvironmentsPopover(props: EnvironmentsPopoverProps) {
               Environments
             </p>
             <p class="mt-1 text-xs text-muted-foreground">{description()}</p>
+            <OwnerOnlyAppNotice projectId={props.projectId} class="mt-2" />
           </div>
 
           <div class="grid max-h-[55vh] grid-cols-[fit-content(12rem)_auto_1fr_auto] gap-x-2 gap-y-0.5 overflow-y-auto p-1.5">

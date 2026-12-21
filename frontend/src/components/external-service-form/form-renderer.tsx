@@ -33,6 +33,7 @@ import {
 } from './form-values';
 import { HelpText } from './help-text';
 import { KeyValueField } from './key-value-field';
+import { OAuthField } from './oauth-field';
 import { SecretField } from './secret-field';
 import { UserPicker } from './user-picker';
 
@@ -328,6 +329,13 @@ function FieldView(props: {
             invalid={!!error()}
           />
         </FieldShell>
+      </Match>
+      <Match when={field.type === 'oauth' && field}>
+        {(oauth) => (
+          <FieldShell id={id} field={field} error={error()}>
+            <OAuthField id={id} field={oauth() as Extract<Field, { type: 'oauth' }>} value={value()} ctx={props.ctx} />
+          </FieldShell>
+        )}
       </Match>
       <Match when={field.type === 'keyValue'}>
         <FieldShell id={id} field={field} error={error()}>

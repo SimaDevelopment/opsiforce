@@ -23,6 +23,7 @@ import { ServiceSkills } from '../knowledge/service-skills';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
 import type { HookFailure } from '../gate/hook-calls';
 import { ConfigurationSaves } from './configuration-saves';
+import { PersonalConnections, type PersonalConnect } from './personal-connections';
 import { isListItem, masked, type ConfigurationValues } from './configuration-values';
 import type { RevealedSecret } from './generated-values';
 import { ProjectConfigurationSaveHooks } from './project-configuration-save-hooks';
@@ -37,6 +38,7 @@ import type { ServiceConfigurationOptions } from '../../store/service-settings-c
 import { rotationTarget } from './rotation';
 import { ServiceConfigurationStore } from './service-configuration.store';
 import { ServiceConsumers } from './service-consumers';
+import { OwnerAccounts } from './owner-accounts';
 import { summaryOf, type ServiceSummary } from './service-views';
 import type { TolerantRead } from './tolerant-read';
 import { serviceWebhookUrl } from './webhook-url';
@@ -60,6 +62,7 @@ export interface ProjectServiceSummary extends ServiceSummary {
   state: ProjectServiceState;
   configuration: ProjectConfigurationState;
   allowed: boolean;
+  reconnectRequired: boolean;
 }
 
 export interface ProjectServiceList {
@@ -69,6 +72,7 @@ export interface ProjectServiceList {
 
 export interface ProjectServiceView extends ServiceSummary {
   state: ProjectServiceState;
+  personalConnect: PersonalConnect | null;
   manifest: Omit<ServiceManifest, 'serviceForm'>;
   projectConfiguration: ProjectConfiguration;
   serviceConfigurationOptions: ServiceConfigurationOptions[];
@@ -188,7 +192,9 @@ export class ProjectServiceViews {
     private readonly config: ConfigService,
     private readonly projectAccess: ProjectAccess,
     private readonly writeCheck: ConfigurationWriteCheck,
-    private readonly configurationDelivery: ConfigurationDelivery
+    private readonly configurationDelivery: ConfigurationDelivery,
+    private readonly personalConnections: PersonalConnections,
+    private readonly ownerAccounts: OwnerAccounts
   ) {}
 
   async list(viewer: ProjectEnvironmentViewer): Promise<ProjectServiceList> {
@@ -207,20 +213,32 @@ export class ProjectServiceViews {
           state: serviceStateOf(configuration, carried.has(service.id)),
           configuration: stateOf(configuration),
           allowed: allowed.has(service.id),
+          reconnectRequired: await this.reconnectRequired(viewer, service, configuration.saved),
         });
       })
     );
     return { agentId, services: services.toSorted(byState) };
   }
 
+  private async reconnectRequired(
+    viewer: ProjectEnvironmentViewer,
+    service: RegisteredService,
+    connected: boolean
+  ): Promise<boolean> {
+    if (service.mode !== 'personal' || !connected) return false;
+    const account = await this.ownerAccounts.ofProject(service, viewer.tenantId, viewer.projectId);
+    return account.owner !== null && account.userConfiguration === null;
+  }
+
   async view(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectServiceView> {
-    await this.reachableProjectEnvironment(viewer);
+    const { userId } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
     return this.viewOf(
       service,
       serviceConfiguration,
       await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId),
       await this.servicesCarriedByAgent(viewer),
+      await this.personalConnectOf(viewer, userId, service),
       await this.saveHooks.failureOf(service, viewer.projectEnvironmentId),
       await this.projectConfigurationStore.takeNotice(service, viewer.projectEnvironmentId)
     );
@@ -230,8 +248,9 @@ export class ProjectServiceViews {
     const { userId, environment } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
     const admit = await this.admissionFor(viewer, userId, environment, service);
+    const lockFirst = await this.personalConnections.admit(this.connectorOf(viewer, userId), service);
     return this.savedView(service, serviceConfiguration, viewer, userId, () =>
-      this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, values, { admit })
+      this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, values, { admit, lockFirst })
     );
   }
 
@@ -239,12 +258,14 @@ export class ProjectServiceViews {
     const { userId, environment } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
     const admit = await this.admissionFor(viewer, userId, environment, service);
+    const lockFirst = await this.personalConnections.admit(this.connectorOf(viewer, userId), service);
     const current = await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId);
     const rotate = rotationTarget(service.manifest.projectForm ?? [], current.values, target);
     return this.savedView(service, serviceConfiguration, viewer, userId, () =>
       this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, storedShapeOf(current), {
         rotate,
         admit,
+        lockFirst,
       })
     );
   }
@@ -273,7 +294,7 @@ export class ProjectServiceViews {
   }
 
   async retryHook(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectServiceView> {
-    await this.reachableProjectEnvironment(viewer);
+    const { userId } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
     const hookFailure = await this.saveHooks.retry(service, viewer.projectEnvironmentId);
     return this.viewOf(
@@ -281,12 +302,13 @@ export class ProjectServiceViews {
       serviceConfiguration,
       await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId),
       await this.servicesCarriedByAgent(viewer),
+      await this.personalConnectOf(viewer, userId, service),
       hookFailure
     );
   }
 
   async discardHook(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectServiceView> {
-    await this.reachableProjectEnvironment(viewer);
+    const { userId } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
     await this.saveHooks.discard(service, viewer.projectEnvironmentId);
     return this.viewOf(
@@ -294,6 +316,7 @@ export class ProjectServiceViews {
       serviceConfiguration,
       await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId),
       await this.servicesCarriedByAgent(viewer),
+      await this.personalConnectOf(viewer, userId, service),
       null
     );
   }
@@ -307,8 +330,9 @@ export class ProjectServiceViews {
   ): Promise<SavedProjectServiceView> {
     const saved = await this.saves.project(service, viewer.projectEnvironmentId, save, savedBy);
     const carried = await this.servicesCarriedByAgent(viewer);
+    const personalConnect = await this.personalConnectOf(viewer, savedBy, service);
     return {
-      ...this.viewOf(service, serviceConfiguration, saved.current, carried, saved.hookFailure),
+      ...this.viewOf(service, serviceConfiguration, saved.current, carried, personalConnect, saved.hookFailure),
       revealed: saved.revealed,
     };
   }
@@ -338,6 +362,18 @@ export class ProjectServiceViews {
     });
   }
 
+  private personalConnectOf(
+    viewer: ProjectEnvironmentViewer,
+    userId: string,
+    service: RegisteredService
+  ): Promise<PersonalConnect | null> {
+    return this.personalConnections.connectOf(this.connectorOf(viewer, userId), service);
+  }
+
+  private connectorOf(viewer: ProjectEnvironmentViewer, userId: string) {
+    return { tenantId: viewer.tenantId, userId, projectId: viewer.projectId };
+  }
+
   async assertCanOpen(viewer: ProjectEnvironmentViewer): Promise<void> {
     await this.reachableProjectEnvironment(viewer);
   }
@@ -353,6 +389,7 @@ export class ProjectServiceViews {
     serviceConfiguration: TolerantRead,
     projectConfiguration: ProjectConfiguration,
     carried: ReadonlySet<string>,
+    personalConnect: PersonalConnect | null,
     hookFailure: HookFailure | null,
     notice: RemovedItemsNotice | null = null
   ): ProjectServiceView {
@@ -360,6 +397,7 @@ export class ProjectServiceViews {
     return {
       ...summaryOf(service),
       state: serviceStateOf(projectConfiguration, carried.has(service.id)),
+      personalConnect,
       manifest,
       projectConfiguration: withMaskedSecrets(service, projectConfiguration),
       serviceConfigurationOptions: serviceConfigurationOptionsOf(service, serviceConfiguration),

@@ -28,6 +28,13 @@
           "maxLength": 200,
           "pattern": "^(?!.*\\.\\.)(?!\\/)[A-Za-z0-9_\\-./]+\\.svg$"
         },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "shared",
+            "personal"
+          ]
+        },
         "inbound": {
           "type": "boolean"
         },
@@ -42,6 +49,13 @@
           }
         },
         "projectForm": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Field"
+          }
+        },
+        "userForm": {
           "maxItems": 100,
           "type": "array",
           "items": {
@@ -122,6 +136,9 @@
         },
         {
           "$ref": "#/$defs/ButtonField"
+        },
+        {
+          "$ref": "#/$defs/OAuthField"
         },
         {
           "$ref": "#/$defs/ListField"
@@ -1944,6 +1961,187 @@
       ],
       "additionalProperties": false
     },
+    "OAuthField": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "help": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "visibleWhen": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+                },
+                "equals": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "equals"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+                },
+                "in": {
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "field",
+                "in"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+                },
+                "truthy": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "field",
+                "truthy"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "was": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "type": {
+          "type": "string",
+          "const": "oauth"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "authorizeUrl": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "tokenUrl": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "clientId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "clientSecret": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "scopes": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]{1,200}$"
+          }
+        },
+        "authorizeParams": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "tokenAuth": {
+          "type": "string",
+          "enum": [
+            "body",
+            "basic"
+          ]
+        },
+        "accountLabel": {
+          "type": "object",
+          "properties": {
+            "pointer": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^(\\/([^~/]|~[01])*)+$"
+            },
+            "userinfoUrl": {
+              "type": "string",
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+            }
+          },
+          "required": [
+            "pointer"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "key",
+        "type",
+        "authorizeUrl",
+        "tokenUrl",
+        "clientId"
+      ],
+      "additionalProperties": false
+    },
     "ListField": {
       "type": "object",
       "properties": {
@@ -2417,6 +2615,9 @@
               },
               {
                 "$ref": "#/$defs/ButtonField"
+              },
+              {
+                "$ref": "#/$defs/OAuthField"
               },
               {
                 "$ref": "#/$defs/ListField"

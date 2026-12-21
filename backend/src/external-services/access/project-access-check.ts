@@ -21,6 +21,7 @@ import { errorMessage } from '../../common/error-message';
 import {
   couldNotCheckMessage,
   notAllowedToUseMessage,
+  ownerOnlyRefusal,
   ProjectAccessBlocked,
   type AccessRefusal,
   type ProjectAccessAnswer,
@@ -28,6 +29,7 @@ import {
 } from './access-refusal';
 import { AccessQuestions } from './access-questions';
 import { allowedToUseAmong } from './allowed-users';
+import { ownersOfOwnerOnly } from './owner-only';
 import { RememberedAccessAnswers } from './remembered-access-answers';
 
 interface Connection {
@@ -67,6 +69,10 @@ export class ProjectAccessCheck extends ProjectAccess {
   }
 
   async check(viewer: ProjectViewer, projectId: string): Promise<ProjectAccessAnswer> {
+    const owner = (await ownersOfOwnerOnly([projectId])).get(projectId);
+    if (owner && owner.userId !== viewer.userId) {
+      return { state: 'blocked', reasons: [ownerOnlyRefusal(owner.name)] };
+    }
     const connections = await this.connectionsOf([projectId]);
     if (connections.length === 0) return { state: 'allowed' };
     const allowed = await allowedToUseAmong(viewer.tenantId, viewer.userId, [
@@ -101,9 +107,29 @@ export class ProjectAccessCheck extends ProjectAccess {
     if (access.state === 'blocked') throw new ProjectAccessBlocked(access.reasons);
   }
 
+  async assertCanDelete(viewer: ProjectViewer, projectId: string): Promise<void> {
+    const access = await this.check(viewer, projectId);
+    if (access.state === 'blocked' && !access.reasons.some((reason) => reason.kind === 'owner-only')) {
+      throw new ProjectAccessBlocked(access.reasons);
+    }
+  }
+
+  async assertCanMove(viewer: ProjectViewer, projectId: string): Promise<void> {
+    const owner = (await ownersOfOwnerOnly([projectId])).get(projectId);
+    if (owner && owner.userId !== viewer.userId) throw new ProjectAccessBlocked([ownerOnlyRefusal(owner.name)]);
+  }
+
   async sidebarAccessOf(viewer: ProjectViewer, projectIds: readonly string[]): Promise<Map<string, SidebarAccess>> {
     const access = new Map(projectIds.map((id) => [id, 'unknown' as SidebarAccess]));
-    const connections = await this.connectionsOf(projectIds);
+    const lockedOut = new Set<string>();
+    for (const [projectId, owner] of await ownersOfOwnerOnly(projectIds)) {
+      if (owner.userId === viewer.userId) continue;
+      lockedOut.add(projectId);
+      access.set(projectId, { ownerOnly: owner.name });
+    }
+    const connections = (await this.connectionsOf(projectIds)).filter(
+      (connection) => !lockedOut.has(connection.projectId)
+    );
     if (connections.length === 0) return access;
     const allowed = await allowedToUseAmong(viewer.tenantId, viewer.userId, [
       ...new Set(connections.map((connection) => connection.serviceId)),

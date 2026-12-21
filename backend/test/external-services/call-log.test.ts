@@ -10,8 +10,11 @@ import {
   recordsFileInWorkspace,
   type CallRow,
 } from '@opsiforce/external-service-sdk/server';
+import { eq } from 'drizzle-orm';
 import type { Database } from 'sqlite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { db } from '../../db';
+import { projects as projectsTable } from '../../db/schema';
 import { readServiceRecords, RecordsSlow } from '../../src/external-services/calls/service-records-file';
 import { addMember } from '../support/project-fixtures';
 import { createExternalServicesTestApp, type ExternalServicesTestApp } from '../support/external-services-app';
@@ -40,6 +43,7 @@ interface ListedCall {
   callerKind: 'call' | 'platform';
   projectId: string | null;
   projectTitle: string | null;
+  projectDeleted: boolean;
   projectEnvironmentId: string | null;
   environment: string | null;
   environmentName: string | null;
@@ -57,7 +61,7 @@ interface ListedCall {
 
 interface CallLogPage {
   calls: ListedCall[];
-  projects: { projectId: string; title: string | null }[];
+  projects: { projectId: string; title: string | null; deleted: boolean }[];
   retentionDays: number;
   newer: string | null;
   older: string | null;
@@ -198,9 +202,11 @@ describe('the Call log a Custom service writes, read by the backend', () => {
       callerKind: 'call',
       projectId: first.projectId,
       projectTitle: first.projectTitle,
+      projectDeleted: false,
       projectEnvironmentId: first.projectEnvironmentId,
       environment: expect.any(String),
       environmentName: 'Development',
+      owner: null,
       method: 'POST',
       path: '/cards',
       route: 'Answers every request with what it saw',
@@ -292,7 +298,36 @@ describe('the Call log a Custom service writes, read by the backend', () => {
 
     const { projects } = await page(serviceCallLog('?since=1h&outcome=failed'));
 
-    expect(projects).toEqual([{ projectId: first.projectId, title: first.projectTitle }]);
+    expect(projects).toEqual([{ projectId: first.projectId, title: first.projectTitle, deleted: false }]);
+  });
+
+  it('tells a Project with no title from one that was deleted', async () => {
+    const untitled = await consumerIn(app, admin.tenant);
+    await db.update(projectsTable).set({ title: null }).where(eq(projectsTable.id, untitled.projectId));
+    stagedRows(
+      recordsFileOf(service.directory),
+      [
+        { path: '/untitled', projectId: untitled.projectId, projectEnvironmentId: untitled.projectEnvironmentId },
+        { path: '/gone', projectId: crypto.randomUUID(), projectEnvironmentId: crypto.randomUUID() },
+      ],
+      Date.now()
+    );
+
+    const { calls, projects } = await page(serviceCallLog());
+
+    expect(
+      calls
+        .map(({ path, projectTitle, projectDeleted }) => ({ path, projectTitle, projectDeleted }))
+        .toSorted((a, b) => a.path.localeCompare(b.path))
+    ).toEqual([
+      { path: '/gone', projectTitle: null, projectDeleted: true },
+      { path: '/untitled', projectTitle: null, projectDeleted: false },
+    ]);
+    expect(projects.find((project) => project.projectId === untitled.projectId)).toEqual({
+      projectId: untitled.projectId,
+      title: null,
+      deleted: false,
+    });
   });
 
   it("names no other Organization's Project or environment a service wrote into its records", async () => {

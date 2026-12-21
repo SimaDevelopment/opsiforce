@@ -2,6 +2,7 @@ import { Show } from 'solid-js';
 import { usePermissions } from '~/api/permissions';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '~/components/ui/dialog';
 import { ProjectAuthTab } from '~/components/project-auth';
+import { OwnerOnlyAppNotice } from '~/components/project/environments/owner-only-app-notice';
 
 export function ProjectAuthDialog(props: {
   projectId: string;
@@ -19,6 +20,7 @@ export function ProjectAuthDialog(props: {
       <DialogContent class="max-w-2xl">
         <DialogTitle>App Auth{props.environmentName ? ` — ${props.environmentName}` : ''}</DialogTitle>
         <DialogDescription>Configure how visitors sign in to this environment's app.</DialogDescription>
+        <OwnerOnlyAppNotice projectId={props.projectId} class="mt-3" />
         <div class="mt-4">
           <Show when={props.open}>
             <Show

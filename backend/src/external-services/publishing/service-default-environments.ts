@@ -109,6 +109,7 @@ export class ServiceDefaultEnvironments {
     await this.publishedDefaults.writeInto(service);
     await this.backfill.fillServiceConfigurations(service);
     await this.backfill.fillProjectConfigurations(service);
+    await this.backfill.fillUserConfigurations(service);
     const failure = await this.serviceSaveHooks.runPending(service, callersOwner(service)).catch((error) => {
       this.logger.warn(`The ${service.slug} Service configuration hook could not run: ${errorMessage(error)}`);
       return null;

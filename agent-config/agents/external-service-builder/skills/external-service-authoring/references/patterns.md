@@ -5,7 +5,7 @@ names to the upstream's own words and keep the shape. The SDK's own tests cover 
 
 ## Contents
 
-1. Credentials: a header, a query key, a per-Project secret
+1. Credentials: a header, a query key
 2. A minted-token cache
 3. A lookup: from an item to its target
 4. `through`: filtering a list, narrowing a search
@@ -15,10 +15,13 @@ names to the upstream's own words and keep the shape. The SDK's own tests cover 
 8. A per-Project quota
 9. A webhook that delivers
 10. A client shim
+11. A Personal service with an API key, its Events routed by account
+12. A Personal service that signs in with OAuth 2
 
-## 1. Credentials: a header, a query key, a per-Project secret
+## 1. Credentials: a header, a query key
 
-Fits every upstream; pick the form its docs use. The SDK strips the caller's credentials and any query
+Fits every Shared upstream; pick the form its docs use. A credential that is someone's own account
+belongs in a Personal service (§11, §12), never in the Project form. The SDK strips the caller's credentials and any query
 key you set before adding these.
 
 ```ts
@@ -39,27 +42,16 @@ export const keyed = upstream<Manifest>({
     query: { key: serviceConfiguration.apiKey, token: serviceConfiguration.apiToken },
   }),
 });
-
-export const personal = upstream<Manifest>({
-  name: 'personal',
-  api: 'Boards REST API v1, as the Project',
-  url: 'https://api.example.com',
-  mount: '/me',
-  credentials: ({ projectConfiguration }) =>
-    projectConfiguration?.personalToken
-      ? { headers: { authorization: `Bearer ${projectConfiguration.personalToken.reveal()}` } }
-      : {},
-});
 ```
 
 A query key is added to every forwarded request and lookup, so callers never send it and the Service
-skill tells them to leave it out of the upstream's examples. A per-Project secret is a `secret` field in
-the Project form; its routes' checks refuse a Project that left it empty, naming that setting.
+skill tells them to leave it out of the upstream's examples.
 
 ## 2. A minted-token cache
 
-Fits upstreams that issue short-lived tokens from long-lived credentials: app installations signing a
-JWT with a private key, OAuth client credentials, refresh tokens. One token per credential set, renewed
+Fits upstreams that issue short-lived tokens from long-lived credentials the Organization holds: app
+installations signing a JWT with a private key, OAuth client credentials. A token a person or admin
+signs in for is an `oauth` field instead, which the platform refreshes (§12). One token per credential set, renewed
 before it expires, shared by concurrent requests.
 
 ```ts
@@ -399,3 +391,148 @@ route<Manifest>('GET /api/meta', {
 Pass the upstream's own document through when it has one and add only the keys the client needs. List
 the shim at Stop 1 as a `handle` row with its reason, document it in the Service skill's Invented
 endpoints, and prove it live with the client itself.
+
+## 11. A Personal service with an API key, its Events routed by account
+
+Fits an upstream where each person has their own account and key, and what they reach is theirs: a
+meeting recorder whose recordings and notes belong to whoever recorded them. Each person saves their
+key once on Your accounts; every Project they connect calls with it, and nobody else's Project can.
+
+`service.json` (the Personal template starts here):
+
+```jsonc
+{ "sdk": 2, "mode": "personal", "displayName": "Meeting notes", "description": "Your meetings, their notes and recordings.",
+  "inbound": true,
+  "serviceForm": [
+    { "key": "webhookAddress", "type": "info", "label": "Webhook address", "template": "{{webhookUrl}}" }
+  ],
+  "userForm": [
+    { "key": "apiKey", "type": "secret", "label": "Your API key", "required": true,
+      "help": "Settings → API in your own account. Projects you connect use it, and no one else's." },
+    { "key": "webhookSecret", "type": "secret", "label": "Your webhook secret", "generate": { "bytes": 32 } }
+  ],
+  "projectForm": [
+    { "key": "notifyOn", "type": "multiselect", "label": "Notify on", "options": [{ "value": "meeting.ready", "label": "A meeting is ready" }] }
+  ],
+  "events": { "meeting.ready": { "title": "Meeting ready", "description": "A recorded meeting has its notes." } } }
+```
+
+`src/upstreams.ts` reads the owner's key; `ctx.userConfiguration` is always complete in a route, since
+the SDK refuses the call first:
+
+```ts
+export const api = upstream<Manifest>({
+  name: 'api',
+  api: 'Meeting notes REST API v1',
+  url: 'https://api.example.com/v1',
+  credentials: ({ userConfiguration }) => ({ headers: { 'x-api-key': userConfiguration?.apiKey.reveal() ?? '' } }),
+});
+```
+
+The groups need no account check: the key reaches only the owner's meetings. A read group with
+`check: allowAll` is often right here, with the settings narrowing what changes.
+
+**Events, routed by account.** Each person registers the Webhook address in their own upstream account
+with their generated `webhookSecret`, and the address carries their id after it, so the handler knows
+whose account sent it. A save hook registers it through the upstream's API when it has one; it runs
+with the saver's own User configuration, so `api.fetch(ctx, …)` calls as them:
+
+```ts
+export const hooks: ServiceDefinition<Manifest>['hooks'] = {
+  async onUserConfigurationSaved({ current }, ctx) {
+    if (!current || !ctx.user) return;
+    await api.fetch(ctx, '/webhooks', {
+      method: 'PUT',
+      body: JSON.stringify({ url: `${ctx.service.webhookUrl}/${ctx.user}`, secret: current.webhookSecret?.reveal() }),
+    });
+  },
+};
+```
+
+```ts
+export const webhook: WebhookHandler<Manifest> = async (request, ctx) => {
+  const owner = new URL(request.url).pathname.split('/')[1] ?? '';
+  const account = owner === '' ? null : await ctx.service.userConfiguration(owner);
+  const body = await request.text();
+  if (!account || !signedBy(account.webhookSecret?.reveal() ?? '', body, request.headers.get('x-signature') ?? '')) {
+    return new Response('signature does not match', { status: 401 });
+  }
+  const delivery = JSON.parse(body) as { id: string; at: string; meetingId: string; title: string };
+  const receivers = (await ctx.service.projectConfigurations()).filter(
+    (entry) => entry.owner === owner && entry.projectConfiguration.notifyOn?.includes('meeting.ready')
+  );
+  if (receivers.length === 0) return undefined;
+  await ctx.service.deliver(
+    { type: 'meeting.ready', key: delivery.id, occurredAt: delivery.at, data: { meetingId: delivery.meetingId, title: delivery.title } },
+    { to: receivers.map((receiver) => receiver.projectEnvironmentId) }
+  );
+  return undefined;
+};
+```
+
+- **Match on `owner`, always.** A meeting of one person's account goes only to that person's Projects;
+  delivering on the opt-in field alone leaks everyone's meetings to everyone.
+- The id in the address only picks whose secret to verify with: a forged id fails the signature.
+- When the upstream signs every account's webhooks with one secret and names the account in the body,
+  keep one Service-form `signingSecret`, read the upstream's account id from the body, and find its
+  owner by comparing it with what each owner's `userConfiguration` (or your `ctx.state`, written by the
+  save hook) holds.
+- Unit test: `testService(service, { userConfigurations: { u1: { apiKey: 'k1', webhookSecret: 's1' } }, projectConfigurations: [{ projectId: 'p1', projectEnvironmentId: 'pe1', owner: 'u1', projectConfiguration: { notifyOn: ['meeting.ready'] } }, { projectId: 'p2', projectEnvironmentId: 'pe2', owner: 'u2', projectConfiguration: { notifyOn: ['meeting.ready'] } }] })`,
+  post to `/.well-known/opsiforce/webhook/u1`, and assert `kit.deliveries` reached `pe1` only.
+
+## 12. A Personal service that signs in with OAuth 2
+
+Fits an upstream whose people sign in with OAuth 2 rather than copy a key: boards and cards each person
+sees with their own account. The Organization registers one OAuth client upstream and types it in the
+Service form; each person connects their account on Your accounts with a Connect button; the platform
+runs the sign-in and every refresh.
+
+`service.json`:
+
+```jsonc
+{ "sdk": 2, "mode": "personal", "displayName": "Boards", "description": "The boards your own account sees.",
+  "serviceForm": [
+    { "key": "clientId", "type": "text", "label": "OAuth client id", "required": true,
+      "help": "Register an OAuth app upstream with the redirect URI `https://<main host>/api/external-services/oauth/callback`." },
+    { "key": "clientSecret", "type": "secret", "label": "OAuth client secret", "required": true },
+    { "key": "authorizeUrl", "type": "text", "label": "Authorize URL", "default": "https://example.com/oauth/authorize" },
+    { "key": "tokenUrl", "type": "text", "label": "Token URL", "default": "https://example.com/oauth/token" },
+    { "key": "meUrl", "type": "text", "label": "Account URL", "default": "https://api.example.com/v1/me" }
+  ],
+  "userForm": [
+    { "key": "account", "type": "oauth", "label": "Your account", "required": true,
+      "authorizeUrl": "authorizeUrl", "tokenUrl": "tokenUrl", "clientId": "clientId", "clientSecret": "clientSecret",
+      "scopes": ["boards:read", "cards:write"], "accountLabel": { "pointer": "/email", "userinfoUrl": "meUrl" } }
+  ],
+  "projectForm": [
+    { "key": "boards", "type": "list", "label": "Boards", "item": [
+        { "key": "boardId", "type": "select", "label": "Board", "required": true, "options": { "call": "listBoards", "searchable": true } },
+        { "key": "access", "type": "select", "label": "Access", "default": "read", "options": [
+            { "value": "read", "label": "Read" }, { "value": "cards", "label": "Change cards" } ] } ] }
+  ] }
+```
+
+```ts
+export const api = upstream<Manifest>({
+  name: 'api',
+  api: 'Boards REST API v1',
+  url: 'https://api.example.com/v1',
+  credentials: ({ userConfiguration }) => ({
+    headers: { authorization: `Bearer ${userConfiguration?.account.accessToken.reveal() ?? ''}` },
+  }),
+});
+```
+
+- The Project form's `listBoards` options run with the **editor's** own User configuration as
+  `ctx.userConfiguration`, so `api.fetch(ctx, '/boards')` lists the boards the person configuring can
+  see (`references/handlers.md`). Since a Project opens only for its owner, that is also whose account
+  every call uses.
+- The access-level helper (§7), lookups (§3) and `through` filters (§4) work unchanged: the settings
+  still narrow what a Project may do with the account.
+- Retry a rejected token once with `ctx.refreshConnections()` (`references/routes.md` §Upstreams and
+  credentials); the platform's own refresh near expiry covers the rest.
+- Unit test with `userConfiguration: { account: { accessToken: 'test-token', expiresAt: null, scopes: [], accountLabel: null } }`
+  and, for the retry, `refreshed: { userConfiguration: … }` or `refreshed: { userConfiguration: null }` for a refused refresh.
+- A **Shared** service on the same upstream puts the same `oauth` field in the Service form instead:
+  an admin connects the Organization's account once, and `serviceConfiguration.account.accessToken`
+  is what `credentials` read.

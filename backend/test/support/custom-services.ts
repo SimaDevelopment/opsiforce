@@ -15,6 +15,7 @@ export interface CreatedCustomService {
   displayName: string;
   builderChatId: string;
   published: boolean;
+  mode: 'shared' | 'personal';
 }
 
 export function ensureExternalServiceBuilder(): Promise<string> {
@@ -34,9 +35,10 @@ export async function createCustomService(
   app: NestFastifyApplication,
   person: PersonFixture,
   name: string,
-  slug: string
+  slug: string,
+  mode?: 'shared' | 'personal'
 ): Promise<CreatedCustomService> {
-  const res = await postCustomService(app, person, { name, slug });
+  const res = await postCustomService(app, person, { name, slug, mode });
   if (res.statusCode !== 201) throw new Error(`Creating ${slug} answered ${res.statusCode}: ${res.body}`);
   return res.json<CreatedCustomService>();
 }

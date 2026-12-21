@@ -3,7 +3,7 @@ import { and, asc, eq, isNotNull, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../../db';
 import { errorMessage } from '../../common/error-message';
-import { externalServices, projectEnvironments, projects } from '../../../db/schema';
+import { externalServices, projectEnvironments, projects, type ExternalServiceModeValue } from '../../../db/schema';
 import { TEST_PROJECT_KIND } from '../../project/project.types';
 import { PublishedServiceFilesReader, UnservableServiceFiles } from './published-service-files';
 import type { RegisteredService } from './service-registry';
@@ -54,6 +54,7 @@ const publishedColumns = {
   id: externalServices.id,
   tenantId: externalServices.tenantId,
   slug: externalServices.slug,
+  mode: externalServices.mode,
   builderChatId: externalServices.builderChatId,
   environmentId: externalServices.defaultEnvironmentId,
   defaultEnvironmentId: externalServices.defaultEnvironmentId,
@@ -67,6 +68,7 @@ type HomeRow = {
   id: string;
   tenantId: string | null;
   slug: string;
+  mode: ExternalServiceModeValue;
   builderChatId: string | null;
   environmentId: string | null;
   defaultEnvironmentId: string | null;
@@ -209,6 +211,7 @@ export class CustomServiceCatalog {
       id: row.id,
       slug: row.slug,
       origin: 'custom',
+      mode: row.mode,
       tenantId: row.tenantId,
       manifest: files.manifest,
       manifestHash: files.manifestHash,

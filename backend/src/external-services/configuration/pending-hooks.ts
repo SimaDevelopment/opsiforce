@@ -2,24 +2,19 @@ import { Injectable } from '@nestjs/common';
 import { and, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../../../db';
-import {
-  externalServiceConfigs,
-  externalServiceProjectConfigs,
-  type ExternalServicePendingHook,
-  type JsonValue,
-} from '../../../db/schema';
+import { type ExternalServicePendingHook, type JsonValue } from '../../../db/schema';
 import { SecretSealer, SecretUnreadableError } from '../../sealing/secret-sealer';
 import type { HookFailure, HookOutcome } from '../gate/hook-calls';
+import { configurationTables, type ConfigurationRow } from './configuration-levels';
 import {
   isListItem,
   isPlainValues,
   itemPrefix,
+  StoredOAuthConnection,
   StoredSecret,
   type ConfigurationValues,
   type SealingPlaceOf,
 } from './configuration-values';
-
-export type PendingHookHolder = { serviceConfigId: string } | { projectConfigId: string };
 
 export interface PendingHook {
   previous: ConfigurationValues | null;
@@ -41,7 +36,7 @@ function keepingFirstPrevious(
 export class PendingHooks {
   constructor(private readonly sealer: SecretSealer) {}
 
-  async of(holder: PendingHookHolder): Promise<PendingHook | null> {
+  async of(holder: ConfigurationRow): Promise<PendingHook | null> {
     const pendingHook = await this.read(holder);
     if (!pendingHook) return null;
     return {
@@ -51,7 +46,7 @@ export class PendingHooks {
   }
 
   async settle(
-    holder: PendingHookHolder,
+    holder: ConfigurationRow,
     outcome: HookOutcome,
     previous: ConfigurationValues | null,
     placeOf: SealingPlaceOf
@@ -74,6 +69,7 @@ export class PendingHooks {
       Object.entries(values).map(([key, value]) => {
         const path = `${prefix}${key}`;
         if (value instanceof StoredSecret) return [key, this.sealedAt(value, path, placeOf)];
+        if (value instanceof StoredOAuthConnection) return [key, value.stored()];
         if (Array.isArray(value)) {
           return [
             key,
@@ -98,57 +94,29 @@ export class PendingHooks {
     }
   }
 
-  private async read(holder: PendingHookHolder): Promise<ExternalServicePendingHook | null> {
-    if ('serviceConfigId' in holder) {
-      const [row] = await db
-        .select({ pendingHook: externalServiceConfigs.pendingHook })
-        .from(externalServiceConfigs)
-        .where(eq(externalServiceConfigs.id, holder.serviceConfigId));
-      return row?.pendingHook ?? null;
-    }
-    const [row] = await db
-      .select({ pendingHook: externalServiceProjectConfigs.pendingHook })
-      .from(externalServiceProjectConfigs)
-      .where(eq(externalServiceProjectConfigs.id, holder.projectConfigId));
+  private async read(holder: ConfigurationRow): Promise<ExternalServicePendingHook | null> {
+    const table = configurationTables[holder.level];
+    const [row] = await db.select({ pendingHook: table.pendingHook }).from(table).where(eq(table.id, holder.configId));
     return row?.pendingHook ?? null;
   }
 
-  async clear(holder: PendingHookHolder): Promise<void> {
-    if ('serviceConfigId' in holder) {
-      await db
-        .update(externalServiceConfigs)
-        .set({ pendingHook: null })
-        .where(
-          and(eq(externalServiceConfigs.id, holder.serviceConfigId), isNotNull(externalServiceConfigs.pendingHook))
-        );
-      return;
-    }
+  async clear(holder: ConfigurationRow): Promise<void> {
+    const table = configurationTables[holder.level];
     await db
-      .update(externalServiceProjectConfigs)
+      .update(table)
       .set({ pendingHook: null })
-      .where(
-        and(
-          eq(externalServiceProjectConfigs.id, holder.projectConfigId),
-          isNotNull(externalServiceProjectConfigs.pendingHook)
-        )
-      );
+      .where(and(eq(table.id, holder.configId), isNotNull(table.pendingHook)));
   }
 
   private async record(
-    holder: PendingHookHolder,
+    holder: ConfigurationRow,
     previous: ExternalServicePendingHook['previous'],
     latest: LatestFailure
   ): Promise<void> {
-    if ('serviceConfigId' in holder) {
-      await db
-        .update(externalServiceConfigs)
-        .set({ pendingHook: keepingFirstPrevious(externalServiceConfigs.pendingHook, previous, latest) })
-        .where(eq(externalServiceConfigs.id, holder.serviceConfigId));
-      return;
-    }
+    const table = configurationTables[holder.level];
     await db
-      .update(externalServiceProjectConfigs)
-      .set({ pendingHook: keepingFirstPrevious(externalServiceProjectConfigs.pendingHook, previous, latest) })
-      .where(eq(externalServiceProjectConfigs.id, holder.projectConfigId));
+      .update(table)
+      .set({ pendingHook: keepingFirstPrevious(table.pendingHook, previous, latest) })
+      .where(eq(table.id, holder.configId));
   }
 }

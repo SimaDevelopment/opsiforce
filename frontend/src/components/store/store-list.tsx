@@ -17,9 +17,13 @@ import {
   Package,
   Search,
   Tag,
+  UserRound,
+  Users,
 } from '~/components/icons';
+import type { ServiceMode } from '@opsiforce/external-service-sdk/forms';
 import type { Environment } from '~/api/environments';
 import { EnvironmentBadge } from '~/components/environment-badge';
+import { SERVICE_MODES } from '~/components/external-service/service-modes';
 import { cn } from '~/lib/cn';
 
 export const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
@@ -101,6 +105,18 @@ export function OriginBadge(props: { origin: string }) {
       explanation={builtIn() ? 'Ships with the platform.' : 'Made in your organization.'}
     >
       {builtIn() ? 'Built-in' : 'Custom'}
+    </ExplainedBadge>
+  );
+}
+
+export function ServiceModeBadge(props: { mode: ServiceMode }) {
+  return (
+    <ExplainedBadge
+      variant="outline"
+      icon={props.mode === 'personal' ? UserRound : Users}
+      explanation={SERVICE_MODES[props.mode].explanation}
+    >
+      {SERVICE_MODES[props.mode].label}
     </ExplainedBadge>
   );
 }

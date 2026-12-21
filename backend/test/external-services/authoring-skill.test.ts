@@ -224,7 +224,9 @@ describe('the skill against the SDK as built', () => {
 
   it('names only service members the service handle has', () => {
     const named = namedMembers(
-      everything.replaceAll(/service\.(json|ts|types\.ts|test\.ts)\b/g, '').replaceAll('.service.serviceHost', ''),
+      everything
+        .replaceAll(/service\.(json|ts|types\.ts|test\.ts)\b/g, '')
+        .replaceAll(/\.service\.(serviceHost|mode)\b/g, ''),
       /(?<![\w-])service\.([a-zA-Z]+)/g
     );
 

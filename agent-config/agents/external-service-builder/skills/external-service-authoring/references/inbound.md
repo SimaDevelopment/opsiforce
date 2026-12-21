@@ -88,6 +88,14 @@ Filter `service.projectConfigurations()` on what the Event is about and on the o
   settings: the Test Project's for Development, every other one for the service callers use.
 - **A wrong receiver leaks one Project's data to another**, and the platform cannot tell. Match on the
   target the Event is about and on the opt-in field, never deliver to all.
+- **In a Personal service, route by account.** Each entry carries `owner`, the user id of the Project's
+  owner, whose account the Project uses. An Event from one person's upstream account goes only to the
+  entries whose `owner` is that person: find whose account sent it (an id in the Webhook address after
+  it, the upstream's account id in the body) and verify with that account's secret, read with
+  `service.userConfiguration(owner)` (`null` while their account is not connected: deliver nothing).
+  The whole handler is `references/patterns.md` §11. A poll loop does the same per person: read the
+  owners from the list, poll with each one's `service.userConfiguration(owner)` and deliver only to
+  their Projects.
 - `deliver(event, { to })`: `type` a declared type, `key` the upstream's delivery or event id (1–500
   characters; one Event per service, type, `key` and receiver is stored), `occurredAt` the upstream's
   ISO time, `data` a JSON object, `files?: [{ name, mimeType, bytes }]` (25 MB a file, 20 files, 30 MB
@@ -134,7 +142,9 @@ answered. Test `pollOnce(kit.service)` directly with an upstream fake.
   ```
 
   Cover: each Event type delivered to the receivers that chose it and to no one else, a bad signature
-  refused, a handshake answered.
+  refused, a handshake answered. In a Personal service give entries an `owner` and each owner's values in
+  `userConfigurations: { <userId>: {…} }`, and cover an Event of one account reaching none of another
+  owner's Projects.
 - **Live, on your own**: post to Development's Webhook address yourself with `curl` to prove a bad
   signature is refused and a handshake answered; each leaves a `webhook` row in Development's Call log.
 - **Live, from the upstream**: the person registers Development's Webhook address on a test target the

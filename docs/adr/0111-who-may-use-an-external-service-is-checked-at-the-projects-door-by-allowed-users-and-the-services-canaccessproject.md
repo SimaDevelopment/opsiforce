@@ -9,6 +9,7 @@ Whoever can see a Project in a Workspace would otherwise use every External Serv
 - **The same question guards every write.** Saving a Project configuration, a Publish carrying one, a Project Duplicate or Import, and setting an Agent's Service settings each ask canAccessProject for the person doing it, about the values written, so nobody configures a Project they could not open. Creating a Project from an Agent whose Service settings the creator would fail is refused; a service that connects every new Project is skipped for a creator it would refuse.
 - **A Built-in External Service is asked only on writes.** Its canAccessProject checks the values a person writes, such as an incoming email address the deployment reserves, and the Project's door never asks it, so a rule its operator tightens later never locks anyone out of a Project that already holds a value it would now refuse.
 - **The whole Project, everywhere it is reached.** Failing for one environment blocks the Project, since its chat and files are shared across environments. The backend's Project access and the proxy's check before the agent hold it, for Organization admins too and for an agent acting as its Project's creator through the Public API; the sidebar only shows what it already knows. A blocked Project stays listed, greyed like a disabled one once the refusal is known, and opening it shows the service's reason and none of its content.
+- **A person's own account makes the Project theirs.** A service that reaches its outside system through each person's own account is a Personal External Service, and a Project its creator connects one to becomes an Owner-only Project: the door lets in its owner alone, who then answers the service questions like anyone else, and asks no service about anyone else ([ADR-0120](0120-a-project-connected-to-a-personal-external-service-opens-only-for-its-creator-until-they-make-it-available-again.md)).
 - **A service that cannot answer blocks.** A timeout or a crash reads "couldn't check access, retry", never yes.
 - **Runtime calls do not change.** A Project's agent, Schedules and App call as before, and the service's Service policy still decides each request from the Project configuration. Disconnect stays the way to stop a Project's calls.
 - **Exempt: a service's own Builder chat and Test Project**, which only its service managers open and which use Development's configuration.
@@ -22,7 +23,6 @@ We chose the door because it needs no person in the Caller identity of runtime c
 - **A User picker in the Project form.** Rejected: the person asking for access would also choose who has it.
 - **Let a blocked person disconnect the service that blocks them.** Rejected: a blocked person changes nothing in the Project; the service's managers disconnect it from its Connected Projects, and anyone who can still open the Project can change its configuration.
 - **Treat a failing service as yes.** Rejected: a broken service would open every Project it restricts.
-- **Personal credentials per person (private services).** Deferred: it needs each Project bound to one owner and a third level of configuration.
 
 ## Consequences
 

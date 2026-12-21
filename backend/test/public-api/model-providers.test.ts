@@ -326,6 +326,24 @@ describe('a pooled Project takes the Organization’s Model providers when it is
     expect(row.status).toBe(ProjectStatus.Active);
   });
 
+  it('creates the Project the slow way, dropping the slot, when the claim cannot start its configurations', async () => {
+    const slotId = await provisionPoolSlot();
+    const created = vi
+      .spyOn(app.get<ProjectLifecycle>(PROJECT_LIFECYCLE), 'created')
+      .mockRejectedValueOnce(new Error('the Owner-only lock could not be written'));
+
+    try {
+      const projectId = await createProject(await addMember(app, await createTenant(app)));
+
+      expect(projectId).not.toBe(slotId);
+      expect(created).toHaveBeenCalledWith(slotId);
+      expect(created).toHaveBeenCalledWith(projectId);
+      expect(await db.select({ id: projects.id }).from(projects).where(eq(projects.id, slotId))).toEqual([]);
+    } finally {
+      created.mockRestore();
+    }
+  });
+
   it('creates the Project the slow way when the slot’s chat key keeps refusing the rows', async () => {
     const slotId = await provisionPoolSlot();
     bifrost.refuseProviderConfigWrites(bifrost.chatKeyOf(slotId).id);

@@ -2,6 +2,7 @@ import { createMutation, useQueryClient } from '@tanstack/solid-query';
 import type { ServiceManifest } from '@opsiforce/external-service-sdk/forms';
 import { createAppQuery } from '~/lib/create-app-query';
 import { api } from './client';
+import { projectKeys } from './projects';
 import type {
   ConfigurationValues,
   ExternalServiceSummary,
@@ -21,6 +22,7 @@ export interface ProjectServiceSummary extends ExternalServiceSummary {
   state: ProjectServiceState;
   configuration: ProjectConfigurationState;
   allowed: boolean;
+  reconnectRequired: boolean;
 }
 
 export interface ProjectServiceList {
@@ -45,8 +47,14 @@ export interface RemovedItemsNotice {
   removed: { label: string; fields: string[] }[];
 }
 
+export type PersonalConnect =
+  | { state: 'ready'; warning: string | null }
+  | { state: 'creator-only'; message: string }
+  | { state: 'account-required'; message: string; accountsLink: string };
+
 export interface ProjectServiceView extends ExternalServiceSummary {
   state: ProjectServiceState;
+  personalConnect: PersonalConnect | null;
   manifest: Omit<ServiceManifest, 'serviceForm'>;
   projectConfiguration: ProjectConfiguration;
   serviceConfigurationOptions: ServiceConfigurationOptions[];
@@ -128,15 +136,9 @@ export function useProjectExternalService(ref: () => ProjectEnvironmentRef, serv
 }
 
 export function useSaveProjectConfiguration(ref: () => ProjectEnvironmentRef, serviceId: () => string) {
-  const qc = useQueryClient();
-  return createMutation(() => ({
-    mutationFn: (values: ConfigurationValues) =>
-      api.put<ProjectServiceView>(`${servicesPath(ref())}/${serviceId()}/configuration`, { values }),
-    onSuccess: (view: ProjectServiceView) => {
-      qc.setQueryData(projectExternalServiceKeys.view(ref(), view.id), view);
-      void qc.invalidateQueries({ queryKey: projectExternalServiceKeys.list(ref()), exact: true });
-    },
-  }));
+  return useProjectViewMutation(ref, (values: ConfigurationValues) =>
+    api.put<ProjectServiceView>(`${servicesPath(ref())}/${serviceId()}/configuration`, { values })
+  );
 }
 
 function useProjectViewMutation<Input>(
@@ -149,6 +151,7 @@ function useProjectViewMutation<Input>(
     onSuccess: (view: ProjectServiceView) => {
       qc.setQueryData(projectExternalServiceKeys.view(ref(), view.id), view);
       void qc.invalidateQueries({ queryKey: projectExternalServiceKeys.list(ref()), exact: true });
+      if (view.mode === 'personal') void qc.invalidateQueries({ queryKey: projectKeys.all });
     },
   }));
 }

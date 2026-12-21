@@ -42,9 +42,29 @@ export class ConfigurationSaves {
     save: () => Promise<ServiceConfigurationSave>,
     savedBy: string | null
   ): Promise<SavedServiceConfiguration> {
+    const wasAvailable = owner.environment === null && (await this.availability.isAvailable(service));
+    return this.announced(service, owner, await save(), savedBy, wasAvailable);
+  }
+
+  serviceConnection(
+    service: RegisteredService,
+    owner: ConfigurationOwner,
+    saved: ServiceConfigurationSave,
+    savedBy: string | null
+  ): Promise<SavedServiceConfiguration> {
+    const wasAvailable =
+      owner.environment === null && !service.home?.disabled && isAvailable(saved.previous ?? undefined);
+    return this.announced(service, owner, saved, savedBy, wasAvailable);
+  }
+
+  private async announced(
+    service: RegisteredService,
+    owner: ConfigurationOwner,
+    saved: ServiceConfigurationSave,
+    savedBy: string | null,
+    wasAvailable: boolean
+  ): Promise<SavedServiceConfiguration> {
     const reachesCallers = owner.environment === null;
-    const wasAvailable = reachesCallers && (await this.availability.isAvailable(service));
-    const saved = await save();
     if (reachesCallers && isAvailable(saved.current) !== wasAvailable) {
       await this.serviceSkillReach.reachEnvironmentsOf(service);
     }

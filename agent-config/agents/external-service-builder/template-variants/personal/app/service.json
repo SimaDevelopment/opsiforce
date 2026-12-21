@@ -1,0 +1,15 @@
+{
+  "sdk": 2,
+  "mode": "personal",
+  "displayName": "New External Service",
+  "description": "Describe what this service lets agents and Apps do with each person's own account.",
+  "userForm": [
+    {
+      "key": "apiToken",
+      "type": "secret",
+      "label": "Your API token",
+      "required": true,
+      "help": "Created in your own account on the upstream. Projects you connect use it, and no one else's."
+    }
+  ]
+}

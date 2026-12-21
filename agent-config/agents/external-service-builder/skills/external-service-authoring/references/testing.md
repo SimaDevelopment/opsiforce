@@ -66,6 +66,13 @@ you:
   for values picked from an `options` handler, as `/.well-known/opsiforce` shows them).
   Secrets are plain strings in the test and `Secret`s in your code. Fill every required field of both
   forms with placeholders, or the kit refuses *incomplete* as the platform would.
+- A Personal service's `userConfiguration` is the Project owner's (and the editor's, on form calls);
+  without it every call is refused *not connected* with "Reconnect your … account", as the platform
+  would. `userConfigurations: { <userId>: {…} }` answers `service.userConfiguration(userId)`, and
+  `projectConfigurations` entries take an `owner`. An `oauth` value is a plain object in the test,
+  `{ accessToken: 'test-token', expiresAt: null, scopes: [], accountLabel: null }`.
+- `refreshed: { serviceConfiguration?, userConfiguration? }` is what a `ctx.refreshConnections()` gets
+  back; `userConfiguration: null` is a refresh the provider refused for good.
 - `upstreams: { <name>: (request) => Response }` fakes each upstream by name. Your `credentials` never
   run in tests (the live calls prove them), and **a request that reaches an upstream with no fake
   answers `502` *failed***: a refused test passes no fake, or one that cannot answer, so a wrongly
@@ -107,9 +114,9 @@ curl -s -H "$AUTH" -X POST "$LANE/test-project/update"
 curl -s -H "$AUTH" -X POST "$LANE/test-project/reset"
 ```
 
-- `GET` answers `service` (`id`, `slug`, `name`, `published`, `disabled`, `serviceHost`), `development`
-  (`webhookUrl`, `servable` and its `problem`, `serviceConfiguration.saved`, its `values` with secrets
-  masked as `{ "stored": true }`, and `missing`) and
+- `GET` answers `service` (`id`, `slug`, `name`, `mode`, `published`, `disabled`, `serviceHost`),
+  `development` (`tester`, `webhookUrl`, `servable` and its `problem`, `serviceConfiguration.saved`, its
+  `values` with secrets masked as `{ "stored": true }`, and `missing`) and
   `testProject` (`id`, `projectEnvironmentId`, `status`, `gatewayKey`, …, or `null`).
 - **Create** answers `201` with the Test Project, or `409 test-project-exists`. It runs App Builder
   unless the brief names another Agent (`{"agentId": "<id>"}`), and opens beside this chat, where the
@@ -148,9 +155,18 @@ The last line is the form for a git upstream.
   targets an enterprise host by environment variable, git's `http.extraHeader`, an SDK's base URL and
   header), with every prompt switched off. Install a client the pod lacks. A client that works here
   with the Service skill's setup is the proof the skill is right.
-- **Development's Service configuration** holds the upstream credential, and the person fills it in
-  this chat's Development configuration. Until `development.serviceConfiguration.missing` is empty,
-  every request is refused *incomplete* and every live line is not checked.
+- **Development's Service configuration** holds a Shared service's upstream credential (and a Personal
+  service's OAuth client), and the person fills it in this chat's Development configuration. Until
+  `development.serviceConfiguration.missing` is empty, a row that needs a missing field refuses and
+  its live lines are not checked.
+- **A Personal service tests with one person's account**: the Test Project's calls, and the probes,
+  use the Development User configuration of the **Development tester**, `development.tester` in the lane
+  (`null` while no one has saved one). Ask the person to fill **Your Development account** in this
+  chat's Development configuration (give its link): their key, or Connect, which signs in against
+  Development's own OAuth client. Whoever saved or connected theirs last is the tester, and another
+  service manager becomes it with **Test with my account**. Until there is a tester every call is
+  refused *not connected* and every live line is not checked. Development User configurations never
+  appear on Your accounts, and the Test Project stays open to every service manager.
 - **Reads** may go to whatever that credential reaches. **Writes go only to targets the brief names**:
   put only those in the Test Project's settings, so the service refuses every other target. Delete only
   what the same round created. With no named target, write lines are not checked, with that reason.

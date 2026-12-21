@@ -44,13 +44,13 @@ export class ProjectConfigurationSaveHooks {
     if (!configId) return null;
     const caller = await this.callers.ofProjectEnvironment(projectEnvironmentId);
     if (!caller) return null;
-    const pending = await this.pending.of({ projectConfigId: configId });
+    const pending = await this.pending.of({ level: 'project', configId });
     const previous = pending
       ? applied(pending.previous && projectConfigurationFromStored(service, pending.previous))
       : applied(change.previous);
     const outcome = await this.send(service, caller, previous, stored(change.current), savedBy);
     return this.pending.settle(
-      { projectConfigId: configId },
+      { level: 'project', configId },
       outcome,
       previous,
       projectPlaceOf(service, projectEnvironmentId)
@@ -75,12 +75,12 @@ export class ProjectConfigurationSaveHooks {
 
   async discard(service: RegisteredService, projectEnvironmentId: string): Promise<void> {
     const configId = await this.store.rowIdOf(service, projectEnvironmentId);
-    if (configId) await this.pending.clear({ projectConfigId: configId });
+    if (configId) await this.pending.clear({ level: 'project', configId });
   }
 
   async failureOf(service: RegisteredService, projectEnvironmentId: string): Promise<HookFailure | null> {
     const configId = await this.store.rowIdOf(service, projectEnvironmentId);
-    return configId ? ((await this.pending.of({ projectConfigId: configId }))?.failure ?? null) : null;
+    return configId ? ((await this.pending.of({ level: 'project', configId }))?.failure ?? null) : null;
   }
 
   private send(

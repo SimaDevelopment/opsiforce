@@ -249,6 +249,7 @@ describe('form calls and save hooks of a Custom service', () => {
             projectEnvironmentId: project.projectEnvironmentId,
             environment: expect.any(String),
             user: project.configurer.userId,
+            form: 'projectForm',
           },
           serviceConfiguration: READY,
           projectConfiguration: { boardIds: ['b1'], signingSecret: 'stored-signing-secret' },
@@ -314,7 +315,7 @@ describe('form calls and save hooks of a Custom service', () => {
         {
           handler: 'buttons.testConnection',
           draft: { form: 'serviceForm', values: { apiToken: 'typed-api-token-2', region: 'us' } },
-          caller: { kind: 'platform', tenantId: admin.tenant.tenantId, user: admin.userId },
+          caller: { kind: 'platform', tenantId: admin.tenant.tenantId, user: admin.userId, form: 'serviceForm' },
           serviceConfiguration: { apiToken: 'typed-api-token-2', region: 'us' },
           projectConfiguration: null,
           saved: READY,

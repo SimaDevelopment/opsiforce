@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, Res } from '@nestjs/common';
+import { Controller, Get, Headers, Param, Query, Res } from '@nestjs/common';
 import { callerIdentityHeader } from '@opsiforce/external-service-sdk/server';
 import type { FastifyReply } from 'fastify';
 import { Public } from '../../tenant/tenant.decorator';
@@ -14,9 +14,12 @@ export class ConfigurationFetchController {
   async configuration(
     @Headers('authorization') authorization: string | undefined,
     @Headers(callerIdentityHeader) callerIdentity: string | undefined,
+    @Query('force_refresh') forceRefresh: string | undefined,
     @Res() reply: FastifyReply
   ): Promise<void> {
-    await this.answer(reply, () => this.fetch.forPod(bearerTokenOf(authorization), callerIdentity));
+    await this.answer(reply, () =>
+      this.fetch.forPod(bearerTokenOf(authorization), callerIdentity, { force: forceRefresh === 'true' })
+    );
   }
 
   @Get('projects')
@@ -27,6 +30,18 @@ export class ConfigurationFetchController {
     await this.answer(reply, async () => ({
       projectConfigurations: await this.fetch.projectConfigurationsFor(bearerTokenOf(authorization)),
     }));
+  }
+
+  @Get('users/:userId')
+  async userConfiguration(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('userId') userId: string,
+    @Query('force_refresh') forceRefresh: string | undefined,
+    @Res() reply: FastifyReply
+  ): Promise<void> {
+    await this.answer(reply, () =>
+      this.fetch.userConfigurationFor(bearerTokenOf(authorization), userId, { force: forceRefresh === 'true' })
+    );
   }
 
   private async answer(reply: FastifyReply, read: () => Promise<unknown>): Promise<void> {

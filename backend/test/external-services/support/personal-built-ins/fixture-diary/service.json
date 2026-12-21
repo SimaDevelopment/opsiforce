@@ -1,0 +1,18 @@
+{
+  "sdk": 2,
+  "displayName": "Fixture Diary",
+  "description": "A pretend diary each person connects with their own account.",
+  "mode": "personal",
+  "projectForm": [{ "key": "notebook", "type": "text", "label": "Notebook" }],
+  "userForm": [
+    { "key": "apiToken", "type": "secret", "label": "Your API token", "required": true },
+    { "key": "notebook", "type": "select", "label": "Default notebook", "options": { "call": "yourNotebooks" } },
+    { "key": "testToken", "type": "button", "label": "Test your token", "call": "testToken" },
+    {
+      "key": "inboxKey",
+      "type": "text",
+      "label": "Inbox key",
+      "generate": { "length": 8, "alphabet": "digits", "unique": true }
+    }
+  ]
+}

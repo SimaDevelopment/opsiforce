@@ -17,6 +17,7 @@ const INVALID_VALUES_MESSAGE = 'Some values need fixing before they can be saved
 
 interface ConfigurationEditsOptions<View> {
   rotate: (target: RotateTarget) => Promise<View>;
+  forgetConnection?: (fieldKey: string) => Promise<View>;
   retry?: () => Promise<View>;
   discard?: () => Promise<View>;
 }
@@ -28,6 +29,7 @@ export interface ConfigurationEdits<View> {
   rebase: (next: View) => void;
   edited: () => void;
   rotate: (target: RotateTarget) => Promise<void>;
+  forgetConnection: (fieldKey: string) => Promise<void>;
   retry: () => Promise<void>;
   discard: () => Promise<void>;
 }
@@ -60,6 +62,9 @@ export function createConfigurationEdits<View extends { revealed?: readonly Reve
     rebase,
     edited: () => setSaved(null),
     rotate: async (target) => rebase(await options.rotate(target)),
+    forgetConnection: async (fieldKey) => {
+      if (options.forgetConnection) rebase(await options.forgetConnection(fieldKey));
+    },
     retry: () => settlePendingHook(options.retry),
     discard: () => settlePendingHook(options.discard),
   };
@@ -166,6 +171,7 @@ export function ConfigurationFooter(props: {
   hint?: string | null;
   compact?: boolean;
   canSave?: boolean;
+  saveDisabled?: boolean;
   saveLabel?: string;
   cancel?: { label: string; onClick: () => void };
   leading?: JSX.Element;
@@ -173,7 +179,13 @@ export function ConfigurationFooter(props: {
   const textSize = () => (props.compact ? 'text-[0.6875rem]' : 'text-xs');
   const saveButton = () => (
     <Show when={props.canSave ?? true}>
-      <Button size="sm" type="submit" class={props.compact ? 'h-7 text-xs' : undefined} loading={props.saving}>
+      <Button
+        size="sm"
+        type="submit"
+        class={props.compact ? 'h-7 text-xs' : undefined}
+        loading={props.saving}
+        disabled={props.saveDisabled}
+      >
         {props.saveLabel ?? 'Save'}
       </Button>
     </Show>

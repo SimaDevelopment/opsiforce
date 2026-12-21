@@ -9,11 +9,13 @@ export {
   testServiceWebhookUrl,
   testSettingsBase,
   type AccessQuestion,
+  type RefreshedConfigurations,
   type ServiceTestKit,
   type ServiceTestOptions,
   type StaticConfigurationOptions,
   type TestAccessAnswer,
   type TestDelivery,
+  type TestProjectConfigurationEntry,
   type UpstreamFake,
 } from './service-testing.ts';
 

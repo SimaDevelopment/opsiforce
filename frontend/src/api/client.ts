@@ -112,7 +112,7 @@ export type ProjectStatus = 'starting' | 'active' | 'suspended' | 'disabled' | '
 
 export type AgentStatus = 'working' | 'idle';
 
-export type ProjectAccess = 'blocked' | 'unknown';
+export type ProjectAccess = 'blocked' | 'unknown' | { ownerOnly: string };
 
 export const PROJECT_ACCESS_BLOCKED = 'project-access-blocked';
 
@@ -164,6 +164,7 @@ export interface Project {
   id: string;
   tenantId: string;
   kind: ProjectKind | null;
+  ownerOnlyUserId: string | null;
   workspaceId: string | null;
   folderId: string | null;
   agentId: string;

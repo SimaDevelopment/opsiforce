@@ -124,8 +124,11 @@ interface SourceService extends CreatedCustomService {
   workspace: string;
 }
 
-async function sourceService(person: PersonFixture = admin): Promise<SourceService> {
-  const service = await createCustomService(app, person, 'Boards', uniqueSlug('boards'));
+async function sourceService(
+  person: PersonFixture = admin,
+  mode: 'shared' | 'personal' = 'shared'
+): Promise<SourceService> {
+  const service = await createCustomService(app, person, 'Boards', uniqueSlug('boards'), mode);
   const workspace = await developmentDirectory(service.builderChatId);
   await writeApp(workspace, serviceFiles());
   await writeFile(join(workspace, '.gitignore'), '.cache/\n');
@@ -277,6 +280,7 @@ describe('exporting a custom External Service', () => {
         agentImageVersion: expect.any(String),
         arch: expect.any(String),
         sdkVersion: '2.0.0',
+        mode: 'shared',
       },
       service: { name: 'Boards', slug: source.slug },
     });
@@ -598,6 +602,57 @@ function projectManifest(): Buffer {
     })
   );
 }
+
+describe("a copy's Service mode", () => {
+  it('is kept by a duplicate', async () => {
+    const source = await sourceService(admin, 'personal');
+
+    const res = await duplicateRoute(admin, source.id, {
+      name: 'Boards (copy)',
+      slug: uniqueSlug('copy'),
+      mode: 'shared',
+    });
+
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json().service).toMatchObject({ mode: 'personal' });
+  });
+
+  it('travels in the export stamp and is kept by an import', async () => {
+    const archive = await exportOf(await sourceService(admin, 'personal'));
+    expect(((await manifestOf(archive)).stamp as Record<string, unknown>).mode).toBe('personal');
+
+    const res = await importRoute(elsewhere, {
+      uploadId: await upload(elsewhere, archive),
+      slug: uniqueSlug('imported'),
+      mode: 'shared',
+    });
+
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json().service).toMatchObject({ mode: 'personal' });
+  });
+
+  it('is Shared for an export that carries none', async () => {
+    const archive = await rewriteManifest(await exportOf(await sourceService(admin, 'personal')), (manifest) => {
+      delete (manifest.stamp as Record<string, unknown>).mode;
+    });
+
+    const res = await importRoute(elsewhere, { uploadId: await upload(elsewhere, archive), slug: uniqueSlug('older') });
+
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json().service).toMatchObject({ mode: 'shared' });
+  });
+
+  it('refuses an export whose stamp names an unknown mode', async () => {
+    const archive = await rewriteManifest(await exportOf(await sourceService()), (manifest) => {
+      (manifest.stamp as Record<string, unknown>).mode = 'private';
+    });
+
+    const res = await importRoute(elsewhere, { uploadId: await upload(elsewhere, archive), slug: uniqueSlug('odd') });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: 'not_a_service_export' });
+  });
+});
 
 describe('kind gating', () => {
   it('refuses a Project or an Agent export on the service side', async () => {

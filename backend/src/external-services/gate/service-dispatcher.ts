@@ -7,6 +7,7 @@ import {
   manifestHeader,
   mintCallerIdentity,
   wellKnownPath,
+  type CalledForm,
 } from '@opsiforce/external-service-sdk/server';
 import { failureMessages } from '@opsiforce/external-service-sdk/platform';
 import { GatewayKeyService } from '../../gateway/gateway-key.service';
@@ -65,9 +66,10 @@ export interface PlatformCallTarget {
   projectEnvironmentId: string;
   environment: string;
   user?: string;
+  form?: CalledForm;
 }
 
-export type PlatformCallFor = PlatformCallTarget | Partial<Pick<PlatformCallTarget, 'tenantId' | 'user'>>;
+export type PlatformCallFor = PlatformCallTarget | Partial<Pick<PlatformCallTarget, 'tenantId' | 'user' | 'form'>>;
 
 export function askedBy(user: string | null | undefined): Pick<PlatformCallTarget, 'user'> {
   return user ? { user } : {};

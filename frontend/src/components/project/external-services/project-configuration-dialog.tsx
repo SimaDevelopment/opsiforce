@@ -1,4 +1,6 @@
 import { Match, Show, Switch, createSignal, untrack, type JSX } from 'solid-js';
+import { useNavigate } from '@tanstack/solid-router';
+import { isPlainClick } from '~/lib/plain-click';
 import { toast } from '~/lib/toast';
 import { labelsKey } from '@opsiforce/external-service-sdk/forms';
 import { callLogSources } from '~/api/external-service-call-log';
@@ -11,6 +13,7 @@ import {
   useRetryProjectConfigurationHook,
   useRotateProjectConfiguration,
   useSaveProjectConfiguration,
+  type PersonalConnect,
   type ProjectEnvironmentRef,
   type ProjectServiceView,
 } from '~/api/project-external-services';
@@ -177,6 +180,7 @@ function ProjectConfigurationPanel(props: {
                       environmentName={props.environmentName}
                       serviceId={view.id}
                       serviceName={view.displayName}
+                      personal={view.mode === 'personal'}
                       onDisconnected={props.onClose}
                     />
                   </Show>
@@ -201,6 +205,7 @@ function DisconnectButton(props: {
   environmentName: string;
   serviceId: string;
   serviceName: string;
+  personal: boolean;
   onDisconnected: () => void;
 }) {
   const { hasPermission } = usePermissions();
@@ -236,7 +241,7 @@ function DisconnectButton(props: {
         open={confirming()}
         onOpenChange={setConfirming}
         title={`Disconnect ${props.serviceName}?`}
-        description={`${props.environmentName} loses its configuration of ${props.serviceName}, and the service refuses its calls as not connected within seconds. Reconnecting means filling the form again.`}
+        description={`${props.environmentName} loses its configuration of ${props.serviceName}, and the service refuses its calls as not connected within seconds. Reconnecting means filling the form again.${props.personal ? ' The Project still opens only for you until you make it available again.' : ''}`}
         confirmLabel="Disconnect"
         variant="destructive"
         onConfirm={confirm}
@@ -278,7 +283,15 @@ function ProjectConfigurationEditor(props: {
     saveFailedMessage: 'The Project configuration could not be saved.',
   });
 
-  const canConfigure = () => hasPermission('can_configure_project_external_services');
+  const personalConnect = () => props.view.personalConnect;
+  const creatorOnly = () => personalConnect()?.state === 'creator-only';
+  const accountRequired = () => personalConnect()?.state === 'account-required';
+  const ownerOnlyWarning = () => {
+    const connect = personalConnect();
+    return connect?.state === 'ready' ? connect.warning : null;
+  };
+  const [confirmingOwnerOnly, setConfirmingOwnerOnly] = createSignal(false);
+  const canConfigure = () => hasPermission('can_configure_project_external_services') && !creatorOnly();
   const readOnly = () => !canConfigure() || editor.saving();
   const isDirty = () => editor.draft.isDirty();
 
@@ -317,7 +330,8 @@ function ProjectConfigurationEditor(props: {
       class="flex min-h-0 flex-1 flex-col"
       onSubmit={(event) => {
         event.preventDefault();
-        void editor.submit();
+        if (ownerOnlyWarning()) setConfirmingOwnerOnly(true);
+        else void editor.submit();
       }}
     >
       <div class="relative -mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 pb-4">
@@ -331,7 +345,8 @@ function ProjectConfigurationEditor(props: {
         <Show when={needsAttention(configuration)}>
           <NeedsAttentionBanner serviceName={props.view.displayName} form={form} missing={configuration.missing} />
         </Show>
-        <Show when={!canConfigure()}>
+        <Show when={personalConnect()}>{(connect) => <PersonalConnectNotice connect={connect()} />}</Show>
+        <Show when={!canConfigure() && !creatorOnly()}>
           <div class="flex items-center gap-2 rounded-md border border-dashed border-border px-2.5 py-2 text-[0.6875rem] text-muted-foreground">
             <Lock class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             You can view this configuration. An Organization admin, or anyone with the "Configure project External
@@ -351,9 +366,52 @@ function ProjectConfigurationEditor(props: {
         failure={editor.failure()}
         hint={!props.edits.saved() && canConfigure() && isDirty() ? 'Unsaved changes' : null}
         canSave={canConfigure()}
+        saveDisabled={accountRequired()}
         saveLabel={props.view.state === 'enabled' ? 'Save' : 'Connect'}
         cancel={{ label: canConfigure() ? 'Cancel' : 'Close', onClick: () => props.onClose() }}
       />
+      <ConfirmDialog
+        open={confirmingOwnerOnly()}
+        onOpenChange={setConfirmingOwnerOnly}
+        title={`Connect ${props.view.displayName}?`}
+        description={ownerOnlyWarning() ?? undefined}
+        confirmLabel="Connect"
+        onConfirm={() => void editor.submit()}
+      />
     </form>
+  );
+}
+
+function AccountLink(props: { href: string; children: JSX.Element }) {
+  const navigate = useNavigate();
+  return (
+    <a
+      href={props.href}
+      class="font-medium text-foreground underline underline-offset-2"
+      onClick={(event) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        navigate({ href: props.href });
+      }}
+    >
+      {props.children}
+    </a>
+  );
+}
+
+function PersonalConnectNotice(props: { connect: PersonalConnect }) {
+  const refusal = () => (props.connect.state === 'ready' ? null : props.connect);
+  const accountRequired = () => (props.connect.state === 'account-required' ? props.connect : null);
+  return (
+    <Show when={refusal()}>
+      {(shown) => (
+        <div class="flex items-center gap-2 rounded-md border border-dashed border-border px-2.5 py-2 text-[0.6875rem] text-muted-foreground">
+          <Lock class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <Show when={accountRequired()} fallback={shown().message}>
+            {(required) => <AccountLink href={required().accountsLink}>{required().message}</AccountLink>}
+          </Show>
+        </div>
+      )}
+    </Show>
   );
 }

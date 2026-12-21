@@ -4,6 +4,7 @@ import { db } from '../../../db';
 import {
   agentProfileSkills,
   agentProfiles,
+  agents,
   environments,
   externalServiceProjectConfigs,
   externalServices,
@@ -68,6 +69,40 @@ export async function serviceSettingsCarriedBy(profileId: string): Promise<Carri
   return rows.flatMap(({ externalServiceId, serviceSettings }) =>
     externalServiceId && serviceSettings ? [{ externalServiceId, serviceSettings }] : []
   );
+}
+
+export interface AgentServiceSettingsPin {
+  agentId: string;
+  agentOrigin: string;
+  environmentId: string;
+  externalServiceId: string;
+}
+
+export async function agentsWithServiceSettingsFor(
+  tenantId: string,
+  externalServiceIds: string[]
+): Promise<AgentServiceSettingsPin[]> {
+  if (externalServiceIds.length === 0) return [];
+  const rows = await db
+    .select({
+      agentId: agentProfiles.agentId,
+      agentOrigin: agents.origin,
+      environmentId: agentProfiles.environmentId,
+      externalServiceId: skills.externalServiceId,
+    })
+    .from(agentProfileSkills)
+    .innerJoin(agentProfiles, eq(agentProfiles.id, agentProfileSkills.profileId))
+    .innerJoin(environments, eq(environments.id, agentProfiles.environmentId))
+    .innerJoin(agents, eq(agents.id, agentProfiles.agentId))
+    .innerJoin(skills, eq(skills.id, agentProfileSkills.skillId))
+    .where(
+      and(
+        eq(environments.tenantId, tenantId),
+        inArray(skills.externalServiceId, externalServiceIds),
+        isNotNull(agentProfileSkills.serviceSettings)
+      )
+    );
+  return rows.flatMap(({ externalServiceId, ...pin }) => (externalServiceId ? [{ ...pin, externalServiceId }] : []));
 }
 
 export async function latestMarkedSkills(externalServiceIds: string[]): Promise<MarkedSkill[]> {

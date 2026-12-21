@@ -209,16 +209,15 @@ export class ProjectPoolService implements OnApplicationBootstrap, OnModuleDestr
       return null;
     }
 
-    await this.lifecycle?.created(reserved.id).catch((err: Error) => {
-      this.logger.warn(`Claim ${reserved.id} could not start its Project configurations: ${err.message}`);
-    });
-    const configured = await (claim.configureBeforeDelivery?.(reserved.id) ?? Promise.resolve()).then(
-      () => true,
-      (err: Error) => {
-        this.logger.warn(`Claim ${reserved.id} could not write its starting Project configuration: ${err.message}`);
-        return false;
-      }
-    );
+    const configured = await (this.lifecycle?.created(reserved.id) ?? Promise.resolve())
+      .then(() => claim.configureBeforeDelivery?.(reserved.id))
+      .then(
+        () => true,
+        (err: Error) => {
+          this.logger.warn(`Claim ${reserved.id} could not write its starting Project configurations: ${err.message}`);
+          return false;
+        }
+      );
     if (!configured) {
       await this.destroyPoolSlot(reserved.id, [ProjectStatus.Claiming], 'configuration failed').catch(() => {});
       await this.requestReplenish(reserved.agentId);

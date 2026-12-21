@@ -104,6 +104,9 @@ export function withSecrets(fields: readonly Field[] | undefined, values: unknow
   for (const field of valueFieldsOf(fields ?? [])) {
     const value = values[field.key];
     if (field.type === 'secret' && typeof value === 'string') result[field.key] = new Secret(value);
+    if (field.type === 'oauth' && isPlainObject(value) && typeof value.accessToken === 'string') {
+      result[field.key] = { ...value, accessToken: new Secret(value.accessToken) };
+    }
     if (field.type === 'list' && Array.isArray(value)) {
       result[field.key] = value.map((item) => (isPlainObject(item) ? withSecrets(field.item, item) : item));
     }

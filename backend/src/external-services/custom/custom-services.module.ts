@@ -20,10 +20,11 @@ import { ServiceCopies } from './service-copies';
 import { ServiceCopiesController } from './service-copies.controller';
 import { CustomServices } from './custom-services.service';
 import { ProjectPodWaker } from './project-pod-waker';
+import { SealingModule } from '../../sealing/sealing.module';
 
 @Global()
 @Module({
-  imports: [ProjectModule, GatewayModule, PublishModule, GitModule, EnvironmentModule],
+  imports: [ProjectModule, GatewayModule, PublishModule, GitModule, EnvironmentModule, SealingModule],
   controllers: [CustomServicesController, ServiceCopiesController, BuilderLaneController, ServicePublishingController],
   providers: [
     CustomServices,

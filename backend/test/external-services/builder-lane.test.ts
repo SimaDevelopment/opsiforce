@@ -125,8 +125,14 @@ describe("the External Service Builder's lane on the gateway", () => {
 
       expect(res.statusCode, res.body).toBe(200);
       expect(res.json()).toMatchObject({
-        service: { id: service.id, slug: 'boards', serviceHost: `https://boards.${EXTERNAL_SERVICES_HOST}` },
+        service: {
+          id: service.id,
+          slug: 'boards',
+          mode: 'shared',
+          serviceHost: `https://boards.${EXTERNAL_SERVICES_HOST}`,
+        },
         development: {
+          tester: null,
           webhookUrl: `${PUBLIC_URL}/api/external-services/webhooks/${service.id}/development`,
           configurationLink: `${PUBLIC_URL}/store/external-services/${service.id}/builder?configure=development`,
           servable: true,
@@ -384,7 +390,7 @@ describe("the External Service Builder's lane on the gateway", () => {
         {
           handler: 'buttons.showQr',
           draft: { form: 'serviceForm', values: READY },
-          caller: { kind: 'platform', tenantId: admin.tenant.tenantId },
+          caller: { kind: 'platform', tenantId: admin.tenant.tenantId, form: 'serviceForm' },
           serviceConfiguration: READY,
         },
       ]);

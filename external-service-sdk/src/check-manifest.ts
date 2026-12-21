@@ -2,7 +2,7 @@ import type { z } from 'zod';
 
 import type { Field, FieldType } from './fields.ts';
 import { templateVariablesOf } from './info-template.ts';
-import { manifestLimits, serviceManifestSchema, type ServiceManifest } from './manifest.ts';
+import { manifestLimits, serviceManifestSchema, serviceModeOf, type ServiceManifest } from './manifest.ts';
 
 const utf8 = new TextEncoder();
 
@@ -24,7 +24,13 @@ export interface ManifestCheck {
 
 type Path = (string | number)[];
 
-type FormName = 'serviceForm' | 'projectForm';
+type FormName = 'serviceForm' | 'projectForm' | 'userForm';
+
+const formTitles: Record<FormName, string> = {
+  serviceForm: 'Service form',
+  projectForm: 'Project form',
+  userForm: 'User form',
+};
 
 interface PlacedField {
   field: Field;
@@ -45,6 +51,7 @@ const valueFieldTypes = new Set<FieldType>([
   'list',
   'keyValue',
   'users',
+  'oauth',
 ]);
 const templateFieldTypes = new Set<FieldType>(['text', 'textarea', 'number', 'toggle', 'radio', 'select']);
 const reservedListItemKeys = new Set(['id']);
@@ -91,6 +98,7 @@ export function checkServiceManifest(input: unknown): ManifestCheck {
   }
 
   checkForms(parsed.data, problems);
+  checkMode(parsed.data, problems);
   return { ok: !problems.hasErrors, manifest: parsed.data, problems: problems.problems };
 }
 
@@ -127,12 +135,34 @@ function topLevelFields(fields: readonly Field[] | undefined): Map<string, Keyed
   return keyedFields(flattenLevel(fields ?? [], []));
 }
 
+export function checkMode(
+  manifest: Pick<ServiceManifest, 'mode' | 'userForm' | 'connectedByDefault'>,
+  problems: ProblemList
+): void {
+  const personal = serviceModeOf(manifest) === 'personal';
+  if (personal && manifest.userForm === undefined) {
+    problems.error(
+      ['userForm'],
+      'a Personal service needs a userForm: the form each person fills with their own account'
+    );
+  }
+  if (!personal && manifest.userForm !== undefined) {
+    problems.error(['userForm'], 'only a Personal service has a userForm; set "mode": "personal" or remove it');
+  }
+  if (personal && manifest.connectedByDefault === true) {
+    problems.error(
+      ['connectedByDefault'],
+      'a Personal service cannot connect every new Project: each one would open only for its creator'
+    );
+  }
+}
+
 export function checkForms(
-  manifest: Pick<ServiceManifest, 'serviceForm' | 'projectForm'>,
+  manifest: Pick<ServiceManifest, 'serviceForm' | 'projectForm' | 'userForm'>,
   problems: ProblemList
 ): void {
   const serviceFields = topLevelFields(manifest.serviceForm);
-  for (const form of ['serviceForm', 'projectForm'] as const) {
+  for (const form of ['serviceForm', 'projectForm', 'userForm'] as const) {
     const placed = flattenLevel(manifest[form] ?? [], [form]);
     checkLevel(placed, { form, inItem: false, serviceFields }, problems);
   }
@@ -227,18 +257,58 @@ function checkFieldRules(
       break;
     }
     case 'users':
-      if (context.form === 'projectForm') {
+      if (context.form !== 'serviceForm') {
         problems.error(
           [...path, 'type'],
-          `"${field.key}" is a User picker; User pickers belong in the Service form, never in the Project form`
+          `"${field.key}" is a User picker; User pickers belong in the Service form, never in the ${formTitles[context.form]}`
         );
       }
+      break;
+    case 'oauth':
+      checkOAuth(field, path, context, problems);
       break;
     case 'toggle':
     case 'secret':
     case 'keyValue':
     case 'button':
       break;
+  }
+}
+
+const oauthClientTypes = new Set<FieldType>(['text', 'secret']);
+
+function checkOAuth(
+  field: Extract<KeyedField, { type: 'oauth' }>,
+  path: Path,
+  context: LevelContext,
+  problems: ProblemList
+): void {
+  if (context.form === 'projectForm') {
+    problems.error(
+      [...path, 'type'],
+      `"${field.key}" signs in at the provider; an oauth field belongs in the Service form or the User form, never in the Project form`
+    );
+    return;
+  }
+  const references: [string, string | undefined][] = [
+    ['authorizeUrl', field.authorizeUrl],
+    ['tokenUrl', field.tokenUrl],
+    ['clientId', field.clientId],
+    ['clientSecret', field.clientSecret],
+    ['accountLabel.userinfoUrl', field.accountLabel?.userinfoUrl],
+  ];
+  for (const [property, key] of references) {
+    if (key === undefined) continue;
+    const referencePath = [...path, ...property.split('.')];
+    const target = context.serviceFields.get(key);
+    if (!target) {
+      problems.error(referencePath, `"${key}" is not a field of the Service form`);
+    } else if (!oauthClientTypes.has(target.type)) {
+      problems.error(
+        referencePath,
+        `"${key}" is a ${target.type} field; the client comes from a text or secret field of the Service form`
+      );
+    }
   }
 }
 

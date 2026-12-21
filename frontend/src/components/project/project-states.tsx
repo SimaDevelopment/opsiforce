@@ -5,7 +5,7 @@ import { api, type Project } from '~/api/client';
 import { useRestartProjectEnvironment } from '~/api/environments';
 import { limitRefusalMessage } from '~/api/limits';
 import { usePermissions } from '~/api/permissions';
-import { projectKeys, refusalLine, type AccessRefusal } from '~/api/projects';
+import { ownerOnlyRefusalOf, projectKeys, refusalLine, type AccessRefusal } from '~/api/projects';
 import { AlertTriangle, Ban, Lock, MessageSquare, Unplug } from '~/components/icons';
 import { Button } from '~/components/ui/button';
 import { ProjectStatePanel } from './project-state-panel';
@@ -76,6 +76,27 @@ export function ProjectDisabled(props: { projectId: string }) {
 }
 
 export function ProjectBlocked(props: { reasons: AccessRefusal[]; retrying: boolean; onRetry: () => void }) {
+  return (
+    <Show
+      when={ownerOnlyRefusalOf(props.reasons)}
+      fallback={<ProjectBlockedByServices reasons={props.reasons} retrying={props.retrying} onRetry={props.onRetry} />}
+    >
+      {(ownerOnly) => <ProjectOwnerOnly ownerName={ownerOnly().ownerName} />}
+    </Show>
+  );
+}
+
+function ProjectOwnerOnly(props: { ownerName: string }) {
+  return (
+    <ProjectStatePanel
+      icon={Lock}
+      title={`Only ${props.ownerName} can open this Project.`}
+      description="It uses their personal accounts."
+    />
+  );
+}
+
+function ProjectBlockedByServices(props: { reasons: AccessRefusal[]; retrying: boolean; onRetry: () => void }) {
   const canRetry = () => props.reasons.some((reason) => reason.kind === 'unavailable');
   const couldNotCheckOnly = () => props.reasons.every((reason) => reason.kind === 'unavailable');
 
