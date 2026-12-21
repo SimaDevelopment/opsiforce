@@ -35,17 +35,17 @@ export class MeterEmailProcessor extends WorkerHost {
   }
 
   async process(job: Job<MeterEmailJobData>): Promise<void> {
-    if (job.data.period !== meterPeriodOf(new Date())) {
-      this.logger.log(`The ${nameOf(job.data)} belongs to a month that has ended; not sent`);
+    const message = await this.messageFor(job.data);
+    if (!message) {
+      this.logger.warn(`The ${nameOf(job.data)} has no recipient address or recorded crossing; not sent`);
       return;
     }
     if (job.data.kind === 'nearly_out' && (await storedThreshold({ ...job.data, kind: 'out' }))) {
       this.logger.log(`The ${nameOf(job.data)} is superseded by its Out of allowance email; not sent`);
       return;
     }
-    const message = await this.messageFor(job.data);
-    if (!message) {
-      this.logger.warn(`The ${nameOf(job.data)} has no recipient address or recorded crossing; not sent`);
+    if (job.data.period !== meterPeriodOf(new Date())) {
+      this.logger.log(`The ${nameOf(job.data)} belongs to a month that has ended; not sent`);
       return;
     }
     const result = await this.mailer.send(message);
