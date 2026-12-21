@@ -120,7 +120,8 @@ export class ProxyController {
       throw new NotFoundException(`Project environment ${environmentId} not found`);
     }
 
-    if (surface === 'app') await this.assertAppOpensFor(env, request, false);
+    if (surface === 'app') await this.assertOwnerOnlyOpensFor(env, request, false);
+    if (surface === 'vscode' || surface === 'db') await this.assertOwnerOnlyOpensFor(env, request, true);
 
     if (surface === 'agent') {
       if (!env.tenantId) throw new BadRequestException(`Project environment ${environmentId} not yet claimed`);
@@ -151,7 +152,7 @@ export class ProxyController {
     if (!address || address.env.servesAnExternalService) {
       throw new NotFoundException(`No App answers on ${host}`);
     }
-    await this.assertAppOpensFor(address.env, request, address.previewed);
+    await this.assertOwnerOnlyOpensFor(address.env, request, address.previewed);
 
     return this.answerAppAddress(address);
   }
@@ -196,7 +197,7 @@ export class ProxyController {
     return { ...this.toEnsureResponse('app', ensured), action, ...answer };
   }
 
-  private async assertAppOpensFor(
+  private async assertOwnerOnlyOpensFor(
     env: ProjectEnvironmentContext,
     request: FastifyRequest,
     behindPlatformSignIn: boolean

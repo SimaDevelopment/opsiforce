@@ -7,6 +7,7 @@ import { ServiceViews } from '../configuration/service-views';
 import { yourAccountsLink } from '../configuration/account-links';
 import { YourAccounts } from '../configuration/your-accounts';
 import { OAuthConnections, type OAuthAnnouncement, type OAuthTarget } from './oauth-connections';
+import type { OAuthConnection } from '../configuration/configuration-values';
 import { OAuthProviderError } from './oauth-provider';
 import { OAuthStates, type ConsumedOAuthState } from './oauth-states';
 
@@ -56,36 +57,56 @@ export class OAuthCallback {
   ) {}
 
   async complete(query: OAuthCallbackQuery, callerId: string | null): Promise<string> {
+    const token = query.state;
+    const state = token ? await this.states.read(token) : null;
+    if (!token || !state) return withOutcome(yourAccountsLink(), null, 'state-unknown');
+    const outcome = await this.outcomeOf(state, query, callerId);
+    const failed = (failure: OAuthFailure): Settled => ({
+      location: withOutcome(state.returnTo, state.fieldKey, failure),
+    });
     const settled = await db.transaction(async (tx): Promise<Settled> => {
-      const state = query.state ? await this.states.consume(tx, query.state) : null;
-      if (!state) return { location: withOutcome(yourAccountsLink(), null, 'state-unknown') };
-      const failed = (failure: OAuthFailure): Settled => ({
-        location: withOutcome(state.returnTo, state.fieldKey, failure),
-      });
-      if (state.startedBy !== callerId) return failed('wrong-person');
-      if (state.expiresAt.getTime() <= Date.now()) return failed('state-expired');
-      if (query.error !== undefined || !query.code) return failed('denied');
-      const target = await this.targetOf(state).catch((error: unknown) => {
-        if (error instanceof HttpException) return null;
-        throw error;
-      });
-      if (!target) return failed('unavailable');
+      if (!(await this.states.consume(tx, token))) {
+        return { location: withOutcome(yourAccountsLink(), null, 'state-unknown') };
+      }
+      if ('failure' in outcome) return failed(outcome.failure);
       try {
-        const connection = await this.connections.exchanged(target, state, query.code);
-        const announce = await this.connections.stored(tx, target, state.fieldKey, connection, state.startedBy);
-        if (target.level === 'user' && target.owner.environment === 'development') {
-          await makeDevelopmentTester(tx, target.service.id, target.owner.userId);
+        const announce = await this.connections.stored(
+          tx,
+          outcome.target,
+          state.fieldKey,
+          outcome.connection,
+          state.startedBy
+        );
+        if (outcome.target.level === 'user' && outcome.target.owner.environment === 'development') {
+          await makeDevelopmentTester(tx, outcome.target.service.id, outcome.target.owner.userId);
         }
         return { location: withOutcome(state.returnTo, state.fieldKey, null), announce };
       } catch (error) {
         if (error instanceof HttpException) return failed('unavailable');
-        if (!(error instanceof OAuthProviderError)) throw error;
-        this.logger.warn(`Connecting ${state.fieldKey} of ${state.serviceId} failed: ${errorMessage(error)}`);
-        return failed('exchange-failed');
+        throw error;
       }
     });
     await settled.announce?.();
     return settled.location;
+  }
+
+  private async outcomeOf(
+    state: ConsumedOAuthState,
+    query: OAuthCallbackQuery,
+    callerId: string | null
+  ): Promise<{ failure: OAuthFailure } | { target: OAuthTarget; connection: OAuthConnection }> {
+    if (state.startedBy !== callerId) return { failure: 'wrong-person' };
+    if (state.expiresAt.getTime() <= Date.now()) return { failure: 'state-expired' };
+    if (query.error !== undefined || !query.code) return { failure: 'denied' };
+    try {
+      const target = await this.targetOf(state);
+      return { target, connection: await this.connections.exchanged(target, state, query.code) };
+    } catch (error) {
+      if (error instanceof HttpException) return { failure: 'unavailable' };
+      if (!(error instanceof OAuthProviderError)) throw error;
+      this.logger.warn(`Connecting ${state.fieldKey} of ${state.serviceId} failed: ${errorMessage(error)}`);
+      return { failure: 'exchange-failed' };
+    }
   }
 
   private targetOf(state: ConsumedOAuthState): Promise<OAuthTarget> {

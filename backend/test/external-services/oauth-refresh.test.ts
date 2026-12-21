@@ -281,7 +281,8 @@ describe('OAuth tokens are refreshed where they are stored', () => {
       const fetched = await fetchFor(service, ada, '?force_refresh=true');
 
       expect(fetched).toMatchObject({ userConfiguration: null, withheld: 'reconnect-required' });
-      expect((await storedValues(ada))?.account).toEqual({ ...before, reconnectRequired: true });
+      expect((await storedValues(ada))?.account).toEqual({ sealed: expect.anything(), reconnectRequired: true });
+      expect(Object.keys((await storedValues(ada)) ?? {}).toSorted()).toEqual(Object.keys({ account: before }));
       expect(await accountStatus(ada)).toMatchObject({
         status: 'reconnect-required',
         accountLabel: SIGNED_IN_AS,
@@ -296,6 +297,21 @@ describe('OAuth tokens are refreshed where they are stored', () => {
       expect((await fetchFor(service, ada)).userConfiguration?.account?.accessToken).toBe(
         provider.issuedAccessTokens().at(-1)
       );
+    });
+
+    it('marks a token it cannot refresh Reconnect required when the service reports it rejected', async () => {
+      provider.issueBareTokens(true);
+      try {
+        await connect(ada);
+      } finally {
+        provider.issueBareTokens(false);
+      }
+
+      const fetched = await fetchFor(service, ada, '?force_refresh=true');
+
+      expect(fetched).toMatchObject({ userConfiguration: null, withheld: 'reconnect-required' });
+      expect(provider.refreshRequests()).toHaveLength(0);
+      expect((await accountStatus(ada)).status).toBe('reconnect-required');
     });
 
     it('hands over the current token when the provider cannot be reached, and tries again next time', async () => {

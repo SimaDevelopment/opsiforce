@@ -11,6 +11,8 @@ import {
   tenantAdmin,
   type PersonFixture,
 } from '../support/external-service-fixtures';
+import type { JsonValue } from '../../src/common/json';
+import { SecretSealer } from '../../src/sealing/secret-sealer';
 import { TENANT_NAME_HEADER } from '../../src/tenant/tenant.decorator';
 import { UserService } from '../../src/user/user.service';
 import { addMember, createTenant, type MemberFixture } from '../support/project-fixtures';
@@ -370,6 +372,30 @@ describe('connecting an account through OAuth 2', () => {
     });
     expect(journalSeen().hooks.at(-1)).toMatchObject({ previous: accessToken, current: null });
     expect(JSON.stringify((await storedJournalRow(ada))?.values)).not.toContain('tokens');
+  });
+
+  it('Sign out also forgets the tokens a renamed field still holds under its old key', async () => {
+    await connected(ada);
+    const row = await storedJournalRow(ada);
+    const sealer = app.get(SecretSealer);
+    const placeOf = (path: string) => `${journalId}|${ada.tenant.tenantId}|user:${ada.userId}|${path}`;
+    const { account: connection, ...rest } = (row?.values ?? {}) as Record<string, { sealed: JsonValue }>;
+    const opened = sealer.open(connection.sealed, placeOf('account'));
+    await db
+      .update(externalServiceUserConfigs)
+      .set({ values: { ...rest, journalAccount: { sealed: sealer.seal(opened, placeOf('journalAccount')) } } })
+      .where(eq(externalServiceUserConfigs.id, row?.id ?? ''));
+    expect((await account(ada)).userConfiguration.values.account).toBeDefined();
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `${ACCOUNTS}/${journalId}/oauth/account`,
+      headers: ada.headers,
+    });
+
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await account(ada)).userConfiguration.values.account).toBeUndefined();
+    expect(Object.keys((await storedJournalRow(ada))?.values ?? {})).not.toContain('journalAccount');
   });
 
   it('Remove still forgets the tokens after the person leaves Allowed users', async () => {

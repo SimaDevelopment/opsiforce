@@ -50,10 +50,6 @@ export class StoredOAuthConnection {
   stored(): JsonObject {
     return this.storedWith(this.sealed);
   }
-
-  markedReconnectRequired(): JsonObject {
-    return { sealed: this.sealed as unknown as JsonValue, reconnectRequired: true };
-  }
 }
 
 export function storedOAuthConnectionOf(raw: unknown, path: string): StoredOAuthConnection | null {

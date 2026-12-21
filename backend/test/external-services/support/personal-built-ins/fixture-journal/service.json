@@ -12,6 +12,7 @@
   "userForm": [
     {
       "key": "account",
+      "was": "journalAccount",
       "type": "oauth",
       "label": "Journal account",
       "required": true,

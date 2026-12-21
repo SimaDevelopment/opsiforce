@@ -28,6 +28,7 @@ export interface FakeOAuthProvider {
   tokenRequests: TokenRequest[];
   signInAs(account: string): void;
   issueTokensLasting(seconds: number): void;
+  issueBareTokens(bare: boolean): void;
   answerTokensAfter(ms: number): void;
   revokeGrants(): void;
   failTokenRequests(failing: boolean): void;
@@ -66,17 +67,17 @@ export async function startFakeOAuthProvider(client: FakeOAuthClient): Promise<F
   let lifetimeSeconds = 3600;
   let delayMs = 0;
   let failing = false;
+  let bare = false;
 
   const issue = (response: ServerResponse, holder: string, scope: string) => {
     const accessToken = `access-${randomBytes(8).toString('hex')}`;
     const refreshToken = `refresh-${randomBytes(8).toString('hex')}`;
     accessTokens.set(accessToken, holder);
-    refreshTokens.set(refreshToken, holder);
+    if (!bare) refreshTokens.set(refreshToken, holder);
     json(response, 200, {
       access_token: accessToken,
-      refresh_token: refreshToken,
+      ...(bare ? {} : { refresh_token: refreshToken, expires_in: lifetimeSeconds }),
       token_type: 'Bearer',
-      expires_in: lifetimeSeconds,
       scope,
       user: { email: holder },
     });
@@ -164,6 +165,9 @@ export async function startFakeOAuthProvider(client: FakeOAuthClient): Promise<F
     },
     issueTokensLasting: (seconds) => {
       lifetimeSeconds = seconds;
+    },
+    issueBareTokens: (next) => {
+      bare = next;
     },
     answerTokensAfter: (ms) => {
       delayMs = ms;

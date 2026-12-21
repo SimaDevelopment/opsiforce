@@ -19,7 +19,7 @@ import { tenantUsersAmong, pickedUserIds } from './user-pickers';
 import { revealedSecrets, type RevealedSecret, type SaveOptions } from './generated-values';
 import { ProjectConfigurationStore, type CascadedProjectConfiguration } from './project-configuration.store';
 import { removedListItems } from './removed-items';
-import { readTolerantly, type TolerantRead } from './tolerant-read';
+import { readTolerantly, withoutField, type TolerantRead } from './tolerant-read';
 import type { Transaction } from './transaction';
 
 export type AfterFirstWrite = (tx: Transaction, written: TolerantRead) => Promise<void>;
@@ -225,10 +225,10 @@ export class ServiceConfigurationStore {
   ): Promise<ServiceConfigurationSave | null> {
     const previous = await this.storedForUpdate(tx, service, owner);
     if (!previous && stored === null) return null;
-    const { [fieldKey]: _replaced, ...kept } = previous ?? {};
+    const form = service.manifest.serviceForm ?? [];
+    const kept = withoutField(form, previous ?? {}, fieldKey);
     const values = (stored === null ? kept : { ...kept, [fieldKey]: stored }) as JsonObject;
     await this.write(tx, service, owner, values);
-    const form = service.manifest.serviceForm ?? [];
     return {
       previous: previous ? readTolerantly(form, previous) : null,
       previousStored: previous ?? null,

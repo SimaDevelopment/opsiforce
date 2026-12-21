@@ -408,7 +408,7 @@ func (s *Server) handleSubdomain(w http.ResponseWriter, r *http.Request, surface
 		return
 	}
 
-	ensured, err := s.resolve(r.Context(), projectID, surface, r.Header, "")
+	ensured, err := s.resolve(r.Context(), projectID, surface, r.Header, authSignature(r.Header))
 	if err != nil {
 		s.writeEnsureError(w, r, err)
 		return

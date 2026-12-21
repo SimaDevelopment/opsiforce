@@ -35,7 +35,7 @@ function msLeft(connection: OAuthConnection, now: Date): number | null {
 
 function isDue(connection: OAuthConnection, force: boolean, now: Date): boolean {
   const left = msLeft(connection, now);
-  if (connection.refreshToken === null) return left !== null && left <= 0;
+  if (connection.refreshToken === null) return force || (left !== null && left <= 0);
   return force || (left !== null && left <= REFRESH_WINDOW_MS);
 }
 
@@ -87,17 +87,13 @@ export class OAuthRefresh {
     stored: StoredOAuthConnection
   ): Promise<JsonObject | null> {
     const placeOf = oauthPlaceOf(place);
-    const renewal = await renewedConnection(
-      field,
-      client,
-      openedOAuthConnection(this.sealer, stored, placeOf),
-      new Date()
-    );
+    const opened = openedOAuthConnection(this.sealer, stored, placeOf);
+    const renewal = await renewedConnection(field, client, opened, new Date());
     if (renewal.outcome === 'renewed')
       return sealedOAuthConnection(this.sealer, renewal.connection, placeOf(field.key));
     if (renewal.outcome === 'refused') {
       this.logger.warn(`${place.service.slug} refused to refresh ${field.key}; it needs reconnecting`);
-      return stored.markedReconnectRequired();
+      return { ...sealedOAuthConnection(this.sealer, opened, placeOf(field.key)), reconnectRequired: true };
     }
     this.logger.warn(`Refreshing ${field.key} of ${place.service.slug} failed: ${renewal.reason}`);
     return null;

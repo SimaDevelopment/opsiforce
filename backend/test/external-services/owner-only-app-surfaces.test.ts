@@ -84,11 +84,15 @@ function ensureApp(host: string, headers: Record<string, string> = {}) {
 }
 
 function ensureAppByEnvironment(environmentId: string, headers: Record<string, string> = {}) {
+  return ensureSurface(environmentId, 'app', headers);
+}
+
+function ensureSurface(environmentId: string, surface: string, headers: Record<string, string> = {}) {
   return app.inject({
     method: 'POST',
     url: `/api/internal/proxy/projects/${environmentId}/ensure`,
     headers: { 'x-proxy-control-token': CONTROL_TOKEN, ...headers },
-    payload: { surface: 'app' },
+    payload: { surface },
   });
 }
 
@@ -190,6 +194,19 @@ describe("an Owner-only Project's App", () => {
     const { owner, projectId } = await ownerOnlyApp();
 
     expectOwnerOnlyRefusal(await ensureAppByEnvironment(projectId, owner.headers));
+  });
+
+  it('opens Code and DB for its owner only', async () => {
+    const { owner, teammate, admin, projectId } = await ownerOnlyApp();
+
+    for (const surface of ['vscode', 'db']) {
+      expectOwnerOnlyRefusal(await ensureSurface(projectId, surface, teammate.headers));
+      expectOwnerOnlyRefusal(await ensureSurface(projectId, surface, admin.headers));
+      expectOwnerOnlyRefusal(await ensureSurface(projectId, surface));
+    }
+    for (const surface of ['vscode', 'db']) {
+      expect((await ensureSurface(projectId, surface, owner.headers)).statusCode).toBe(201);
+    }
   });
 
   it('answers the App address under its App Auth again once the Project is available again', async () => {

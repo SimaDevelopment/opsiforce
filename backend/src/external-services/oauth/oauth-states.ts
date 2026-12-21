@@ -61,9 +61,17 @@ export class OAuthStates {
     return { token, codeVerifier };
   }
 
-  async consume(tx: Transaction, token: string): Promise<ConsumedOAuthState | null> {
+  async consume(tx: Transaction, token: string): Promise<boolean> {
+    const deleted = await tx
+      .delete(externalServiceOAuthStates)
+      .where(eq(externalServiceOAuthStates.id, stateIdOf(token)))
+      .returning({ id: externalServiceOAuthStates.id });
+    return deleted.length > 0;
+  }
+
+  async read(token: string): Promise<ConsumedOAuthState | null> {
     const id = stateIdOf(token);
-    const [row] = await tx.delete(externalServiceOAuthStates).where(eq(externalServiceOAuthStates.id, id)).returning();
+    const [row] = await db.select().from(externalServiceOAuthStates).where(eq(externalServiceOAuthStates.id, id));
     if (!row) return null;
     const codeVerifier = this.sealer.open(row.codeVerifier, verifierPlace(id));
     if (typeof codeVerifier !== 'string') return null;

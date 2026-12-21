@@ -93,6 +93,16 @@ function delivered(form: readonly Field[], values: ConfigurationValues): Configu
   return result;
 }
 
+export function withoutField<Stored extends Record<string, unknown>>(
+  form: readonly Field[],
+  stored: Stored,
+  fieldKey: string
+): Stored {
+  const field = form.find((candidate) => 'key' in candidate && candidate.key === fieldKey);
+  const was = field && 'was' in field && typeof field.was === 'string' ? field.was : null;
+  return Object.fromEntries(Object.entries(stored).filter(([key]) => key !== fieldKey && key !== was)) as Stored;
+}
+
 export function readTolerantly(form: readonly Field[], stored: ConfigurationValues): TolerantRead {
   const values = movedLevel(form, stored);
   const schema = formValuesSchema(form);

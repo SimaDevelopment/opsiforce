@@ -7,7 +7,7 @@ import type { RegisteredService } from '../registry/service-registry';
 import type { ConfigurationValues, SealingPlaceOf } from './configuration-values';
 import { revealedSecrets, type RevealedSecret, type SaveOptions } from './generated-values';
 import { LevelSaves } from './level-saves';
-import { readTolerantly } from './tolerant-read';
+import { readTolerantly, withoutField } from './tolerant-read';
 import type { Transaction } from './transaction';
 
 export interface UserConfigurationOwner {
@@ -162,7 +162,7 @@ export class UserConfigurationStore {
   ): Promise<UserConfigurationSave | null> {
     const previous = await this.storedForUpdate(tx, service, owner);
     if (!previous && stored === null) return null;
-    const { [fieldKey]: _replaced, ...kept } = previous ?? {};
+    const kept = withoutField(service.manifest.userForm ?? [], previous ?? {}, fieldKey);
     const values = (stored === null ? kept : { ...kept, [fieldKey]: stored }) as JsonObject;
     await this.write(tx, service, owner, values);
     return {
