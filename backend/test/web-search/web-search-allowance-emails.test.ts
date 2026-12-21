@@ -327,6 +327,22 @@ describe('Allowance emails', () => {
     expect(await sendEmails()).toEqual([]);
   });
 
+  it("sends an Organization's queued email only to members who still manage its budget", async () => {
+    const project = await authoredProject();
+    const [staying, leaving] = await Promise.all([
+      addMember(searchApp.app, project.tenant, ['can_manage_tenant_budget']),
+      addMember(searchApp.app, project.tenant, ['can_manage_tenant_budget']),
+    ]);
+    const [stayingEmail] = await Promise.all([withEmail(staying), withEmail(leaving)]);
+    await setOrganizationAllowance(project.tenant, 1);
+
+    expect(await searchTimes(project, 1)).toEqual([200]);
+    await queueingSettled();
+    await db.update(users).set({ groups: '' }).where(eq(users.id, leaving.userId));
+
+    expect((await sendEmails()).map((mail) => mail.to)).toEqual([stayingEmail]);
+  });
+
   it('emails each recipient once when only some of their emails were queued', async () => {
     const project = await authoredProject();
     const managers = await Promise.all([

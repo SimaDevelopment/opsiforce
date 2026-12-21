@@ -54,7 +54,7 @@ function keyOf(threshold: MeterThresholdKey) {
   );
 }
 
-async function recipientsOf(scope: AllowanceScope, scopeId: string): Promise<string[]> {
+export async function recipientsOf(scope: AllowanceScope, scopeId: string): Promise<string[]> {
   if (scope === 'project') {
     const [project] = await db.select({ createdBy: projects.createdBy }).from(projects).where(eq(projects.id, scopeId));
     return project?.createdBy ? [project.createdBy] : [];

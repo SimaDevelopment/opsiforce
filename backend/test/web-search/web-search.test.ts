@@ -150,6 +150,21 @@ describe('web search without a configured vendor key', () => {
     }
   });
 
+  it('answers no results when the vendor finds nothing, and a plain error when its reply is malformed', async () => {
+    const reply = (result: unknown) => ({
+      headers: { 'content-type': 'text/event-stream' },
+      body: `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`,
+    });
+    exa.answer(reply({ content: [] }));
+    const empty = await searchApp.search(gatewayKey, { query: 'effect typescript' });
+    exa.answer(reply({ content: 'not a list' }));
+    const malformed = await searchApp.search(gatewayKey, { query: 'effect typescript' });
+
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toMatchObject({ results: [] });
+    expect(malformed.statusCode).toBe(502);
+  });
+
   it('stops reading an answer bigger than 256 KiB and answers a plain error', async () => {
     exa.answer({
       headers: { 'content-type': 'text/event-stream' },

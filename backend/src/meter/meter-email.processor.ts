@@ -9,7 +9,7 @@ import { Mailer, type MailMessage } from '../mail/mailer';
 import { METER_EMAIL_QUEUE, type MeterEmailJobData } from './meter-email-job';
 import { allowanceEmail } from './meter-emails';
 import { meterPeriodOf, resetOf } from './meter-ledger';
-import { storedThreshold } from './meter-thresholds';
+import { recipientsOf, storedThreshold } from './meter-thresholds';
 
 const UNTITLED_PROJECT = 'Untitled project';
 
@@ -36,6 +36,14 @@ export class MeterEmailProcessor extends WorkerHost {
 
   async process(job: Job<MeterEmailJobData>): Promise<void> {
     const message = await this.messageFor(job.data);
+    if (
+      message &&
+      job.data.scope === 'tenant' &&
+      !(await recipientsOf('tenant', job.data.scopeId)).includes(job.data.userId)
+    ) {
+      this.logger.log(`The ${nameOf(job.data)}'s recipient no longer manages the Organization's budget; not sent`);
+      return;
+    }
     if (!message) {
       this.logger.warn(`The ${nameOf(job.data)} has no recipient address or recorded crossing; not sent`);
       return;

@@ -35,7 +35,7 @@ export class WebSearchVendorBusy extends Error {
 interface McpMessage {
   id?: unknown;
   method?: unknown;
-  result?: { isError?: boolean; content?: Array<{ text?: unknown }>; _meta?: Record<string, unknown> };
+  result?: { isError?: boolean; content?: unknown; _meta?: Record<string, unknown> };
   error?: { message?: unknown };
 }
 
@@ -69,12 +69,13 @@ export class ExaSearch {
 
     const message = answerOf(body);
     if (message?.result?.['_meta']?.[RATE_LIMITED] === true) throw new WebSearchVendorBusy(undefined, 'rate_limited');
-    const text = message?.result?.content?.find((item) => typeof item.text === 'string')?.text;
-    if (!message?.result || message.error || message.result.isError || typeof text !== 'string') {
+    const content = message?.result?.content;
+    if (!message?.result || message.error || message.result.isError || !Array.isArray(content)) {
       this.logger.warn(`Search provider failed the call: ${body.slice(0, 500)}`);
       throw new WebSearchVendorFailed('tool_error');
     }
-    return parseWebSearchResults(text);
+    const text = (content as unknown[]).map(textOf).find((item) => item !== undefined);
+    return text === undefined ? [] : parseWebSearchResults(text);
   }
 
   private async call(url: URL, query: string): Promise<{ response: Response; body: string | undefined }> {
@@ -125,6 +126,11 @@ async function boundedTextOf(response: Response): Promise<string | undefined> {
     }
     chunks.push(value);
   }
+}
+
+function textOf(item: unknown): string | undefined {
+  if (typeof item !== 'object' || item === null || !('text' in item)) return undefined;
+  return typeof item.text === 'string' ? item.text : undefined;
 }
 
 function answerOf(body: string): McpMessage | undefined {
