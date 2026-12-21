@@ -156,8 +156,6 @@ COPY --from=log-writer-builder /out/agent-control /usr/local/bin/agent-control
 COPY --from=log-writer-builder /out/agent-desktop /usr/local/bin/agent-desktop
 RUN chmod +x /usr/local/bin/log-writer /usr/local/bin/agent-control
 
-ARG EXA_API_KEY=""
-ENV EXA_API_KEY=$EXA_API_KEY
 ENV NODE_OPTIONS=--max-http-header-size=131072
 
 EXPOSE 4096 3000 8080 8081 4910

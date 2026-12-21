@@ -57,6 +57,7 @@
 - [Agent Updates](agent-system/agent-updates.md) — bringing existing workspaces in line with a newer profile
 - [Agent Status](agent-system/agent-status.md) — the Working/Idle signal behind the sidebar spinner
 - [Document Generation](agent-system/document-generation.md) — the baked docx, pptx, xlsx and pdf stack and the Generated files convention
+- [Web search](agent-system/web-search.md) — an Agent's search through the backend, its Allowances, Rate limits and Out of allowance emails
 
 **Gateways** (`gateways/`)
 - [LLM Gateway](gateways/llm-gateway.md) — Bifrost, per-Project virtual keys, budgets and provider routing: providers and weights of both keys owned by the UI
@@ -127,6 +128,7 @@
 - [Upgrade opencode](operations/upgrade-opencode.md) — move the agent image to a new opencode build
 - [Migrate process logs to files](operations/migrate-process-logs-to-files.md) — move existing workspaces off the `process_logs`/`process_events` tables, from the backend pod
 - [Roll out the Agent & Skill Platform](operations/agent-skill-platform-rollout.md) — the per-environment values, the image bump and the checks that prove delivery works
+- [Roll out Web search](operations/roll-out-web-search.md) — the vendor key in each backend secret, the keyless check and rotating the key once old pods are gone
 - [Turn on Custom domains](operations/turn-on-custom-domains.md) — the cluster issuer, the backend values, a real-domain issuance test
 - [Add a permission](operations/add-a-permission.md) — Pulumi, frontend and backend steps
 - [Add an external service](operations/add-an-external-service.md) — a folder with a Service manifest, its `service.ts` and a Service skill, and one commit

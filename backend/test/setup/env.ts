@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { inject } from 'vitest';
+import { workerRedisUrl } from '../support/redis';
 import { workerDatabaseUrl } from './workers';
 
 const poolId = Number(process.env.VITEST_POOL_ID ?? '1');
@@ -14,6 +15,7 @@ if (!Number.isInteger(poolId) || poolId < 1 || poolId > workerCount) {
 }
 
 process.env.DATABASE_URL = workerDatabaseUrl(inject('databaseUrl'), poolId);
+process.env.REDIS_URL = workerRedisUrl(inject('redisUrl'), poolId);
 process.env.NODE_ENV ??= 'test';
 process.env.K8S_NAMESPACE ??= 'opsiforce-test';
 process.env.STORAGE_TYPE ??= 'hostPath';

@@ -4,12 +4,12 @@
 opencode pod. Docker must be running; there is no CI wiring — these tests are local only. The
 narrative version of this lives in [docs/backend/testing.md](../../docs/backend/testing.md).
 
-`setup/global-setup.ts` starts one Testcontainers Postgres for the whole run, applies the Drizzle
-migrations to it, installs the platform model providers an existing deployment gets from its cutover
+`setup/global-setup.ts` starts one Testcontainers Postgres and one Testcontainers Redis for the
+whole run, applies the Drizzle migrations to it, installs the platform model providers an existing deployment gets from its cutover
 (`openai`, `anthropic`, `custom-openai-1`, from `support/cutover-platform-providers.ts`; a fresh
 migration inserts none), and then clones that database once per worker (`CREATE DATABASE …
 TEMPLATE`). `setup/env.ts` picks the clone matching its `VITEST_POOL_ID` and puts that connection
-string in `DATABASE_URL` before any test file imports `db/index.ts`, whose Drizzle client is a module
+string in `DATABASE_URL`, and its own Redis database index in `REDIS_URL`, before any test file imports `db/index.ts`, whose Drizzle client is a module
 singleton created at import time. Test files therefore run in parallel across workers without seeing
 each other's rows. `setup/global-setup.ts` reads Vitest's own resolved `maxWorkers` to decide how many
 clones to create, so the clone count and the worker count cannot drift; `vitest.config.mts` is the one

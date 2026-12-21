@@ -5,6 +5,7 @@ import { projectKeys } from '~/api/projects';
 import { workspaceKeys } from '~/api/workspaces';
 import { createAppQuery } from '~/lib/create-app-query';
 import {
+  ApiError,
   api,
   podClassApi,
   type InactivityCleanup,
@@ -26,6 +27,8 @@ import { createResourcesDraft } from '~/components/resources/resources-draft';
 import { InactivityCleanupFields, createInactivityCleanupDraft } from '~/components/inactivity-cleanup-fields';
 import { BudgetNotificationFields, createBudgetNotificationDraft } from '~/components/budget-notification-fields';
 import { usePodClassCatalog } from '~/api/pod-classes';
+import { projectMeterKey, setProjectAllowance, useProjectMeterUsage } from '~/api/meters';
+import { WebSearchAllowanceRow, createWebSearchAllowanceDraft } from '~/components/web-search-allowance';
 import {
   ProjectAgentWarningDialog,
   ProjectModelProvidersTab,
@@ -133,6 +136,7 @@ export function ProjectSettings(props: {
       { defer: true }
     )
   );
+  const allowanceDraft = createWebSearchAllowanceDraft();
   const [budgetsDirty, setBudgetsDirty] = createSignal(false);
   const [timeoutsDirty, setTimeoutsDirty] = createSignal(false);
   const [loggingDirty, setLoggingDirty] = createSignal(false);
@@ -189,6 +193,16 @@ export function ProjectSettings(props: {
     if (budgetNotifications.data) notificationDraft.loadProject(budgetNotifications.data);
   });
 
+  const webSearchUsage = useProjectMeterUsage(
+    () => props.projectId,
+    'websearch',
+    () => props.open && canBudgets()
+  );
+
+  createEffect(() => {
+    if (webSearchUsage.data) allowanceDraft.load(webSearchUsage.data);
+  });
+
   createEffect(() => {
     if (project.data) {
       const agent = msToUnit(project.data.timeoutIdle);
@@ -226,7 +240,7 @@ export function ProjectSettings(props: {
 
   const isDirty = () =>
     currentTab() === 'budgets'
-      ? budgetsDirty() || notificationDraft.dirty()
+      ? budgetsDirty() || notificationDraft.dirty() || allowanceDraft.dirty()
       : currentTab() === 'timeouts'
         ? timeoutsDirty()
         : currentTab() === 'logging'
@@ -284,11 +298,17 @@ export function ProjectSettings(props: {
               .then(notificationDraft.loadProject)
           );
         }
+        if (allowanceDraft.dirty()) {
+          updates.push(
+            setProjectAllowance(props.projectId, 'websearch', allowanceDraft.toValue()).then(allowanceDraft.load)
+          );
+        }
         await Promise.all(updates);
         await Promise.all([
           qc.invalidateQueries({ queryKey: ['projects', props.projectId, 'budgets'] }),
           qc.invalidateQueries({ queryKey: ['projects', props.projectId, 'budget'] }),
           qc.invalidateQueries({ queryKey: ['projects', props.projectId, 'budget-notifications'] }),
+          qc.invalidateQueries({ queryKey: projectMeterKey(props.projectId, 'websearch') }),
         ]);
         toast.success('Budgets updated');
       } else if (currentTab() === 'timeouts') {
@@ -336,8 +356,8 @@ export function ProjectSettings(props: {
         setPodNeedsRestart(true);
         toast.success('Resources updated');
       }
-    } catch {
-      toast.error('Failed to save settings');
+    } catch (error) {
+      toast.error(error instanceof ApiError && error.status === 422 ? error.message : 'Failed to save settings');
     } finally {
       setSaving(false);
     }
@@ -425,6 +445,7 @@ export function ProjectSettings(props: {
             )}
           </For>
         </Show>
+        <WebSearchAllowanceRow draft={allowanceDraft} disabled={saving()} />
         <div class="space-y-0.5 pt-3">
           <h3 class="text-xs font-medium text-foreground">Budget notifications</h3>
           <p class="text-xs text-muted-foreground text-pretty">
@@ -543,7 +564,7 @@ export function ProjectSettings(props: {
 
   const tabInvalid = () =>
     currentTab() === 'budgets'
-      ? notificationDraft.invalid()
+      ? notificationDraft.invalid() || allowanceDraft.invalid()
       : currentTab() === 'resources'
         ? Boolean(podDraft.limitError())
         : currentTab() === 'cleanup' && cleanupDraft.invalid();

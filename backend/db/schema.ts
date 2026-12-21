@@ -1316,6 +1316,184 @@ export const tenantLimits = pgTable(
   ],
 )
 
+export type MeterValue = "websearch"
+
+export type MeterScopeValue = "tenant" | "project"
+
+export type MeterEventOutcomeValue = "ok" | "refused_allowance" | "refused_rate" | "failed" | "vendor_limited"
+
+export const meterUsage = pgTable(
+  "meter_usage",
+  {
+    scope: text("scope").$type<MeterScopeValue>().notNull(),
+    scopeId: text("scope_id").notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    period: text("period").notNull(),
+    used: integer("used").notNull().default(0),
+    answered: integer("answered").notNull().default(0),
+    costMicrousd: bigint("cost_microusd", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.scope, table.scopeId, table.meter, table.period] }),
+    check("meter_usage_scope_check", sql`${table.scope} in ('tenant', 'project')`),
+    check("meter_usage_meter_check", sql`${table.meter} in ('websearch')`),
+    check("meter_usage_period_check", sql`${table.period} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+    check("meter_usage_used_check", sql`${table.used} >= 0`),
+  ],
+)
+
+export type MeterThresholdKindValue = "nearly_out" | "out"
+
+export const meterThresholds = pgTable(
+  "meter_thresholds",
+  {
+    scope: text("scope").$type<MeterScopeValue>().notNull(),
+    scopeId: text("scope_id").notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    period: text("period").notNull(),
+    kind: text("kind").$type<MeterThresholdKindValue>().notNull(),
+    used: integer("used").notNull(),
+    allowance: integer("allowance").notNull(),
+    emailsPending: boolean("emails_pending").notNull().default(false),
+    crossedAt: timestamp("crossed_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.scope, table.scopeId, table.meter, table.period, table.kind] }),
+    check("meter_thresholds_scope_check", sql`${table.scope} in ('tenant', 'project')`),
+    check("meter_thresholds_meter_check", sql`${table.meter} in ('websearch')`),
+    check("meter_thresholds_period_check", sql`${table.period} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+    check("meter_thresholds_kind_check", sql`${table.kind} in ('nearly_out', 'out')`),
+  ],
+)
+
+export const meterEvents = pgTable(
+  "meter_events",
+  {
+    id: text("id").primaryKey(),
+    occurredAt: timestamp("occurred_at").notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    projectEnvironmentId: text("project_environment_id").references(() => projectEnvironments.id, {
+      onDelete: "set null",
+    }),
+    outcome: text("outcome").$type<MeterEventOutcomeValue>().notNull(),
+    counted: boolean("counted").notNull(),
+    keyed: boolean("keyed").notNull(),
+    vendor: text("vendor").notNull(),
+    searchType: text("search_type"),
+    resultCount: integer("result_count"),
+    latencyMs: integer("latency_ms"),
+    costMicrousd: integer("cost_microusd").notNull(),
+    errorCode: text("error_code"),
+  },
+  (table) => [
+    index("idx_meter_events_occurred").on(table.occurredAt),
+    index("idx_meter_events_tenant_meter_occurred").on(table.tenantId, table.meter, table.occurredAt),
+    index("idx_meter_events_project_meter_occurred").on(table.projectId, table.meter, table.occurredAt),
+    check("meter_events_meter_check", sql`${table.meter} in ('websearch')`),
+    check(
+      "meter_events_outcome_check",
+      sql`${table.outcome} in ('ok', 'refused_allowance', 'refused_rate', 'failed', 'vendor_limited')`,
+    ),
+    check("meter_events_cost_check", sql`${table.costMicrousd} >= 0`),
+  ],
+)
+
+export type MeterSettingValue =
+  | "tenant_allowance"
+  | "project_allowance"
+  | "project_burst"
+  | "project_refill_per_second"
+  | "platform_rate_per_second"
+
+export type MeterSettingScopeValue = "platform" | "tenant" | "project"
+
+export const globalMeterSettings = pgTable(
+  "global_meter_settings",
+  {
+    meter: text("meter").$type<MeterValue>().notNull(),
+    setting: text("setting").$type<MeterSettingValue>().notNull(),
+    value: doublePrecision("value"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.meter, table.setting] }),
+    check("global_meter_settings_meter_check", sql`${table.meter} in ('websearch')`),
+    check(
+      "global_meter_settings_setting_check",
+      sql`${table.setting} in ('tenant_allowance', 'project_allowance', 'project_burst', 'project_refill_per_second', 'platform_rate_per_second')`,
+    ),
+    check("global_meter_settings_value_check", sql`${table.value} >= 0`),
+  ],
+)
+
+export const tenantMeterSettings = pgTable(
+  "tenant_meter_settings",
+  {
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    setting: text("setting").$type<MeterSettingValue>().notNull(),
+    value: doublePrecision("value"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.tenantId, table.meter, table.setting] }),
+    check("tenant_meter_settings_meter_check", sql`${table.meter} in ('websearch')`),
+    check(
+      "tenant_meter_settings_setting_check",
+      sql`${table.setting} in ('tenant_allowance', 'project_allowance', 'project_burst', 'project_refill_per_second')`,
+    ),
+    check("tenant_meter_settings_value_check", sql`${table.value} >= 0`),
+  ],
+)
+
+export const projectMeterAllowances = pgTable(
+  "project_meter_allowances",
+  {
+    projectId: text("project_id")
+      .references(() => projects.id, { onDelete: "cascade" })
+      .notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    allowance: integer("allowance").notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.meter] }),
+    check("project_meter_allowances_meter_check", sql`${table.meter} in ('websearch')`),
+    check("project_meter_allowances_allowance_check", sql`${table.allowance} >= 0`),
+  ],
+)
+
+export const meterSettingChanges = pgTable(
+  "meter_setting_changes",
+  {
+    id: text("id").primaryKey(),
+    changedAt: timestamp("changed_at").defaultNow().notNull(),
+    changedBy: text("changed_by").notNull(),
+    changedByName: text("changed_by_name"),
+    scope: text("scope").$type<MeterSettingScopeValue>().notNull(),
+    scopeId: text("scope_id"),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    setting: text("setting").$type<MeterSettingValue>().notNull(),
+    fromValue: doublePrecision("from_value"),
+    fromInherited: boolean("from_inherited").notNull(),
+    toValue: doublePrecision("to_value"),
+    toInherited: boolean("to_inherited").notNull(),
+  },
+  (table) => [
+    index("idx_meter_setting_changes_scope_changed").on(table.scope, table.scopeId, table.changedAt),
+    check("meter_setting_changes_scope_check", sql`${table.scope} in ('platform', 'tenant', 'project')`),
+    check(
+      "meter_setting_changes_scope_id_check",
+      sql`(${table.scope} = 'platform') = (${table.scopeId} is null)`,
+    ),
+  ],
+)
+
 export const agentSettings = pgTable("agent_settings", {
   agentId: text("agent_id")
     .primaryKey()

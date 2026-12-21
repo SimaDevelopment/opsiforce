@@ -65,6 +65,7 @@ BACKEND_ENV_OVERRIDES = {
     'MAILGUN_WEBHOOK_SIGNING_KEY': 'config.mailgunWebhookSigningKey',
     'OPSIFORCE_PUBLIC_URL': 'config.opsiforcePublicUrl',
     'OPENAI_API_KEY': 'config.openaiApiKey',
+    'EXA_API_KEY': 'config.exaApiKey',
     'ANTHROPIC_API_KEY': 'config.anthropicApiKey',
 }
 

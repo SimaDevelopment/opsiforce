@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["observer", "test"]
+  "include": ["observer", "websearch", "test"]
 }

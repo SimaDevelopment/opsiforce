@@ -178,7 +178,9 @@ curl -sN "$APP_LLM_BASE_URL/responses" \
 
 ## Web search
 
-`websearch` is available to you directly. Use it freely, and use it **before** writing code whenever the user names something real — a brand, a person, a place, an API, a price or anything else current, a "top N" list. Seed the App with facts you looked up, never with plausible-sounding inventions; when a search turns up nothing useful, ask the user one short question instead.
+`websearch` is available to you directly. Use it **before** writing code whenever the user names something real — a brand, a person, a place, an API, a price or anything else current, a "top N" list. Seed the App with facts you looked up, never with plausible-sounding inventions; when a search turns up nothing useful, ask the user one short question instead.
+
+Searches are limited per Project: a monthly allowance and a rate limit. Search for what the task needs, not the same thing twice. When a search fails with an allowance or rate limit error, stop searching: do not retry, finish the task with what you have, and tell the user that web search is limited for this Project and when it frees up, as the error says.
 
 > ❌ User names a real entity → you seed the DB with invented names, prices, or stats that look plausible
 > ✅ User names a real entity → you search first, then seed with real, verifiable facts

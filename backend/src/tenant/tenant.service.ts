@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { eq } from 'drizzle-orm';
 import crypto from 'crypto';
 import { db } from '../../db';
-import { getDefaultTenantName, mapGroupsToTenants } from '../permission/sso-group-map';
+import { OPSIFORCE_TENANT_GROUP_PREFIX, accessibleTenantNamesOf, groupsByPrefix } from '../permission/sso-group-map';
 import { tenantSettings, tenants } from '../../db/schema';
 import { BifrostService } from '../bifrost/bifrost.service';
 import { customDomainsOffered } from '../custom-domain/custom-domains-offered';
@@ -13,7 +13,7 @@ import { PLATFORM_PROVIDER_PREFIX, isReservedTenantName } from '../model-provide
 import type { TenantContext } from './tenant.decorator';
 import type { TenantConfigResponse, UpdateTenantConfigDto } from './tenant.types';
 
-export const OPSIFORCE_TENANT_GROUP_PREFIX = 'role:opsiforce_tenant_name_';
+export { OPSIFORCE_TENANT_GROUP_PREFIX };
 
 export class ReservedTenantNameException extends BadRequestException {
   constructor() {
@@ -35,18 +35,11 @@ export class TenantService {
   ) {}
 
   parseGroupsByPrefix(groupsHeader: string, prefix: string): string[] {
-    return groupsHeader
-      .split(',')
-      .map((g) => g.trim())
-      .filter((g) => g.startsWith(prefix))
-      .map((g) => g.slice(prefix.length));
+    return groupsByPrefix(groupsHeader, prefix);
   }
 
   resolveAccessibleTenantNames(groupsHeader: string | undefined): string[] {
-    const header = groupsHeader ?? '';
-    const defaultTenantName = getDefaultTenantName();
-    const groupTenants = mapGroupsToTenants(header) ?? this.parseGroupsByPrefix(header, OPSIFORCE_TENANT_GROUP_PREFIX);
-    return defaultTenantName ? [...new Set([defaultTenantName, ...groupTenants])] : groupTenants;
+    return accessibleTenantNamesOf(groupsHeader ?? '');
   }
 
   private async ensureBifrostCustomer(tenant: typeof tenants.$inferSelect) {
