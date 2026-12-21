@@ -17,6 +17,7 @@ import {
   METER_EMAIL_ATTEMPTS,
   METER_EMAIL_FIRST_RETRY_MS,
   METER_EMAIL_JOB,
+  METER_EMAIL_KEPT_SECONDS,
   METER_EMAIL_QUEUE,
   type MeterEmailJobData,
   type MeterThresholdKey,
@@ -36,6 +37,10 @@ function crossedKinds(used: number, allowance: number): MeterThresholdKindValue[
   if (used >= allowance) return ['nearly_out', 'out'];
   if (used * 100 >= allowance * NEARLY_OUT_PERCENT) return ['nearly_out'];
   return [];
+}
+
+function emailJobIdOf({ scope, scopeId, meter, period, kind }: MeterThresholdKey, userId: string): string {
+  return [meter, scope, scopeId, period, kind, userId].join('-');
 }
 
 function keyOf(threshold: MeterThresholdKey) {
@@ -82,6 +87,20 @@ export class MeterThresholds {
     }
   }
 
+  async queuePendingEmails(period: string): Promise<void> {
+    const pending = await db
+      .select({
+        scope: meterThresholds.scope,
+        scopeId: meterThresholds.scopeId,
+        meter: meterThresholds.meter,
+        period: meterThresholds.period,
+        kind: meterThresholds.kind,
+      })
+      .from(meterThresholds)
+      .where(and(eq(meterThresholds.emailsPending, true), eq(meterThresholds.period, period)));
+    for (const threshold of pending) await this.queueEmails(threshold);
+  }
+
   private async claimCrossing(
     meter: MeterValue,
     period: string,
@@ -93,31 +112,42 @@ export class MeterThresholds {
     if (!kind) return;
     const claimed = await db
       .insert(meterThresholds)
-      .values(kinds.map((crossed) => ({ scope, scopeId, meter, period, kind: crossed, used, allowance })))
+      .values(
+        kinds.map((crossed) => ({
+          scope,
+          scopeId,
+          meter,
+          period,
+          kind: crossed,
+          used,
+          allowance,
+          emailsPending: this.mailer.enabled && crossed === kind,
+        }))
+      )
       .onConflictDoNothing()
-      .returning({ kind: meterThresholds.kind });
-    if (!this.mailer.enabled || !claimed.some((row) => row.kind === kind)) return;
-    await this.enqueueEmails({ scope, scopeId, meter, period, kind });
+      .returning({ emailsPending: meterThresholds.emailsPending });
+    if (claimed.some((row) => row.emailsPending)) await this.queueEmails({ scope, scopeId, meter, period, kind });
   }
 
-  private async enqueueEmails(threshold: MeterThresholdKey): Promise<void> {
-    const recipients = await recipientsOf(threshold.scope, threshold.scopeId);
+  private async queueEmails(threshold: MeterThresholdKey): Promise<void> {
     try {
+      const recipients = await recipientsOf(threshold.scope, threshold.scopeId);
       await Promise.all(
         recipients.map((userId) =>
           this.emails.add(METER_EMAIL_JOB, { ...threshold, userId } satisfies MeterEmailJobData, {
+            jobId: emailJobIdOf(threshold, userId),
             attempts: METER_EMAIL_ATTEMPTS,
             backoff: { type: 'exponential', delay: METER_EMAIL_FIRST_RETRY_MS },
-            removeOnComplete: true,
+            removeOnComplete: { age: METER_EMAIL_KEPT_SECONDS },
             removeOnFail: true,
           })
         )
       );
+      await db.update(meterThresholds).set({ emailsPending: false }).where(keyOf(threshold));
     } catch (error) {
       this.logger.warn(
         `Could not queue the ${threshold.kind} email for ${threshold.scope} ${threshold.scopeId}'s ${threshold.meter} Allowance: ${error instanceof Error ? error.message : String(error)}`
       );
-      await db.delete(meterThresholds).where(keyOf(threshold));
     }
   }
 }

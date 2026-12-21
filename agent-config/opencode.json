@@ -8,7 +8,7 @@
     "-opencode.websearch.tavily",
     "-opencode.websearch.tinyfish",
     "/opt/opsiforce/opencode-plugins/observer",
-    "/opt/opsiforce/opencode-plugins/websearch"
+    "/workspace/.opencode/opsiforce-plugins/websearch"
   ],
   "update": "disable",
   "snapshots": true,

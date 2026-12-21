@@ -1330,6 +1330,8 @@ export const meterUsage = pgTable(
     meter: text("meter").$type<MeterValue>().notNull(),
     period: text("period").notNull(),
     used: integer("used").notNull().default(0),
+    answered: integer("answered").notNull().default(0),
+    costMicrousd: bigint("cost_microusd", { mode: "number" }).notNull().default(0),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => [
@@ -1353,6 +1355,7 @@ export const meterThresholds = pgTable(
     kind: text("kind").$type<MeterThresholdKindValue>().notNull(),
     used: integer("used").notNull(),
     allowance: integer("allowance").notNull(),
+    emailsPending: boolean("emails_pending").notNull().default(false),
     crossedAt: timestamp("crossed_at").defaultNow().notNull(),
   },
   (table) => [

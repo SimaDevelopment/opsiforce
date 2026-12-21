@@ -20,9 +20,9 @@ adrs: [0124, 0125]
 
 - Web search is the first [Meter](../../GLOSSARY.md): each search takes a token from its [Rate limits](../../GLOSSARY.md), then a use from its [Allowances](../../GLOSSARY.md), and only then is the vendor asked ([ADR-0125](../adr/0125-a-paid-vendor-capability-is-a-meter-with-monthly-allowances-and-rate-limits-counted-by-the-platform.md)).
 - One Redis script, timed by Redis's own clock, takes a token from both the Project's bucket (its burst, refilling at its refill rate) and the platform-wide bucket (its rate, a one-second burst) or from neither; a bucket with no limit set is skipped, and with none set Redis is not asked at all; a refusal answers 429 with `retry-after` and names the bucket, and the search neither counts nor holds Allowance.
-- One transaction adds the use to the month's counts in `meter_usage`, the Project's first and then its Organization's, each a conditional update that refuses once its Allowance is spent, so the Project's Allowance is the one named when both are; a refused use has still spent its Rate limit token.
+- One transaction adds the use to the month's counts in `meter_usage`, the Project's first and then its Organization's, each a conditional update that refuses once its Allowance is spent, so the Project's Allowance is the one named when both are; a refused use has still spent its Rate limit token. A search the vendor answers then adds one answered search and its cost at the price in force to both rows in one transaction, in the same order; these monthly totals are what Billing shows as searches and estimated cost.
 - When the vendor fails, times out or answers its own 429, the use is given back on both counts before the Agent gets its error; the vendor's 429 reaches the Agent with its `retry-after` and the backend never retries it. The vendor's keyless rate limit, which arrives as a failed tool call marked rate-limited, is treated the same way: a 429 to the Agent and a `vendor_limited` use with error code `rate_limited`. A keyless search counts like a keyed one.
-- Every attempt, whatever its outcome, becomes a `meter_events` row after the reply has gone: outcome, environment (none when the Gateway Key has none), whether it was keyed, latency, result count and its cost at the price in force, `WEB_SEARCH_PRICE_PER_1000_USD` ($7 per 1,000 by default); the query text is never stored. A daily job deletes rows older than 90 days, while the monthly counts are kept.
+- Every attempt, whatever its outcome, becomes a `meter_events` row after the reply has gone: outcome, environment (none when the Gateway Key has none), whether it was keyed, latency, result count and its cost at the price in force, `WEB_SEARCH_PRICE_PER_1000_USD` ($7 per 1,000 by default); the query text is never stored. A daily job deletes rows older than 90 days, while the monthly counts and costs are kept.
 
 ### Allowances
 
@@ -33,13 +33,13 @@ adrs: [0124, 0125]
 ### Out of allowance
 
 - A search refused by an Allowance answers 429 with "Out of allowance: this Project's Web search Allowance of 500 searches a month is used up. It resets on 2027-01-01 (UTC). Carry on without searching the web.", saying "this Organization's" when that one ran out; the Project is [Out of allowance](../../GLOSSARY.md) until the month ends or the Allowance is raised.
-- A counted search that brings an Allowance to 80% makes it Nearly out of allowance, and one that reaches the Allowance makes it Out of allowance; each crossing is claimed once per Allowance, Meter, month and kind in `meter_thresholds`, so concurrent searches email once and the next month emails again, and a search that jumps past both emails only Out of allowance.
-- A Project's crossing emails its creator, who gets its [Budget emails](../projects/budget-emails.md), whatever its Budget email switches say, with a link to its Project settings; an Organization's emails each member holding `can_manage_tenant_budget`, with a link to Billing. Each email is a job on the `meter-emails` queue, retried five times with backoff.
+- An answered search that brings an Allowance's answered searches to 80% makes it Nearly out of allowance, and one that reaches the Allowance makes it Out of allowance; a held or given-back use never claims a crossing; each crossing is claimed once per Allowance, Meter, month and kind in `meter_thresholds`, so concurrent searches email once and the next month emails again, and a search that jumps past both emails only Out of allowance.
+- A Project's crossing emails its creator, who gets its [Budget emails](../projects/budget-emails.md), whatever its Budget email switches say, with a link to its Project settings; an Organization's emails each member holding `can_manage_tenant_budget`, with a link to Billing. Each email is a job on the `meter-emails` queue, one per recipient and crossing, retried five times with backoff; a crossing whose emails could not all be queued stays pending in `meter_thresholds`, and an hourly `queue-pending-emails` job on the `meter-event-cleanup` queue queues it again within its month.
 
 ### Where it shows
 
-- The Billing page's Web search section, for holders of `can_manage_tenant_budget`, shows the month's searches, estimated cost, refused and failed searches, the Organization's use against its Allowance, and each Project's use, Allowance in force and status, most used first; a Project opens into its outcomes, its environments and its median latency ([Permissions](../organization/permissions.md)).
-- A Project's Web search Allowance row in Project settings shows the month's searches against the Allowance in force and whether that is the Organization's default or the Project's own.
+- The Billing page's Web search section, for holders of `can_manage_tenant_budget`, shows the month's searches, estimated cost, refused and failed searches and the Organization's use against its Allowance, all Organization-wide, and each Project's use, Allowance in force and status, most used first, for the Projects the viewer can see as on the Projects list; a Project the viewer can open opens into its outcomes, its environments and its median latency ([Permissions](../organization/permissions.md)).
+- A Project's Web search Allowance row in Project settings, read and changed only by members who can open the Project, as its Budgets are, shows the month's searches against the Allowance in force and whether that is the Organization's default or the Project's own.
 
 ## States
 
@@ -56,9 +56,9 @@ The status of one Allowance in the current month, as Billing shows it and the em
 - When Redis does not answer within a second, the search goes through without a Rate limit and a warning is logged.
 - When a search is in flight at the edge of an Allowance, its held use can refuse a concurrent search even if the held one later fails.
 - When the backend dies between taking a use and giving it back, or the give-back fails, the month keeps one extra use.
-- When a crossing's search later fails and is given back, its email has still gone.
+- When a search held at the edge of an Allowance fails and is given back, nothing is emailed; the answered search that later reaches the line claims the crossing.
 - When an Allowance is lowered mid-month, the next counted search at or past the new line claims the crossing.
-- When outgoing email is off, a crossing is still claimed and nothing is queued; when queueing fails, the claim is dropped so the next search tries again.
+- When outgoing email is off, a crossing is still claimed and nothing is queued; when queueing fails, the crossing stays pending for the hourly job, whose jobs are keyed by crossing and recipient so nobody is queued twice.
 - When a pod lacks `SERVICE_GATEWAY_URL` or `SERVICE_GATEWAY_API_KEY`, the provider still registers and every search fails with a plain message.
 
 ## Code
@@ -66,7 +66,7 @@ The status of one Allowance in the current month, as Billing shows it and the em
 - `opencode-plugins/websearch/` — the pod's search provider and the tool error that carries the backend's message.
 - `backend/src/web-search/` — the gateway endpoint, the vendor call and each search's outcome.
 - `backend/src/meter/` — Rate limits, the Allowance ledger and its settings, threshold claims and emails, the event cleanup and the Billing view.
-- `` `meter_usage` in `backend/db/schema.ts` `` — the monthly counts each Allowance is checked against.
+- `` `meter_usage` in `backend/db/schema.ts` `` — the monthly counts each Allowance is checked against, and the month's answered searches and their cost.
 - `frontend/src/components/web-search/` — the Billing page's Web search section.
 - `frontend/src/components/web-search-allowance.tsx` — the Allowance row in Project settings.
 

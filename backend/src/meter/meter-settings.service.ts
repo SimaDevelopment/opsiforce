@@ -13,7 +13,7 @@ import {
   type MeterSettingValue,
   type MeterValue,
 } from '../../db/schema';
-import type { DbExecutor } from '../common/locks';
+import { lockMeterSetting, type DbExecutor } from '../common/locks';
 import {
   assertProjectAllowance,
   assertSettingValue,
@@ -84,7 +84,8 @@ export class MeterSettings {
         .from(projectMeterAllowances)
         .where(and(eq(projectMeterAllowances.projectId, project.projectId), eq(projectMeterAllowances.meter, meter))),
     ]);
-    return { ...tenant, allowance: allowanceInForce(tenant.projectAllowance.value, own?.allowance ?? null) };
+    const ownAllowance = own?.allowance ?? null;
+    return { ...tenant, allowance: allowanceInForce(tenant.projectAllowance.value, ownAllowance), ownAllowance };
   }
 
   async projectAllowancesOf(
@@ -111,6 +112,9 @@ export class MeterSettings {
       isRecord(body) && key in body ? [{ key, value: assertSettingValue(key, body[key]) }] : []
     );
     await db.transaction(async (tx) => {
+      for (const { key } of updates) {
+        await lockMeterSetting(tx, { scope: 'platform', scopeId: null, meter, setting: METER_SETTINGS[key].column });
+      }
       const stored = await storedPlatformValues(tx, meter);
       for (const { key, value } of updates) {
         const setting = METER_SETTINGS[key].column;
@@ -191,6 +195,7 @@ export class MeterSettings {
   ): Promise<void> {
     const setting = METER_SETTINGS[key].column;
     await db.transaction(async (tx) => {
+      await lockMeterSetting(tx, { scope: 'tenant', scopeId: tenantId, meter, setting });
       const stored = await storedTenantValues(tx, meter, tenantId);
       const from = { value: stored.get(setting) ?? null, inherited: !stored.has(setting) };
       if (from.inherited === to.inherited && from.value === to.value) return;
@@ -220,6 +225,7 @@ export class MeterSettings {
   ): Promise<void> {
     const row = and(eq(projectMeterAllowances.projectId, projectId), eq(projectMeterAllowances.meter, meter));
     await db.transaction(async (tx) => {
+      await lockMeterSetting(tx, { scope: 'project', scopeId: projectId, meter, setting: 'project_allowance' });
       const [stored] = await tx
         .select({ allowance: projectMeterAllowances.allowance })
         .from(projectMeterAllowances)
@@ -245,15 +251,6 @@ export class MeterSettings {
       });
     });
   }
-}
-
-export async function meteredProjectOf(projectId: string, tenantId: string): Promise<MeteredProject> {
-  const [project] = await db
-    .select({ id: projects.id })
-    .from(projects)
-    .where(and(eq(projects.id, projectId), eq(projects.tenantId, tenantId)));
-  if (!project) throw new NotFoundException(`Project ${projectId} not found`);
-  return { projectId, tenantId };
 }
 
 function allowanceInForce(ceiling: number | null, own: number | null): EffectiveSetting {

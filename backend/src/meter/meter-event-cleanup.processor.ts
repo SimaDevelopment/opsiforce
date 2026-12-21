@@ -1,12 +1,17 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
+import type { Job } from 'bullmq';
 import { inArray, lt } from 'drizzle-orm';
 import { db } from '../../db';
 import { meterEvents } from '../../db/schema';
+import { meterPeriodOf } from './meter-ledger';
+import { MeterThresholds } from './meter-thresholds';
 
 export const METER_EVENT_CLEANUP_QUEUE = 'meter-event-cleanup';
 
 export const METER_EVENT_RETENTION_DAYS = 90;
+
+export const METER_EMAIL_RETRY_JOB = 'queue-pending-emails';
 
 const BATCH_SIZE = 1000;
 
@@ -16,7 +21,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export class MeterEventCleanupProcessor extends WorkerHost {
   private readonly logger = new Logger(MeterEventCleanupProcessor.name);
 
-  async process(): Promise<void> {
+  constructor(private readonly thresholds: MeterThresholds) {
+    super();
+  }
+
+  async process(job: Pick<Job, 'name'>): Promise<void> {
+    if (job.name === METER_EMAIL_RETRY_JOB) return this.thresholds.queuePendingEmails(meterPeriodOf(new Date()));
+    await this.deleteExpiredEvents();
+  }
+
+  private async deleteExpiredEvents(): Promise<void> {
     const startedAt = Date.now();
     const cutoff = new Date(startedAt - METER_EVENT_RETENTION_DAYS * DAY_MS);
     let deleted = 0;

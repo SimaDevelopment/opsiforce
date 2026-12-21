@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -17,6 +17,7 @@ export interface ExaMcpAnswer {
   status?: number;
   headers?: Record<string, string>;
   body: string;
+  then?: 'end' | 'stall' | 'repeat';
 }
 
 export interface FakeExaMcp {
@@ -43,7 +44,9 @@ export async function startFakeExaMcp(): Promise<FakeExaMcp> {
       body: JSON.parse(await text(req)),
     });
     res.writeHead(next.status ?? 200, { connection: 'close', ...next.headers });
-    res.end(next.body);
+    if (next.then === 'stall') res.write(next.body);
+    else if (next.then === 'repeat') repeat(res, next.body);
+    else res.end(next.body);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -57,6 +60,15 @@ export async function startFakeExaMcp(): Promise<FakeExaMcp> {
       received.length = 0;
       next = RECORDED;
     },
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
   };
+}
+
+function repeat(res: ServerResponse, body: string): void {
+  while (!res.destroyed && res.write(body));
+  if (!res.destroyed) res.once('drain', () => repeat(res, body));
 }

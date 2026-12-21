@@ -1,6 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { db } from '../../../db';
 import { meterEvents, meterUsage } from '../../../db/schema';
+import { currentPeriod } from '../../support/meter-period';
 import { waitFor } from '../../support/wait-for';
 
 export type MeterEventRow = typeof meterEvents.$inferSelect;
@@ -22,6 +23,20 @@ export async function usageOf(scope: 'tenant' | 'project', scopeId: string): Pro
   return Object.fromEntries(rows.map((row) => [row.period, row.used]));
 }
 
-export function currentPeriod(): string {
-  return new Date().toISOString().slice(0, 7);
+export async function answeredOf(
+  scope: 'tenant' | 'project',
+  scopeId: string
+): Promise<{ answered: number; costMicrousd: number } | undefined> {
+  const [row] = await db
+    .select({ answered: meterUsage.answered, costMicrousd: meterUsage.costMicrousd })
+    .from(meterUsage)
+    .where(
+      and(
+        eq(meterUsage.scope, scope),
+        eq(meterUsage.scopeId, scopeId),
+        eq(meterUsage.meter, 'websearch'),
+        eq(meterUsage.period, currentPeriod())
+      )
+    );
+  return row;
 }

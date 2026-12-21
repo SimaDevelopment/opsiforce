@@ -1,4 +1,4 @@
-import { Show, createSignal } from 'solid-js';
+import { Match, Show, Switch, createSignal } from 'solid-js';
 import { Button } from '~/components/ui/button';
 import {
   NumberField,
@@ -10,7 +10,7 @@ import {
 import type { ProjectMeterUsage } from '~/api/meters';
 
 function ownAllowanceOf(usage: ProjectMeterUsage): string {
-  return usage.allowance.source === 'project' && usage.allowance.value !== null ? String(usage.allowance.value) : '';
+  return usage.ownAllowance === null ? '' : String(usage.ownAllowance);
 }
 
 function parseAllowance(draft: string): number | null | undefined {
@@ -30,7 +30,7 @@ export function createWebSearchAllowanceDraft() {
     const value = parseAllowance(draft());
     if (value === undefined) return 'Enter a whole number of searches.';
     const max = ceiling();
-    if (value !== null && max !== null && value > max) {
+    if (draft().trim() !== saved() && value !== null && max !== null && value > max) {
       return `A Project's Web search Allowance can only be lower than its Organization's Project default of ${max.toLocaleString()} searches a month.`;
     }
     return null;
@@ -92,8 +92,7 @@ export function WebSearchAllowanceRow(props: { draft: WebSearchAllowanceDraft; d
             </Show>
 
             <p class="text-xs text-muted-foreground text-pretty">
-              <Show
-                when={usage().allowance.source === 'project'}
+              <Switch
                 fallback={
                   <Show
                     when={props.draft.ceiling() !== null}
@@ -104,8 +103,15 @@ export function WebSearchAllowanceRow(props: { draft: WebSearchAllowanceDraft; d
                   </Show>
                 }
               >
-                This Project's own Allowance, lower than the Organization's Project default.
-              </Show>
+                <Match when={usage().allowance.source === 'project'}>
+                  This Project's own Allowance, lower than the Organization's Project default.
+                </Match>
+                <Match when={usage().ownAllowance !== null}>
+                  This Project's own Allowance of {usage().ownAllowance?.toLocaleString()} searches a month is above the
+                  Organization's Project default, so the default of {props.draft.ceiling()?.toLocaleString()} searches a
+                  month applies.
+                </Match>
+              </Switch>
             </p>
 
             <div class="flex items-end gap-2">

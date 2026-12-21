@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { addMember, createTenant, type MemberFixture } from '../support/project-fixtures';
-import { startFakeExaMcp, type FakeExaMcp } from './support/fake-exa-mcp';
-import { awaitEventsOf, currentPeriod, usageOf } from './support/meter-records';
-import { startSearchApp, type SearchApp, type SearchingProject } from './support/search-app';
+import { startFakeExaMcp, type FakeExaMcp } from '../support/fake-exa-mcp';
+import { currentPeriod } from '../support/meter-period';
+import { awaitEventsOf, usageOf } from './support/meter-records';
+import { startSearchApp, type SearchApp, type SearchingProject } from '../support/search-app';
 
 const PROJECT_RATE_LIMITED = /^Rate limit: this Project's Web search Rate limit is reached\. Try again in 1 second\.$/;
 const PLATFORM_RATE_LIMITED =

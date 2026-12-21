@@ -9,6 +9,8 @@ export const METER_EMAIL_ATTEMPTS = 5;
 
 export const METER_EMAIL_FIRST_RETRY_MS = 60_000;
 
+export const METER_EMAIL_KEPT_SECONDS = 31 * 24 * 60 * 60;
+
 export interface MeterThresholdKey {
   scope: AllowanceScope;
   scopeId: string;

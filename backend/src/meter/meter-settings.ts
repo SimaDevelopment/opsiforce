@@ -48,6 +48,7 @@ export interface TenantMeterSettings {
 
 export interface ProjectMeterSettings extends TenantMeterSettings {
   allowance: EffectiveSetting;
+  ownAllowance: number | null;
 }
 
 export function assertMeter(meter: string): MeterValue {

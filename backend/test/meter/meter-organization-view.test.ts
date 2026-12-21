@@ -7,12 +7,13 @@ import {
   addNamedEnvironment,
   createProject,
   createTenant,
+  privateWorkspaceIdOf,
   type MemberFixture,
   type TenantFixture,
 } from '../support/project-fixtures';
-import { startFakeExaMcp, type FakeExaMcp } from '../web-search/support/fake-exa-mcp';
-import { currentPeriod } from '../web-search/support/meter-records';
-import { startSearchApp, type SearchApp } from '../web-search/support/search-app';
+import { startFakeExaMcp, type FakeExaMcp } from '../support/fake-exa-mcp';
+import { currentPeriod } from '../support/meter-period';
+import { startSearchApp, type SearchApp } from '../support/search-app';
 
 interface SeededSearch {
   outcome: MeterEventOutcomeValue;
@@ -49,8 +50,15 @@ async function seedSearches(tenant: TenantFixture, projectId: string | null, sea
   );
 }
 
-async function seedUsage(scope: 'tenant' | 'project', scopeId: string, used: number) {
-  await db.insert(meterUsage).values({ scope, scopeId, meter: 'websearch', period: currentPeriod(), used });
+async function seedUsage(
+  scope: 'tenant' | 'project',
+  scopeId: string,
+  used: number,
+  answered: { answered: number; costMicrousd: number } = { answered: 0, costMicrousd: 0 }
+) {
+  await db
+    .insert(meterUsage)
+    .values({ scope, scopeId, meter: 'websearch', period: currentPeriod(), used, ...answered });
 }
 
 describe('the Organization view of a Meter', () => {
@@ -98,7 +106,7 @@ describe('the Organization view of a Meter', () => {
       { outcome: 'vendor_limited' },
       { outcome: 'ok', occurredAt: lastMonth() },
     ]);
-    await seedUsage('tenant', tenant.tenantId, 3);
+    await seedUsage('tenant', tenant.tenantId, 4, { answered: 3, costMicrousd: 21_000 });
 
     const res = await view(owner);
 
@@ -108,7 +116,7 @@ describe('the Organization view of a Meter', () => {
       period: currentPeriod(),
       tenantId: tenant.tenantId,
       totals: { searches: 3, estimatedCostUsd: 0.021, refused: 2, failed: 2 },
-      organization: { used: 3, allowance: { value: null, source: 'platform' }, status: 'ok' },
+      organization: { used: 4, allowance: { value: null, source: 'platform' }, status: 'ok' },
       projectAllowance: { value: null, source: 'platform' },
     });
   });
@@ -139,6 +147,37 @@ describe('the Organization view of a Meter', () => {
       },
       { projectId: quiet, title: 'quiet', used: 0, allowance: { value: null, source: 'tenant' }, status: 'ok' },
     ]);
+  });
+
+  it('keeps the cost of a month whose searches are past retention', async () => {
+    const { tenant, owner } = await organization();
+    await seedUsage('tenant', tenant.tenantId, 2, { answered: 2, costMicrousd: 14_000 });
+
+    expect((await view(owner)).json().totals).toEqual({
+      searches: 2,
+      estimatedCostUsd: 0.014,
+      refused: 0,
+      failed: 0,
+    });
+  });
+
+  it("leaves out a Project the viewer cannot see, but counts its searches in the Organization's totals", async () => {
+    const { tenant, owner } = await organization();
+    const author = await addMember(searchApp.app, tenant);
+    const shared = await createProject(searchApp.app, tenant);
+    const personal = await createProject(searchApp.app, tenant, {
+      workspaceId: await privateWorkspaceIdOf(searchApp.app, tenant, author),
+      createdBy: author.userId,
+    });
+    await seedUsage('project', personal, 3);
+    await seedUsage('tenant', tenant.tenantId, 3, { answered: 3, costMicrousd: 21_000 });
+
+    const body = (await view(owner)).json();
+
+    expect(body.projects.map((project: { projectId: string }) => project.projectId)).toEqual([shared]);
+    expect(body.organization.used).toBe(3);
+    expect(body.totals.searches).toBe(3);
+    expect((await projectDetail(owner, personal)).statusCode).toBe(404);
   });
 
   it('leaves out the Projects of other Organizations', async () => {

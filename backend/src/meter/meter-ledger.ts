@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, eq, gt, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, lt, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { meterEvents, meterUsage, projects, type MeterEventOutcomeValue, type MeterValue } from '../../db/schema';
 import type { GatewayIdentity } from '../gateway/gateway-key.service';
@@ -28,6 +28,14 @@ export interface MeterUse {
   latencyMs: number | null;
   costMicrousd: number;
   errorCode: string | null;
+}
+
+export type HeldAllowance = Omit<TakenAllowance, 'used'>;
+
+export interface HeldUse {
+  meter: MeterValue;
+  period: string;
+  allowances: HeldAllowance[];
 }
 
 export function meterPeriodOf(at: Date): string {
@@ -64,18 +72,17 @@ export class MeterLedger {
     };
   }
 
-  async take(meter: MeterValue, subject: MeterSubject, at: Date): Promise<void> {
+  async take(meter: MeterValue, subject: MeterSubject, at: Date): Promise<HeldUse> {
     const allowances = await this.settings.forProject(meter, subject);
     const period = meterPeriodOf(at);
-    const scopes: Array<{ scope: AllowanceScope; scopeId: string; allowance: number | null }> = [
+    const scopes: HeldAllowance[] = [
       { scope: 'project', scopeId: subject.projectId, allowance: allowances.allowance.value },
     ];
     if (subject.tenantId) {
       scopes.push({ scope: 'tenant', scopeId: subject.tenantId, allowance: allowances.tenantAllowance.value });
     }
 
-    const crossable = await db.transaction(async (tx) => {
-      const counted: TakenAllowance[] = [];
+    await db.transaction(async (tx) => {
       await tx
         .insert(meterUsage)
         .values(scopes.map(({ scope, scopeId }) => ({ scope, scopeId, meter, period, used: 0 })))
@@ -92,11 +99,35 @@ export class MeterLedger {
           )
           .returning({ used: meterUsage.used });
         if (!taken) throw new OutOfAllowance(meter, scope, allowance ?? 0, resetOf(at));
-        counted.push({ scope, scopeId, allowance, used: taken.used });
       }
-      return counted;
     });
-    await this.thresholds.claimCrossings(meter, period, crossable);
+    return { meter, period, allowances: scopes };
+  }
+
+  async answered({ meter, period, allowances }: HeldUse, costMicrousd: number): Promise<void> {
+    try {
+      const counted = await db.transaction(async (tx) => {
+        const rows: TakenAllowance[] = [];
+        for (const held of allowances) {
+          const [row] = await tx
+            .update(meterUsage)
+            .set({
+              answered: sql`${meterUsage.answered} + 1`,
+              costMicrousd: sql`${meterUsage.costMicrousd} + ${costMicrousd}`,
+              updatedAt: new Date(),
+            })
+            .where(usageRow(held.scope, held.scopeId, meter, period))
+            .returning({ answered: meterUsage.answered });
+          if (row) rows.push({ ...held, used: row.answered });
+        }
+        return rows;
+      });
+      await this.thresholds.claimCrossings(meter, period, counted);
+    } catch (error) {
+      this.logger.warn(
+        `Could not count an answered ${meter} use for ${allowances.map(({ scope, scopeId }) => `${scope} ${scopeId}`).join(' and ')}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
   }
 
   async projectUsage(meter: MeterValue, project: MeteredProject, at: Date): Promise<ProjectMeterUsage> {
@@ -116,10 +147,14 @@ export class MeterLedger {
     const rows = [usageRow('project', subject.projectId, meter, period)];
     if (subject.tenantId) rows.push(usageRow('tenant', subject.tenantId, meter, period));
     try {
-      await db
-        .update(meterUsage)
-        .set({ used: sql`${meterUsage.used} - 1`, updatedAt: new Date() })
-        .where(and(or(...rows), gt(meterUsage.used, 0)));
+      await db.transaction(async (tx) => {
+        for (const row of rows) {
+          await tx
+            .update(meterUsage)
+            .set({ used: sql`${meterUsage.used} - 1`, updatedAt: new Date() })
+            .where(and(row, gt(meterUsage.used, 0)));
+        }
+      });
     } catch (error) {
       this.logger.warn(
         `Could not give back a ${meter} use for project ${subject.projectId}: ${error instanceof Error ? error.message : String(error)}`

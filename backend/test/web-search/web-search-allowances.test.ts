@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { addMember, type TenantFixture } from '../support/project-fixtures';
-import { startFakeExaMcp, type FakeExaMcp } from './support/fake-exa-mcp';
-import { awaitEventsOf, currentPeriod, usageOf } from './support/meter-records';
-import { startSearchApp, type SearchApp, type SearchingProject } from './support/search-app';
+import { startFakeExaMcp, type FakeExaMcp } from '../support/fake-exa-mcp';
+import { currentPeriod } from '../support/meter-period';
+import { awaitEventsOf, usageOf } from './support/meter-records';
+import { startSearchApp, type SearchApp, type SearchingProject } from '../support/search-app';
 
 function nextReset(): string {
   const now = new Date();

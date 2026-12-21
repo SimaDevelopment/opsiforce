@@ -57,9 +57,31 @@ export class ExaSearch {
   async search(query: string): Promise<WebSearchResult[]> {
     const url = new URL(this.mcpUrl);
     if (this.apiKey) url.searchParams.set('exaApiKey', this.apiKey);
-    let response: Response;
+    const { response, body } = await this.call(url, query);
+    if (response.status === 429)
+      throw new WebSearchVendorBusy(retryAfterSecondsOf(response.headers.get('retry-after')));
+    if (body === undefined) {
+      this.logger.warn(`Search provider answered ${response.status} with more than ${MAX_RESPONSE_BYTES} bytes`);
+      throw new WebSearchVendorFailed('too_large');
+    }
+    if (!response.ok) {
+      this.logger.warn(`Search provider answered ${response.status}: ${body.slice(0, 500)}`);
+      throw new WebSearchVendorFailed(`status_${response.status}`);
+    }
+
+    const message = answerOf(body);
+    if (message?.result?.['_meta']?.[RATE_LIMITED] === true) throw new WebSearchVendorBusy(undefined, 'rate_limited');
+    const text = message?.result?.content?.find((item) => typeof item.text === 'string')?.text;
+    if (!message?.result || message.error || message.result.isError || typeof text !== 'string') {
+      this.logger.warn(`Search provider failed the call: ${body.slice(0, 500)}`);
+      throw new WebSearchVendorFailed('tool_error');
+    }
+    return parseWebSearchResults(text);
+  }
+
+  private async call(url: URL, query: string): Promise<{ response: Response; body: string | undefined }> {
     try {
-      response = await fetch(url, {
+      const response = await fetch(url, {
         method: 'POST',
         headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -70,6 +92,7 @@ export class ExaSearch {
         }),
         signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
       });
+      return { response, body: await boundedTextOf(response) };
     } catch (error) {
       if (error instanceof Error && error.name === 'TimeoutError') {
         throw new WebSearchVendorFailed(
@@ -81,23 +104,23 @@ export class ExaSearch {
       this.logger.warn(`Search provider unreachable: ${error instanceof Error ? error.message : String(error)}`);
       throw new WebSearchVendorFailed('unreachable');
     }
+  }
+}
 
-    const body = await response.text();
-    if (response.status === 429)
-      throw new WebSearchVendorBusy(retryAfterSecondsOf(response.headers.get('retry-after')));
-    if (!response.ok || body.length > MAX_RESPONSE_BYTES) {
-      this.logger.warn(`Search provider answered ${response.status}: ${body.slice(0, 500)}`);
-      throw new WebSearchVendorFailed(response.ok ? 'too_large' : `status_${response.status}`);
+async function boundedTextOf(response: Response): Promise<string | undefined> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks).toString('utf8');
+    size += value.byteLength;
+    if (size > MAX_RESPONSE_BYTES) {
+      await reader.cancel();
+      return undefined;
     }
-
-    const message = answerOf(body);
-    if (message?.result?.['_meta']?.[RATE_LIMITED] === true) throw new WebSearchVendorBusy(undefined, 'rate_limited');
-    const text = message?.result?.content?.find((item) => typeof item.text === 'string')?.text;
-    if (!message?.result || message.error || message.result.isError || typeof text !== 'string') {
-      this.logger.warn(`Search provider failed the call: ${body.slice(0, 500)}`);
-      throw new WebSearchVendorFailed('tool_error');
-    }
-    return parseWebSearchResults(text);
+    chunks.push(value);
   }
 }
 

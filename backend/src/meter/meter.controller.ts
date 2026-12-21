@@ -1,11 +1,13 @@
 import { Body, Controller, Delete, Get, Param, Patch, Put } from '@nestjs/common';
 import { RequirePermission } from '../permission/permission.guard';
+import { ProjectService } from '../project/project.service';
 import { CurrentTenant, PlatformScope, type TenantContext } from '../tenant/tenant.decorator';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
+import { UserService } from '../user/user.service';
 import { MeterLedger } from './meter-ledger';
 import { MeterOrganizationView, type OrganizationMeterView, type ProjectMeterDetail } from './meter-organization-view';
 import { assertMeter, type PlatformMeterSettings, type TenantMeterSettings } from './meter-settings';
-import { MeterSettings, meteredProjectOf } from './meter-settings.service';
+import { MeterSettings, type MeteredProject } from './meter-settings.service';
 import type { ProjectMeterUsage } from './meter-usage';
 
 @Controller('meters')
@@ -13,13 +15,26 @@ export class MeterController {
   constructor(
     private readonly settings: MeterSettings,
     private readonly ledger: MeterLedger,
-    private readonly organizationView: MeterOrganizationView
+    private readonly organizationView: MeterOrganizationView,
+    private readonly projects: ProjectService,
+    private readonly users: UserService
   ) {}
+
+  private async visibleProject(projectId: string, tenant: TenantContext, user: UserContext): Promise<MeteredProject> {
+    const viewer = await this.users.resolveVisibilityViewer(user, tenant.tenantId);
+    const project = await this.projects.findOneForUser(projectId, viewer);
+    return { projectId: project.id, tenantId: tenant.tenantId };
+  }
 
   @Get('organization/:meter')
   @RequirePermission('can_manage_tenant_budget')
-  organization(@Param('meter') meter: string, @CurrentTenant() tenant: TenantContext): Promise<OrganizationMeterView> {
-    return this.organizationView.ofTenant(assertMeter(meter), tenant.tenantId, new Date());
+  async organization(
+    @Param('meter') meter: string,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ): Promise<OrganizationMeterView> {
+    const viewer = await this.users.resolveVisibilityViewer(user, tenant.tenantId);
+    return this.organizationView.ofTenant(assertMeter(meter), viewer, new Date());
   }
 
   @Get('organization/:meter/projects/:projectId')
@@ -27,9 +42,10 @@ export class MeterController {
   async organizationProject(
     @Param('meter') meter: string,
     @Param('projectId') projectId: string,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<ProjectMeterDetail> {
-    const metered = await meteredProjectOf(projectId, tenant.tenantId);
+    const metered = await this.visibleProject(projectId, tenant, user);
     return this.organizationView.ofProject(assertMeter(meter), metered.projectId, new Date());
   }
 
@@ -85,9 +101,10 @@ export class MeterController {
   async project(
     @Param('projectId') projectId: string,
     @Param('meter') meter: string,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<ProjectMeterUsage> {
-    const metered = await meteredProjectOf(projectId, tenant.tenantId);
+    const metered = await this.visibleProject(projectId, tenant, user);
     return this.ledger.projectUsage(assertMeter(meter), metered, new Date());
   }
 
@@ -100,7 +117,7 @@ export class MeterController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ): Promise<ProjectMeterUsage> {
-    const metered = await meteredProjectOf(projectId, tenant.tenantId);
+    const metered = await this.visibleProject(projectId, tenant, user);
     await this.settings.setProjectAllowance(metered, assertMeter(meter), body?.value, user);
     return this.ledger.projectUsage(assertMeter(meter), metered, new Date());
   }
@@ -113,7 +130,7 @@ export class MeterController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ): Promise<ProjectMeterUsage> {
-    const metered = await meteredProjectOf(projectId, tenant.tenantId);
+    const metered = await this.visibleProject(projectId, tenant, user);
     await this.settings.followTenant(metered, assertMeter(meter), user);
     return this.ledger.projectUsage(assertMeter(meter), metered, new Date());
   }

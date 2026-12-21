@@ -20,5 +20,5 @@ OpenCode's `websearch` tool asks a search provider registered in the pod, and th
 ## Consequences
 
 - Web search depends on the backend being up; a search during a backend restart fails with a plain error and the Agent carries on.
-- A pod on an agent image from before this change still searches with the baked key, unmetered, until it is recreated. The change ships with a migration that recreates each Development pod once it is idle, published environments move at their next recreate, and the vendor key is rotated once no pod runs an older image.
+- A pod on an agent image from before this change searches with the baked key, unmetered, until its environment's Agent Update lands. That update copies the plugin into the workspace together with the config that switches the built-in providers off, so the pod, still on its older image, then searches through the backend, metered, though the baked key stays readable in its environment. The change ships with a migration that recreates each Development pod once it is idle, published environments and Custom Agent Projects take the new image at their next recreate, and the vendor key is rotated once no pod runs an older image.
 - The backend, not OpenCode, now decides which vendor answers a search; changing vendor or the kind of search asked for is a backend change that no pod notices.

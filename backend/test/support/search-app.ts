@@ -1,7 +1,7 @@
 import type { ModuleMetadata } from '@nestjs/common';
-import { createPublicApiTestApp } from '../../public-api/support/app';
-import { createProject, createTenant, serviceKeyFor, type TenantFixture } from '../../support/project-fixtures';
-import { WebSearchModule } from '../../../src/web-search/web-search.module';
+import { createPublicApiTestApp } from '../public-api/support/app';
+import { createProject, createTenant, serviceKeyFor, type TenantFixture } from './project-fixtures';
+import { WebSearchModule } from '../../src/web-search/web-search.module';
 import type { FakeExaMcp } from './fake-exa-mcp';
 
 export interface SearchingProject {

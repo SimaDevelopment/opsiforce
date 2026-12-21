@@ -6,6 +6,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { db } from '../../db';
 import { tenants, users } from '../../db/schema';
 import { MeterEmailProcessor } from '../../src/meter/meter-email.processor';
+import { METER_EMAIL_RETRY_JOB, MeterEventCleanupProcessor } from '../../src/meter/meter-event-cleanup.processor';
+import { MeterThresholds } from '../../src/meter/meter-thresholds';
 import { METER_EMAIL_QUEUE } from '../../src/meter/meter-email-job';
 import { startFakeMailgun, type FakeMailgun, type ReceivedMail } from '../support/fake-mailgun';
 import type { FakeCoalescingQueue } from '../support/infra-fakes';
@@ -17,8 +19,8 @@ import {
   type MemberFixture,
   type TenantFixture,
 } from '../support/project-fixtures';
-import { startFakeExaMcp, type FakeExaMcp } from './support/fake-exa-mcp';
-import { startSearchApp, type SearchApp } from './support/search-app';
+import { startFakeExaMcp, type FakeExaMcp } from '../support/fake-exa-mcp';
+import { startSearchApp, type SearchApp } from '../support/search-app';
 
 const PLATFORM_URL = 'https://opsiforce.example-org.test';
 
@@ -83,6 +85,10 @@ describe('Allowance emails', () => {
   async function sendEmails(): Promise<ReceivedMail[]> {
     await emails.drain((job) => processor.process(job as unknown as Job));
     return mailgun.sent;
+  }
+
+  async function hourlyPass(): Promise<void> {
+    await new MeterEventCleanupProcessor(searchApp.app.get(MeterThresholds)).process({ name: METER_EMAIL_RETRY_JOB });
   }
 
   async function authoredProject(tenant?: TenantFixture): Promise<AuthoredProject> {
@@ -231,5 +237,54 @@ describe('Allowance emails', () => {
     const [april] = await sendEmails();
     expect(april?.subject).toBe(`"${project.title}" is nearly out of its Web search allowance`);
     expect(april?.text).toContain('It resets on May 1, 2031 (UTC).');
+  });
+
+  it('emails nothing for a search the vendor fails to answer, and Out of allowance once a search is answered', async () => {
+    const project = await authoredProject();
+    await setProjectAllowance(project, 1);
+    exa.answer({ status: 500, body: 'upstream exploded' });
+
+    expect(await searchTimes(project, 1)).toEqual([502]);
+    expect(await sendEmails()).toEqual([]);
+
+    exa.reset();
+    expect(await searchTimes(project, 2)).toEqual([200, 429]);
+    expect((await sendEmails()).map((mail) => mail.subject)).toEqual([
+      `"${project.title}" is out of its Web search allowance`,
+    ]);
+  });
+
+  it('queues an email that could not be queued on the next hourly pass, once', async () => {
+    const project = await authoredProject();
+    await setProjectAllowance(project, 1);
+    emails.failNextAdd(new Error('queue unavailable'));
+
+    expect(await searchTimes(project, 2)).toEqual([200, 429]);
+    expect(await sendEmails()).toEqual([]);
+
+    await hourlyPass();
+    expect((await sendEmails()).map((mail) => mail.subject)).toEqual([
+      `"${project.title}" is out of its Web search allowance`,
+    ]);
+
+    await mailgun.reset();
+    await hourlyPass();
+    expect(await sendEmails()).toEqual([]);
+  });
+
+  it('emails each recipient once when only some of their emails were queued', async () => {
+    const project = await authoredProject();
+    const managers = await Promise.all([
+      addMember(searchApp.app, project.tenant, ['can_manage_tenant_budget']),
+      addMember(searchApp.app, project.tenant, ['can_manage_tenant_budget']),
+    ]);
+    const managerEmails = await Promise.all(managers.map(withEmail));
+    await setOrganizationAllowance(project.tenant, 1);
+    emails.failNextAdd(new Error('queue unavailable'));
+
+    expect(await searchTimes(project, 1)).toEqual([200]);
+    await hourlyPass();
+
+    expect((await sendEmails()).map((mail) => mail.to).toSorted()).toEqual(managerEmails.toSorted());
   });
 });

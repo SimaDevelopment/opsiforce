@@ -7,9 +7,12 @@ import {
   meterUsage,
   projectEnvironments,
   projects,
+  workspaceMembers,
   type MeterEventOutcomeValue,
   type MeterValue,
 } from '../../db/schema';
+import { visibleProjectsFilter } from '../project/project-visibility';
+import type { VisibilityViewer } from '../project/visibility-viewer';
 import { meterPeriodOf, resetOf } from './meter-ledger';
 import type { EffectiveSetting } from './meter-settings';
 import { MeterSettings } from './meter-settings.service';
@@ -61,14 +64,23 @@ export interface ProjectMeterDetail {
   medianLatencyMs: number | null;
 }
 
-const totalsColumns = {
-  searches: sql<number>`count(*) filter (where ${meterEvents.counted})::int`,
-  costMicrousd: sql<string>`coalesce(sum(${meterEvents.costMicrousd}), 0)`,
+const unansweredColumns = {
   refused: sql<number>`count(*) filter (where ${meterEvents.outcome} in ('refused_allowance', 'refused_rate'))::int`,
   failed: sql<number>`count(*) filter (where ${meterEvents.outcome} in ('failed', 'vendor_limited'))::int`,
 };
 
-function totalsOf(row: { searches: number; costMicrousd: string; refused: number; failed: number }): MeterTotals {
+const totalsColumns = {
+  searches: sql<number>`count(*) filter (where ${meterEvents.counted})::int`,
+  costMicrousd: sql<string>`coalesce(sum(${meterEvents.costMicrousd}), 0)`,
+  ...unansweredColumns,
+};
+
+function totalsOf(row: {
+  searches: number;
+  costMicrousd: number | string;
+  refused: number;
+  failed: number;
+}): MeterTotals {
   return {
     searches: row.searches,
     estimatedCostUsd: Number(row.costMicrousd) / 1_000_000,
@@ -96,16 +108,18 @@ function monthOf(at: Date): { from: Date; to: Date } {
 export class MeterOrganizationView {
   constructor(private readonly settings: MeterSettings) {}
 
-  async ofTenant(meter: MeterValue, tenantId: string, at: Date): Promise<OrganizationMeterView> {
+  async ofTenant(meter: MeterValue, viewer: VisibilityViewer, at: Date): Promise<OrganizationMeterView> {
+    const { tenantId } = viewer;
     const period = meterPeriodOf(at);
-    const [{ tenant: settings, allowanceOf }, [totals], [usage], projectUsage] = await Promise.all([
+    const visible = visibleProjectsFilter(viewer);
+    const [{ tenant: settings, allowanceOf }, [attempts], [usage], projectUsage] = await Promise.all([
       this.settings.projectAllowancesOf(meter, tenantId),
       db
-        .select(totalsColumns)
+        .select(unansweredColumns)
         .from(meterEvents)
         .where(and(eq(meterEvents.tenantId, tenantId), eventsIn(meter, at))),
       db
-        .select({ used: meterUsage.used })
+        .select({ used: meterUsage.used, answered: meterUsage.answered, costMicrousd: meterUsage.costMicrousd })
         .from(meterUsage)
         .where(
           and(
@@ -118,6 +132,7 @@ export class MeterOrganizationView {
       db
         .select({ projectId: projects.id, title: projects.title, used: sql<number>`coalesce(${meterUsage.used}, 0)` })
         .from(projects)
+        .leftJoin(workspaceMembers, visible.workspaceMemberJoin)
         .leftJoin(
           meterUsage,
           and(
@@ -127,7 +142,7 @@ export class MeterOrganizationView {
             eq(meterUsage.period, period)
           )
         )
-        .where(eq(projects.tenantId, tenantId)),
+        .where(visible.where),
     ]);
     const used = usage?.used ?? 0;
     return {
@@ -135,7 +150,12 @@ export class MeterOrganizationView {
       period,
       resetsAt: resetOf(at).toISOString(),
       tenantId,
-      totals: totalsOf(totals),
+      totals: totalsOf({
+        searches: usage?.answered ?? 0,
+        costMicrousd: usage?.costMicrousd ?? 0,
+        refused: attempts?.refused ?? 0,
+        failed: attempts?.failed ?? 0,
+      }),
       organization: {
         used,
         allowance: settings.tenantAllowance,

@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { FALLBACK_APP_PORT, agentAppPort, sharedAppPort, readMergedAgentRegistry } from '../src/agent/agent-config';
 import { buildPodSpec, type PodTemplateOptions } from '../src/pod/pod.template';
@@ -10,6 +11,11 @@ const agentConfig = join(process.cwd(), '..', 'agent-config');
 const entrypoint = readFileSync(join(agentConfig, 'scripts', 'entrypoint.sh'), 'utf8');
 const podTemplate = readFileSync(join(process.cwd(), 'src', 'pod', 'pod.template.ts'), 'utf8');
 const platformSkill = readFileSync(join(agentConfig, 'skills', 'platform', 'SKILL.md'), 'utf8');
+const workspaceMigrate = () =>
+  import(pathToFileURL(join(agentConfig, 'scripts', 'agent-workspace-migrate.mjs')).href) as Promise<{
+    createContext: (env: Record<string, string>) => { imagePluginsRoot: string };
+    workspacePluginNames: (imageConfig: unknown) => string[];
+  }>;
 
 function withoutCodeBlocks(markdown: string): string {
   return markdown.replaceAll(/^```[\s\S]*?^```/gm, '');
@@ -153,13 +159,15 @@ describe('the inbound skills that became Service skills', () => {
 });
 
 const OBSERVER_DIRECTORY = '/opt/opsiforce/opencode-plugins/observer';
-const WEBSEARCH_DIRECTORY = '/opt/opsiforce/opencode-plugins/websearch';
+const WEBSEARCH_DIRECTORY = '/workspace/.opencode/opsiforce-plugins/websearch';
 const vendoredSearchProviders = join(process.cwd(), '..', 'frontend/opencode/packages/core/src/plugin/websearch');
-const BUILT_IN_SEARCH_PROVIDERS = readdirSync(vendoredSearchProviders).flatMap(
-  (file) =>
-    readFileSync(join(vendoredSearchProviders, file), 'utf8').match(/(?<=id: ")opencode\.websearch\.[a-z-]+(?=")/g) ??
-    []
-);
+const BUILT_IN_SEARCH_PROVIDERS = readdirSync(vendoredSearchProviders)
+  .filter((file) => file.endsWith('.ts'))
+  .flatMap(
+    (file) =>
+      readFileSync(join(vendoredSearchProviders, file), 'utf8').match(/(?<=id: ")opencode\.websearch\.[a-z-]+(?=")/g) ??
+      []
+  );
 const GPT_6_MODELS = [
   'gpt-6-astra',
   'gpt-6.1-sol',
@@ -232,6 +240,12 @@ describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s'
     expect(config.websearch?.provider).toBe('opsiforce');
   });
 
+  it('loads the websearch plugin from the workspace, where every Agent Update lays it beside this config', async () => {
+    const { workspacePluginNames } = await workspaceMigrate();
+
+    expect(workspacePluginNames(config)).toEqual(['websearch']);
+  });
+
   it('opts the named models out of the terse verbosity default and of in-place effort updates', () => {
     for (const model of GPT_6_MODELS) {
       expect(openai.models[model]?.settings?.textVerbosity, model).toBe('medium');
@@ -272,6 +286,13 @@ describe('the opencode plugins', () => {
 
     expect(cli).toBeDefined();
     expect(devDependencies['@opencode/plugin']).toBe(cli);
+  });
+
+  it('are built where Agent Updates copy the workspace plugins from', async () => {
+    const dockerfile = readFileSync(join(process.cwd(), '..', 'docker', 'Dockerfile.agent'), 'utf8');
+    const { imagePluginsRoot } = (await workspaceMigrate()).createContext({});
+
+    expect(dockerfile).toContain(`COPY --from=opencode-plugins /out/ ${imagePluginsRoot}/`);
   });
 });
 

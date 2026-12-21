@@ -33,6 +33,7 @@ export interface TenantMeterSettings {
 
 export interface ProjectMeterUsage extends TenantMeterSettings {
   allowance: EffectiveMeterSetting;
+  ownAllowance: number | null;
   period: string;
   used: number;
   resetsAt: string;

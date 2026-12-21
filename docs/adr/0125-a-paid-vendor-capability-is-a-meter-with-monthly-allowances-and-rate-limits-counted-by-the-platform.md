@@ -9,9 +9,9 @@ The platform pays outside vendors per use on Projects' behalf, Web search first,
 - **Token buckets, not per-minute windows.** A bucket lets an Agent fire the few searches at once that research needs, and refills steadily; a fixed window lets twice the limit through across its edge and bunches requests at its start.
 - **Two Rate limits.** The per-Project one stops a runaway Agent within seconds instead of letting it spend the month; the platform-wide one keeps the sum of every Project under the vendor account's own request rate, so one Organization's burst never gets every Organization refused by the vendor.
 - **Rate limits before Allowances, and open when Redis is down.** A Rate-limited use neither counts nor holds Allowance, while a use the Allowance refuses has still spent its token. When Redis cannot answer, the use goes ahead without a Rate limit, since the Allowance still caps the bill.
-- **Each use carries its cost when it happens.** A price change or a new vendor never rewrites what a past month cost.
+- **Each use carries its cost when it happens.** A price change or a new vendor never rewrites what a past month cost; an answered use also adds its cost to the month's totals, which outlive the raw uses.
 - **A use the vendor failed to answer does not count**; one made without a vendor credential does, so limits behave the same wherever they are tested.
-- **Nearly out of allowance at 80%, then Out of allowance**, each claimed once per Allowance and month so concurrent replicas email once: a Project's to the person who gets its Budget notifications (its creator), whatever its Budget email switches say, and an Organization's to its members holding `can_manage_tenant_budget`.
+- **Nearly out of allowance at 80%, then Out of allowance**, each claimed once per Allowance and month so concurrent replicas email once, and claimed against answered searches rather than held ones, so a use the vendor fails never emails; a crossing whose emails could not be queued is queued again by an hourly pass: a Project's to the person who gets its Budget notifications (its creator), whatever its Budget email switches say, and an Organization's to its members holding `can_manage_tenant_budget`.
 - **The same permissions as Budgets.** A Project's own Allowance is changed under the permission that changes its Budgets, the Organization's use is read under the one that manages the Organization's Budget, and the platform's and each Organization's values are changed only by platform admins, as Defaults are; every change is recorded with who made it.
 
 ## Considered options
@@ -25,5 +25,5 @@ The platform pays outside vendors per use on Projects' behalf, Web search first,
 ## Consequences
 
 - An Agent's tool fails with a message naming the Allowance or Rate limit that stopped it and when it frees up; the Agent carries on without the capability.
-- Raw uses are kept for 90 days and monthly counts for good, so a use older than 90 days is visible only in its month's totals.
+- Raw uses are kept for 90 days and monthly counts and costs for good, so a use older than 90 days is visible only in its month's totals.
 - Uses are tracked per Organization, Project and environment, never per chat: OpenCode gives a search provider the query alone.

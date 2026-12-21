@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GatewayKeyService } from '../../src/gateway/gateway-key.service';
-import { startFakeExaMcp, type FakeExaMcp } from './support/fake-exa-mcp';
-import { startSearchApp, type SearchApp } from './support/search-app';
+import { startFakeExaMcp, type FakeExaMcp } from '../support/fake-exa-mcp';
+import { startSearchApp, type SearchApp } from '../support/search-app';
 
 const RECORDED_RESULTS = [
   {
@@ -138,6 +138,34 @@ describe('web search without a configured vendor key', () => {
     for (const res of [byStatus, byToolCall]) {
       expect(res.statusCode).toBe(502);
       expect(res.json()).toMatchObject({ message: 'the search provider could not answer' });
+    }
+  });
+
+  it('stops reading an answer bigger than 256 KiB and answers a plain error', async () => {
+    exa.answer({
+      headers: { 'content-type': 'text/event-stream' },
+      body: `data: ${'é'.repeat(64 * 1024)}\n`,
+      then: 'repeat',
+    });
+
+    const res = await searchApp.search(gatewayKey, { query: 'effect typescript' });
+
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ message: 'the search provider could not answer' });
+  });
+
+  it('answers a timeout when the vendor sends its headers and then stalls', async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const shortened = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(Math.min(ms, 200)));
+    exa.answer({ headers: { 'content-type': 'text/event-stream' }, body: 'event: message\n', then: 'stall' });
+
+    try {
+      const res = await searchApp.search(gatewayKey, { query: 'effect typescript' });
+
+      expect(res.statusCode).toBe(504);
+      expect(res.json()).toMatchObject({ message: 'the search provider did not answer in time' });
+    } finally {
+      shortened.mockRestore();
     }
   });
 });

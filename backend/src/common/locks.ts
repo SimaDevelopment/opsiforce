@@ -14,6 +14,7 @@ const TENANT_LIMIT_NAMESPACE = 'opsiforce:tenant-limit';
 const TENANT_MODEL_PROVIDERS_NAMESPACE = 'opsiforce:tenant-model-providers';
 const PLATFORM_MODEL_PROVIDERS_NAMESPACE = 'opsiforce:platform-model-providers';
 const CUSTOM_DOMAIN_HOSTNAME_NAMESPACE = 'opsiforce:custom-domain-hostname';
+const METER_SETTING_NAMESPACE = 'opsiforce:meter-setting';
 const LOCK_NOT_AVAILABLE = '55P03';
 
 export class LockNotAvailable extends Error {
@@ -92,6 +93,15 @@ export async function lockPlatformModelProvidersShared(executor: DbExecutor): Pr
 export async function lockCustomDomainHostname(executor: DbExecutor, hostname: string): Promise<void> {
   await executor.execute(
     sql`select pg_advisory_xact_lock(hashtext(${CUSTOM_DOMAIN_HOSTNAME_NAMESPACE}), hashtext(${hostname}))`
+  );
+}
+
+export async function lockMeterSetting(
+  executor: DbExecutor,
+  setting: { scope: string; scopeId: string | null; meter: string; setting: string }
+): Promise<void> {
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${METER_SETTING_NAMESPACE}), hashtext(${`${setting.scope}:${setting.scopeId ?? ''}:${setting.meter}:${setting.setting}`}))`
   );
 }
 

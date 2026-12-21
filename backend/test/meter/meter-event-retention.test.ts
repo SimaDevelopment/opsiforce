@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { db } from '../../db';
 import { meterEvents, meterUsage } from '../../db/schema';
 import { MeterEventCleanupProcessor } from '../../src/meter/meter-event-cleanup.processor';
+import type { MeterThresholds } from '../../src/meter/meter-thresholds';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -37,7 +38,7 @@ describe('Meter event retention', () => {
       { scope: 'tenant', scopeId, meter: 'websearch', period: '2024-01', used: 2345 },
     ]);
 
-    await new MeterEventCleanupProcessor().process();
+    await new MeterEventCleanupProcessor({} as MeterThresholds).process({ name: 'cleanup' });
 
     expect(await remainingOf(expired)).toEqual([]);
     expect(await remainingOf(kept)).toEqual(kept.toSorted());

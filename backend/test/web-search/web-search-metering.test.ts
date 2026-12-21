@@ -5,9 +5,10 @@ import { db } from '../../db';
 import { projectGatewayKeys } from '../../db/schema';
 import { GatewayKeyService } from '../../src/gateway/gateway-key.service';
 import { createProject, createTenant } from '../support/project-fixtures';
-import { startFakeExaMcp, type FakeExaMcp } from './support/fake-exa-mcp';
-import { awaitEventsOf, currentPeriod, eventsOf, usageOf } from './support/meter-records';
-import { startSearchApp, type SearchApp } from './support/search-app';
+import { startFakeExaMcp, type FakeExaMcp } from '../support/fake-exa-mcp';
+import { currentPeriod } from '../support/meter-period';
+import { answeredOf, awaitEventsOf, eventsOf, usageOf } from './support/meter-records';
+import { startSearchApp, type SearchApp } from '../support/search-app';
 
 describe('web search metering', () => {
   let exa: FakeExaMcp;
@@ -54,6 +55,8 @@ describe('web search metering', () => {
     expect(JSON.stringify(event)).not.toContain('effect typescript');
     expect(await usageOf('project', project.projectId)).toEqual({ [currentPeriod()]: 1 });
     expect(await usageOf('tenant', project.tenantId)).toEqual({ [currentPeriod()]: 1 });
+    expect(await answeredOf('project', project.projectId)).toEqual({ answered: 1, costMicrousd: 7000 });
+    expect(await answeredOf('tenant', project.tenantId)).toEqual({ answered: 1, costMicrousd: 7000 });
   });
 
   it('records a search the vendor failed to answer as failed and does not count it', async () => {
@@ -68,6 +71,7 @@ describe('web search metering', () => {
     ]);
     expect(await usageOf('project', project.projectId)).toEqual({ [currentPeriod()]: 0 });
     expect(await usageOf('tenant', project.tenantId)).toEqual({ [currentPeriod()]: 0 });
+    expect(await answeredOf('tenant', project.tenantId)).toEqual({ answered: 0, costMicrousd: 0 });
   });
 
   it("records the vendor's own rate limit as vendor_limited and does not count it", async () => {
@@ -134,6 +138,7 @@ describe('web search metering', () => {
 
     expect((await awaitEventsOf(project.projectId, 2)).map((event) => event.costMicrousd)).toEqual([7000, 4000]);
     expect(await usageOf('project', project.projectId)).toEqual({ [currentPeriod()]: 2 });
+    expect(await answeredOf('tenant', project.tenantId)).toEqual({ answered: 2, costMicrousd: 11_000 });
   });
 
   it('counts the search for the Organization of the Project when the gateway key names no Organization', async () => {

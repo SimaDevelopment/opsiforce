@@ -1,6 +1,6 @@
 # opencode plugins
 
-Opsiforce's opencode server plugins. Each one is built into the agent image as a self-contained bundle under `/opt/opsiforce/opencode-plugins/<name>/index.js` and listed once, by that directory, in the image `opencode.json` `plugins` array ([ADR-0093](../docs/adr/0093-opsiforce-extends-opencode-through-plugins-baked-into-the-agent-image-one-per-risk-class.md)).
+Opsiforce's opencode server plugins. Each one is built into the agent image as a self-contained bundle under `/opt/opsiforce/opencode-plugins/<name>/index.js` and listed once in the image `opencode.json` `plugins` array: `observer` by that directory, `websearch` by `/workspace/.opencode/opsiforce-plugins/websearch`, where Agent Updates copy the bundle before they write the config that loads it, so a pod still on an older image has it too ([ADR-0093](../docs/adr/0093-opsiforce-extends-opencode-through-plugins-baked-into-the-agent-image-one-per-risk-class.md)).
 
 | Path | What it holds |
 |---|---|
@@ -44,6 +44,7 @@ Registers the only web search provider, id `opsiforce`, named "Web search", and 
 
 ## Testing and building
 
-- `node --test 'test/**/*.test.ts'` from this directory. Logic modules import nothing from opencode, so the tests need no installed dependency; only `observer/index.ts` imports `@opencode/plugin`, and only for types.
+- `node --test 'test/**/*.test.ts'` from this directory. Logic modules import nothing from opencode, so the tests need no installed dependency; the `index.ts` entries import `@opencode/plugin` only for types, so no bundle imports opencode at runtime.
 - `@opencode/plugin` is pinned to the exact opencode CLI version and moves with every opencode bump; the bump's delta note re-checks the event names and payloads above.
 - The agent image's `opencode-plugins` Dockerfile stage typechecks the package against the pinned `@opencode/plugin`, then builds every `<name>/index.ts` with `bun build --target bun --external effect --external @opencode/plugin` into `/opt/opsiforce/opencode-plugins/<name>/index.js`. A new plugin needs no Dockerfile change, only its directory and its entry in the `plugins` list of both `agent-config/opencode.json` and `opencode.local.json`.
+- A change to `websearch` reaches an existing workspace only through an Agent Update, so it also bumps every Built-in Agent's `version` in `agent-config/agents.json` and `agent-config/private/agents.json`; a Custom Agent's Project takes it with the image version.

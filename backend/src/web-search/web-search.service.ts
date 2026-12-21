@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { GatewayIdentity } from '../gateway/gateway-key.service';
-import { MeterLedger, type MeterUse } from '../meter/meter-ledger';
+import { MeterLedger, type HeldUse, type MeterUse } from '../meter/meter-ledger';
 import { MeterRateLimits } from '../meter/meter-rate-limits';
 import { OutOfAllowance } from '../meter/out-of-allowance.exception';
 import { RateLimited } from '../meter/rate-limited.exception';
@@ -38,9 +38,10 @@ export class WebSearchService {
       searchType: 'auto',
     } as const;
 
+    let held: HeldUse;
     try {
       await this.rateLimits.take('websearch', subject);
-      await this.ledger.take('websearch', subject, occurredAt);
+      held = await this.ledger.take('websearch', subject, occurredAt);
     } catch (error) {
       if (!(error instanceof RateLimited || error instanceof OutOfAllowance)) throw error;
       return {
@@ -81,6 +82,7 @@ export class WebSearchService {
     }
 
     const latencyMs = Math.round(performance.now() - startedAt);
+    await this.ledger.answered(held, this.costMicrousd);
     return {
       answered: true,
       results,

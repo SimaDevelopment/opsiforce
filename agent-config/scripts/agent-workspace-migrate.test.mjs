@@ -17,6 +17,7 @@ import {
 
 const IMAGE_CONFIG = {
   $schema: "https://opencode.ai/config.json",
+  plugins: ["-opencode.websearch.exa", "/opt/opsiforce/opencode-plugins/observer", "/workspace/.opencode/opsiforce-plugins/websearch"],
   update: "disable",
   agents: { build: { disabled: true } },
   permissions: [
@@ -33,7 +34,12 @@ async function makeRoots({ packages = ["app-builder"], skills = { "app-builder":
   const workspace = path.join(root, "workspace")
   const agentsRoot = path.join(root, "agents")
   const opencodeRoot = path.join(root, "opencode")
+  const imagePluginsRoot = path.join(root, "opencode-plugins")
   await mkdir(workspace, { recursive: true })
+  for (const plugin of ["observer", "websearch"]) {
+    await mkdir(path.join(imagePluginsRoot, plugin), { recursive: true })
+    await writeFile(path.join(imagePluginsRoot, plugin, "index.js"), `// ${plugin} v1\n`)
+  }
   await mkdir(opencodeRoot, { recursive: true })
   await writeFile(path.join(opencodeRoot, "opencode.json"), JSON.stringify(IMAGE_CONFIG))
   await writeFile(path.join(opencodeRoot, "agent-image-version.json"), JSON.stringify({ version: "0.11.0" }))
@@ -52,7 +58,7 @@ async function makeRoots({ packages = ["app-builder"], skills = { "app-builder":
       await writeFile(path.join(agentsRoot, name, "skills", skill, "SKILL.md"), `# ${skill} v1\n`)
     }
   }
-  return { root, workspace, agentsRoot, opencodeRoot }
+  return { root, workspace, agentsRoot, opencodeRoot, imagePluginsRoot }
 }
 
 function contextFor(roots, agentName, env = {}) {
@@ -61,6 +67,7 @@ function contextFor(roots, agentName, env = {}) {
     WORKSPACE: roots.workspace,
     AGENTS_ROOT: roots.agentsRoot,
     OPENCODE_ROOT: roots.opencodeRoot,
+    OPENCODE_PLUGINS_ROOT: roots.imagePluginsRoot,
     ...env,
   })
 }
@@ -219,6 +226,7 @@ test("first boot lays every owned file and writes the ledger last", async (t) =>
     context.opencodeConfigPath,
     path.join(context.promptDir, "app-builder.md"),
     path.join(context.skillsDir, "ui", "SKILL.md"),
+    path.join(context.workspacePluginsDir, "websearch", "index.js"),
     path.join(roots.workspace, "app", "startup.sh"),
   ]) {
     assert.ok((await stat(file)).mtimeMs <= ledgerAt, `${file} was written after the ledger`)
@@ -529,6 +537,71 @@ test("the result reports the owned skills written and removed and whether the co
   await rm(path.join(roots.agentsRoot, "app-builder", "skills", "charts"), { recursive: true, force: true })
   const dropped = await reconcileContent(context, summaryFor(context))
   assert.deepEqual(dropped.ownedSkills, { written: ["ui"], removed: ["charts"] })
+})
+
+async function readWorkspacePlugin(context, name) {
+  return readFile(path.join(context.workspacePluginsDir, name, "index.js"), "utf8")
+}
+
+test("a content run lays the image's workspace plugins before the config that loads them", async (t) => {
+  const roots = await makeRoots()
+  t.after(() => rm(roots.root, { recursive: true, force: true }))
+  const context = contextFor(roots, "app-builder")
+  await provisionWorkspace(context, summaryFor(context))
+  await rm(context.workspacePluginsDir, { recursive: true, force: true })
+  await writeFile(context.opencodeConfigPath, JSON.stringify({ plugins: ["/opt/opsiforce/opencode-plugins/observer"] }))
+
+  const summary = await reconcileContent(context, summaryFor(context))
+
+  assert.deepEqual(await readdir(context.workspacePluginsDir), ["websearch"])
+  assert.equal(await readWorkspacePlugin(context, "websearch"), "// websearch v1\n")
+  assert.deepEqual((await readConfig(context)).plugins, IMAGE_CONFIG.plugins)
+  const pluginAt = (await stat(path.join(context.workspacePluginsDir, "websearch", "index.js"))).mtimeMs
+  assert.ok(pluginAt <= (await stat(context.opencodeConfigPath)).mtimeMs, "the config was written before its plugin")
+  assert.equal(summary.configChanged, true)
+})
+
+test("a custom package's content run lays the workspace plugins too", async (t) => {
+  const roots = await makeRoots({ packages: ["custom"], skills: { custom: [] } })
+  t.after(() => rm(roots.root, { recursive: true, force: true }))
+  const context = contextFor(roots, "custom")
+
+  await reconcileContent(context, summaryFor(context))
+
+  assert.equal(await readWorkspacePlugin(context, "websearch"), "// websearch v1\n")
+})
+
+test("a changed or dropped workspace plugin counts as a config change, and an unchanged one does not", async (t) => {
+  const roots = await makeRoots()
+  t.after(() => rm(roots.root, { recursive: true, force: true }))
+  const context = contextFor(roots, "app-builder")
+  await provisionWorkspace(context, summaryFor(context))
+  assert.equal((await reconcileContent(context, summaryFor(context))).configChanged, false)
+
+  await writeFile(path.join(roots.imagePluginsRoot, "websearch", "index.js"), "// websearch v2\n")
+  await writeFile(path.join(context.workspacePluginsDir, "websearch", "stale.js"), "// left behind\n")
+  assert.equal((await reconcileContent(context, summaryFor(context))).configChanged, true)
+  assert.deepEqual(await readdir(path.join(context.workspacePluginsDir, "websearch")), ["index.js"])
+  assert.equal(await readWorkspacePlugin(context, "websearch"), "// websearch v2\n")
+
+  await writeFile(
+    path.join(roots.opencodeRoot, "opencode.json"),
+    JSON.stringify({ ...IMAGE_CONFIG, plugins: ["/opt/opsiforce/opencode-plugins/observer"] }),
+  )
+  assert.equal((await reconcileContent(context, summaryFor(context))).configChanged, true)
+  assert.deepEqual(await readdir(context.workspacePluginsDir), [])
+})
+
+test("an image without a plugin its config loads from the workspace fails the run and leaves the config alone", async (t) => {
+  const roots = await makeRoots()
+  t.after(() => rm(roots.root, { recursive: true, force: true }))
+  const context = contextFor(roots, "app-builder")
+  await mkdir(path.dirname(context.opencodeConfigPath), { recursive: true })
+  await writeFile(context.opencodeConfigPath, "{}\n")
+  await rm(path.join(roots.imagePluginsRoot, "websearch"), { recursive: true, force: true })
+
+  await assert.rejects(reconcileContent(context, summaryFor(context)), /no opencode plugin/)
+  assert.equal(await readFile(context.opencodeConfigPath, "utf8"), "{}\n")
 })
 
 test("a custom package skips a colliding skill it does not own and never adopts it", async (t) => {

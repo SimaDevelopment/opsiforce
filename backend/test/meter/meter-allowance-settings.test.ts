@@ -2,9 +2,16 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../../db';
 import { meterSettingChanges } from '../../db/schema';
-import { addMember, createTenant, type MemberFixture, type TenantFixture } from '../support/project-fixtures';
-import { startFakeExaMcp, type FakeExaMcp } from '../web-search/support/fake-exa-mcp';
-import { startSearchApp, type SearchApp, type SearchingProject } from '../web-search/support/search-app';
+import {
+  addMember,
+  createProject,
+  createTenant,
+  privateWorkspaceIdOf,
+  type MemberFixture,
+  type TenantFixture,
+} from '../support/project-fixtures';
+import { startFakeExaMcp, type FakeExaMcp } from '../support/fake-exa-mcp';
+import { startSearchApp, type SearchApp, type SearchingProject } from '../support/search-app';
 
 const PLATFORM_START = {
   meter: 'websearch',
@@ -223,7 +230,44 @@ describe('Meter Allowance and Rate limit settings', () => {
 
     await setTenant(project.tenant, 'projectAllowance', 30);
 
-    expect((await projectUsage(project)).json()).toMatchObject({ allowance: { value: 30, source: 'tenant' } });
+    expect((await projectUsage(project)).json()).toMatchObject({
+      allowance: { value: 30, source: 'tenant' },
+      ownAllowance: 40,
+    });
+
+    const { headers } = await projectOwner(project);
+    const cleared = await inject('DELETE', `/api/meters/projects/${project.projectId}/websearch/allowance`, headers);
+    expect(cleared.json()).toMatchObject({ allowance: { value: 30, source: 'tenant' }, ownAllowance: null });
+
+    await setTenant(project.tenant, 'projectAllowance', 50);
+    expect((await projectUsage(project)).json()).toMatchObject({
+      allowance: { value: 50, source: 'tenant' },
+      ownAllowance: null,
+    });
+  });
+
+  it('records concurrent changes to one setting as a chain, each from the value the other left', async () => {
+    const project = await searchApp.createGatewayKey();
+    const owner = await projectOwner(project);
+    const before = new Date();
+
+    await Promise.all([
+      setProjectAllowance(project, 20, owner),
+      setProjectAllowance(project, 10, owner),
+      patchPlatform(admin.headers, { projectBurst: 200 }),
+      patchPlatform(admin.headers, { projectBurst: 300 }),
+    ]);
+
+    const projectChanges = await changesOf('project', project.projectId);
+    const platformChanges = (await changesOf('platform', null)).filter(
+      (change) => change.setting === 'project_burst' && change.changedAt >= before
+    );
+    for (const changes of [projectChanges, platformChanges]) {
+      expect(changes).toHaveLength(2);
+      const first = changes.find((change) => change.fromValue === null);
+      const second = changes.find((change) => change !== first);
+      expect(second?.fromValue).toBe(first?.toValue);
+    }
   });
 
   it("hides another Organization's Project", async () => {
@@ -237,5 +281,24 @@ describe('Meter Allowance and Rate limit settings', () => {
     });
 
     expect(res.statusCode).toBe(404);
+  });
+
+  it("refuses a Project in someone else's Personal Workspace to a member of the same Organization", async () => {
+    const tenant = await createTenant(searchApp.app);
+    const author = await addMember(searchApp.app, tenant);
+    const projectId = await createProject(searchApp.app, tenant, {
+      workspaceId: await privateWorkspaceIdOf(searchApp.app, tenant, author),
+      createdBy: author.userId,
+    });
+    const colleague = await addMember(searchApp.app, tenant, [
+      'can_manage_project_budget_settings',
+      'can_manage_tenant_budget',
+    ]);
+    const url = `/api/meters/projects/${projectId}/websearch`;
+
+    expect((await inject('GET', url, colleague.headers)).statusCode).toBe(404);
+    expect((await inject('PUT', `${url}/allowance`, colleague.headers, { value: 1 })).statusCode).toBe(404);
+    expect((await inject('DELETE', `${url}/allowance`, colleague.headers)).statusCode).toBe(404);
+    expect(await changesOf('project', projectId)).toEqual([]);
   });
 });
