@@ -106,7 +106,7 @@ export class MeterLedger {
 
   async answered({ meter, period, allowances }: HeldUse, costMicrousd: number): Promise<void> {
     try {
-      const counted = await db.transaction(async (tx) => {
+      const toEmail = await db.transaction(async (tx) => {
         const rows: TakenAllowance[] = [];
         for (const held of allowances) {
           const [row] = await tx
@@ -120,9 +120,9 @@ export class MeterLedger {
             .returning({ answered: meterUsage.answered });
           if (row) rows.push({ ...held, used: row.answered });
         }
-        return rows;
+        return this.thresholds.recordCrossings(tx, meter, period, rows);
       });
-      await this.thresholds.claimCrossings(meter, period, counted);
+      void this.thresholds.queueEmailsOf(toEmail);
     } catch (error) {
       this.logger.warn(
         `Could not count an answered ${meter} use for ${allowances.map(({ scope, scopeId }) => `${scope} ${scopeId}`).join(' and ')}: ${error instanceof Error ? error.message : String(error)}`

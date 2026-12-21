@@ -106,6 +106,10 @@ export function WebSearchAllowanceRow(props: { draft: WebSearchAllowanceDraft; d
                 <Match when={usage().allowance.source === 'project'}>
                   This Project's own Allowance, lower than the Organization's Project default.
                 </Match>
+                <Match when={usage().ownAllowance !== null && usage().ownAllowance === props.draft.ceiling()}>
+                  This Project's own Allowance of {usage().ownAllowance?.toLocaleString()} searches a month equals the
+                  Organization's Project default, so the default applies.
+                </Match>
                 <Match when={usage().ownAllowance !== null}>
                   This Project's own Allowance of {usage().ownAllowance?.toLocaleString()} searches a month is above the
                   Organization's Project default, so the default of {props.draft.ceiling()?.toLocaleString()} searches a

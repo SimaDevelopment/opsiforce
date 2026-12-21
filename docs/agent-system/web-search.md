@@ -33,7 +33,7 @@ adrs: [0124, 0125]
 ### Out of allowance
 
 - A search refused by an Allowance answers 429 with "Out of allowance: this Project's Web search Allowance of 500 searches a month is used up. It resets on 2027-01-01 (UTC). Carry on without searching the web.", saying "this Organization's" when that one ran out; the Project is [Out of allowance](../../GLOSSARY.md) until the month ends or the Allowance is raised.
-- An answered search that brings an Allowance's answered searches to 80% makes it Nearly out of allowance, and one that reaches the Allowance makes it Out of allowance; a held or given-back use never claims a crossing; each crossing is claimed once per Allowance, Meter, month and kind in `meter_thresholds`, so concurrent searches email once and the next month emails again, and a search that jumps past both emails only Out of allowance.
+- An answered search that brings an Allowance's answered searches to 80% makes it Nearly out of allowance, and one that reaches the Allowance makes it Out of allowance; a held or given-back use never claims a crossing; each crossing is claimed once per Allowance, Meter, month and kind in `meter_thresholds`, in the same transaction that counts the answer, so concurrent searches email once, in the order they crossed, and the next month emails again, and a search that jumps past both emails only Out of allowance. The emails are queued after that transaction, without the search waiting for them.
 - A Project's crossing emails its creator, who gets its [Budget emails](../projects/budget-emails.md), whatever its Budget email switches say, with a link to its Project settings; an Organization's emails each member holding `can_manage_tenant_budget`, with a link to Billing. Each email is a job on the `meter-emails` queue, one per recipient and crossing, retried five times with backoff; a crossing whose emails could not all be queued stays pending in `meter_thresholds`, and an hourly `queue-pending-emails` job on the `meter-event-cleanup` queue queues it again within its month.
 
 ### Where it shows
@@ -58,7 +58,7 @@ The status of one Allowance in the current month, as Billing shows it and the em
 - When the backend dies between taking a use and giving it back, or the give-back fails, the month keeps one extra use.
 - When a search held at the edge of an Allowance fails and is given back, nothing is emailed; the answered search that later reaches the line claims the crossing.
 - When an Allowance is lowered mid-month, the next counted search at or past the new line claims the crossing.
-- When outgoing email is off, a crossing is still claimed and nothing is queued; when queueing fails, the crossing stays pending for the hourly job, whose jobs are keyed by crossing and recipient so nobody is queued twice.
+- When outgoing email is off, a crossing is still claimed and nothing is queued; when queueing fails, the crossing stays pending for the hourly job, whose jobs are keyed by crossing and recipient so nobody is queued twice; a crossing still pending when its month ends is dropped, not emailed late.
 - When a pod lacks `SERVICE_GATEWAY_URL` or `SERVICE_GATEWAY_API_KEY`, the provider still registers and every search fails with a plain message.
 
 ## Code

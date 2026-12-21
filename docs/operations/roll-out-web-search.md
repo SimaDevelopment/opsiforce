@@ -11,7 +11,7 @@ An Agent's [Web search](../../GLOSSARY.md) goes through the backend, which alone
 ## Prerequisites
 
 - The backend and agent images built from the commit that brings Web search, with the agent image at the tag in `agent-config/agent-image-version.json`. The agent packages' versions in `agent-config/agents.json` and `agent-config/private/agents.json` are bumped and each ships the empty `requiresPodRecreate` migration `20261220_web_search_through_backend`.
-- Migrations `0112_meters` to `0114_meter-thresholds` unapplied on the target database; the backend runs them on start.
+- Migrations `0112_meters` to `0115_meter-answered-cost` unapplied on the target database; the backend runs them on start.
 - `kubectl` access to the deployment's namespace, written `$NS` below.
 - The deployment's backend values, set by the backend `helm upgrade` in `.github/workflows/opsiforce.yml` and `.github/workflows/opsiforce-azure.yml`:
 
@@ -27,6 +27,14 @@ An Agent's [Web search](../../GLOSSARY.md) goes through the backend, which alone
 3. Confirm the key reached the backend: `kubectl -n $NS get secret opsiforce-backend-secret -o jsonpath='{.data.EXA_API_KEY}' | base64 -d | wc -c` prints more than 0 where a key is meant to be set, and 0 where search is meant to be keyless.
 4. On a deployment with no key, including a local stack, confirm search works keyless: ask an Agent of any Project to search the web for something current, then check the newest row, `select outcome, keyed, result_count from meter_events order by occurred_at desc limit 1;`, reads `ok`, `false` and a count above 0.
 5. Rotate the vendor key once no pod runs an image from before this change. Wait until `kubectl -n $NS get pods -l app=opsiforce-agent -o custom-columns='POD:.metadata.name,IMAGE:.spec.containers[0].image'` lists only agent images built from this change or later, on every deployment the old key served; a published environment that has not been recreated still holds the old image. Then create a new key in the vendor's dashboard, replace the `EXA_API_KEY` GitHub secret (or the hand-set value), redeploy the backend of every deployment, and revoke the old key at the vendor. Rotating never needs an agent image rebuild.
+
+## Roll back
+
+Roll back forward: ship a release that reverts this change, never a redeploy of the previous images. Once an environment's Agent Update has landed, its workspace's `.opencode/opencode.json` loads the search plugin from the workspace and sends searches to the backend's `/api/gateway/agent/websearch`; a pod on an older image keeps that config, because an Agent Update only runs for a newer Agent version, and an older backend has no such route, so its searches fail.
+
+1. Revert the Web search commit on `main` and bump `agent-config/agent-image-version.json` and every Agent package's `version` in `agent-config/agents.json` and `agent-config/private/agents.json` above the versions this change shipped. The reverted agent image carries the vendor key again; keep the `EXA_API_KEY` GitHub secret until step 3.
+2. Deploy the revert as usual ([Deployment](deployment.md)). The reverted backend's boot sweep runs every environment's Agent Update: it writes back the image's config, which loads no workspace plugin, removes `.opencode/opsiforce-plugins/` from the workspace, and searches go straight to the vendor again. Between the backend starting and an environment's update landing, that environment's searches fail with a plain error and its Agent carries on without them.
+3. Leave the meter tables in place: migrations `0112` to `0115` only add tables and columns, and the reverted backend ignores them.
 
 ## Verify
 

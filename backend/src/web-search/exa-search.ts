@@ -58,8 +58,6 @@ export class ExaSearch {
     const url = new URL(this.mcpUrl);
     if (this.apiKey) url.searchParams.set('exaApiKey', this.apiKey);
     const { response, body } = await this.call(url, query);
-    if (response.status === 429)
-      throw new WebSearchVendorBusy(retryAfterSecondsOf(response.headers.get('retry-after')));
     if (body === undefined) {
       this.logger.warn(`Search provider answered ${response.status} with more than ${MAX_RESPONSE_BYTES} bytes`);
       throw new WebSearchVendorFailed('too_large');
@@ -92,8 +90,13 @@ export class ExaSearch {
         }),
         signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
       });
+      if (response.status === 429) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new WebSearchVendorBusy(retryAfterSecondsOf(response.headers.get('retry-after')));
+      }
       return { response, body: await boundedTextOf(response) };
     } catch (error) {
+      if (error instanceof WebSearchVendorBusy) throw error;
       if (error instanceof Error && error.name === 'TimeoutError') {
         throw new WebSearchVendorFailed(
           'timeout',

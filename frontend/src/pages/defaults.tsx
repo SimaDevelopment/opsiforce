@@ -485,7 +485,13 @@ function MeterAllowancesCard(props: { settings: PlatformMeterSettings }) {
   async function save() {
     if (invalid()) return;
     try {
-      await update.mutateAsync({ meter: props.settings.meter, update: parsed() });
+      const next = parsed();
+      const changed = Object.fromEntries(
+        (Object.keys(next) as (keyof typeof next)[])
+          .filter((key) => next[key] !== props.settings[key])
+          .map((key) => [key, next[key]])
+      );
+      await update.mutateAsync({ meter: props.settings.meter, update: changed });
       toast.success('Allowances updated');
     } catch {
       toast.error('Failed to save allowances');

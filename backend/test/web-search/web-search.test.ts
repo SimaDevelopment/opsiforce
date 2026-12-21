@@ -121,6 +121,15 @@ describe('web search without a configured vendor key', () => {
     expect(res.json()).toMatchObject({ message: 'the search provider is busy; try again in 12 seconds' });
   });
 
+  it("passes the vendor's rate limit through from its headers, even when its body never finishes", async () => {
+    exa.answer({ status: 429, headers: { 'retry-after': '7' }, body: 'Too Many', afterBody: 'stall' });
+
+    const res = await searchApp.search(gatewayKey, { query: 'effect typescript' });
+
+    expect(res.statusCode).toBe(429);
+    expect(res.headers['retry-after']).toBe('7');
+  });
+
   it('answers a plain error when the vendor fails, whether by status or by a failed tool call', async () => {
     exa.answer({ status: 500, body: 'upstream exploded' });
     const byStatus = await searchApp.search(gatewayKey, { query: 'effect typescript' });
@@ -145,7 +154,7 @@ describe('web search without a configured vendor key', () => {
     exa.answer({
       headers: { 'content-type': 'text/event-stream' },
       body: `data: ${'é'.repeat(64 * 1024)}\n`,
-      then: 'repeat',
+      afterBody: 'repeat',
     });
 
     const res = await searchApp.search(gatewayKey, { query: 'effect typescript' });
@@ -157,7 +166,7 @@ describe('web search without a configured vendor key', () => {
   it('answers a timeout when the vendor sends its headers and then stalls', async () => {
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     const shortened = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(Math.min(ms, 200)));
-    exa.answer({ headers: { 'content-type': 'text/event-stream' }, body: 'event: message\n', then: 'stall' });
+    exa.answer({ headers: { 'content-type': 'text/event-stream' }, body: 'event: message\n', afterBody: 'stall' });
 
     try {
       const res = await searchApp.search(gatewayKey, { query: 'effect typescript' });

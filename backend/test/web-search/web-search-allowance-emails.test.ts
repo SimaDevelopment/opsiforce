@@ -4,12 +4,13 @@ import type { Job } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../../db';
-import { tenants, users } from '../../db/schema';
+import { meterThresholds, tenants, users } from '../../db/schema';
 import { MeterEmailProcessor } from '../../src/meter/meter-email.processor';
 import { METER_EMAIL_RETRY_JOB, MeterEventCleanupProcessor } from '../../src/meter/meter-event-cleanup.processor';
 import { MeterThresholds } from '../../src/meter/meter-thresholds';
 import { METER_EMAIL_QUEUE } from '../../src/meter/meter-email-job';
 import { startFakeMailgun, type FakeMailgun, type ReceivedMail } from '../support/fake-mailgun';
+import { waitFor } from '../support/wait-for';
 import type { FakeCoalescingQueue } from '../support/infra-fakes';
 import {
   addMember,
@@ -82,7 +83,15 @@ describe('Allowance emails', () => {
     vi.useRealTimers();
   });
 
+  async function queueingSettled(): Promise<void> {
+    await waitFor(
+      async () => (await db.select().from(meterThresholds).where(eq(meterThresholds.emailsPending, true))).length === 0,
+      1_000
+    ).catch(() => undefined);
+  }
+
   async function sendEmails(): Promise<ReceivedMail[]> {
+    await queueingSettled();
     await emails.drain((job) => processor.process(job as unknown as Job));
     return mailgun.sent;
   }
@@ -252,6 +261,29 @@ describe('Allowance emails', () => {
     expect((await sendEmails()).map((mail) => mail.subject)).toEqual([
       `"${project.title}" is out of its Web search allowance`,
     ]);
+  });
+
+  it("drops a past month's crossing that was never queued instead of emailing it late", async () => {
+    const project = await authoredProject();
+    await db.insert(meterThresholds).values({
+      scope: 'project',
+      scopeId: project.projectId,
+      meter: 'websearch',
+      period: '2000-01',
+      kind: 'out',
+      used: 5,
+      allowance: 5,
+      emailsPending: true,
+    });
+
+    await hourlyPass();
+
+    expect(await sendEmails()).toEqual([]);
+    const [stored] = await db
+      .select({ emailsPending: meterThresholds.emailsPending })
+      .from(meterThresholds)
+      .where(eq(meterThresholds.scopeId, project.projectId));
+    expect(stored).toEqual({ emailsPending: false });
   });
 
   it('queues an email that could not be queued on the next hourly pass, once', async () => {

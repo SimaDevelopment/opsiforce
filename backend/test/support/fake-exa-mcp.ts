@@ -17,7 +17,7 @@ export interface ExaMcpAnswer {
   status?: number;
   headers?: Record<string, string>;
   body: string;
-  then?: 'end' | 'stall' | 'repeat';
+  afterBody?: 'end' | 'stall' | 'repeat';
 }
 
 export interface FakeExaMcp {
@@ -44,8 +44,8 @@ export async function startFakeExaMcp(): Promise<FakeExaMcp> {
       body: JSON.parse(await text(req)),
     });
     res.writeHead(next.status ?? 200, { connection: 'close', ...next.headers });
-    if (next.then === 'stall') res.write(next.body);
-    else if (next.then === 'repeat') repeat(res, next.body);
+    if (next.afterBody === 'stall') res.write(next.body);
+    else if (next.afterBody === 'repeat') repeat(res, next.body);
     else res.end(next.body);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

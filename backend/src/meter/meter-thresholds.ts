@@ -1,7 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, lt } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   meterThresholds,
@@ -11,6 +11,7 @@ import {
   type MeterThresholdKindValue,
   type MeterValue,
 } from '../../db/schema';
+import type { DbExecutor } from '../common/locks';
 import { Mailer } from '../mail/mailer';
 import { hasPermission } from '../permission/permission.utils';
 import {
@@ -77,17 +78,29 @@ export class MeterThresholds {
     private readonly mailer: Mailer
   ) {}
 
-  async claimCrossings(meter: MeterValue, period: string, taken: readonly TakenAllowance[]): Promise<void> {
+  async recordCrossings(
+    executor: DbExecutor,
+    meter: MeterValue,
+    period: string,
+    taken: readonly TakenAllowance[]
+  ): Promise<MeterThresholdKey[]> {
+    const toEmail: MeterThresholdKey[] = [];
     for (const allowance of taken) {
-      await this.claimCrossing(meter, period, allowance).catch((error: Error) => {
-        this.logger.warn(
-          `Could not record the ${meter} Allowance crossing of ${allowance.scope} ${allowance.scopeId}: ${error.message}`
-        );
-      });
+      const crossing = await this.recordCrossing(executor, meter, period, allowance);
+      if (crossing) toEmail.push(crossing);
     }
+    return toEmail;
+  }
+
+  async queueEmailsOf(thresholds: readonly MeterThresholdKey[]): Promise<void> {
+    for (const threshold of thresholds) await this.queueEmails(threshold);
   }
 
   async queuePendingEmails(period: string): Promise<void> {
+    await db
+      .update(meterThresholds)
+      .set({ emailsPending: false })
+      .where(and(eq(meterThresholds.emailsPending, true), lt(meterThresholds.period, period)));
     const pending = await db
       .select({
         scope: meterThresholds.scope,
@@ -98,19 +111,20 @@ export class MeterThresholds {
       })
       .from(meterThresholds)
       .where(and(eq(meterThresholds.emailsPending, true), eq(meterThresholds.period, period)));
-    for (const threshold of pending) await this.queueEmails(threshold);
+    await this.queueEmailsOf(pending);
   }
 
-  private async claimCrossing(
+  private async recordCrossing(
+    executor: DbExecutor,
     meter: MeterValue,
     period: string,
     { scope, scopeId, allowance, used }: TakenAllowance
-  ): Promise<void> {
-    if (allowance === null) return;
+  ): Promise<MeterThresholdKey | null> {
+    if (allowance === null) return null;
     const kinds = crossedKinds(used, allowance);
     const kind = kinds.at(-1);
-    if (!kind) return;
-    const claimed = await db
+    if (!kind) return null;
+    const claimed = await executor
       .insert(meterThresholds)
       .values(
         kinds.map((crossed) => ({
@@ -126,7 +140,7 @@ export class MeterThresholds {
       )
       .onConflictDoNothing()
       .returning({ emailsPending: meterThresholds.emailsPending });
-    if (claimed.some((row) => row.emailsPending)) await this.queueEmails({ scope, scopeId, meter, period, kind });
+    return claimed.some((row) => row.emailsPending) ? { scope, scopeId, meter, period, kind } : null;
   }
 
   private async queueEmails(threshold: MeterThresholdKey): Promise<void> {
