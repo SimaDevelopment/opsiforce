@@ -1,6 +1,7 @@
 import type { ProjectKindValue } from '../../db/schema';
 import type { PodClassSelection } from '../pod/pod-classes';
 import type { CreatedProjectsCap } from './project-limit';
+import type { SidebarAccess } from '../external-services/access/access-refusal';
 
 export const ProjectStatus = {
   Starting: 'starting',
@@ -113,8 +114,10 @@ export interface ProjectResponse {
   disabled: boolean;
   bifrostProjectId: string | null;
   createdBy: string | null;
+  createdByName: string | null;
   createdByProjectId: string | null;
   kind: ProjectKind | null;
+  ownerOnlyUserId: string | null;
   importedAgent: string | null;
   directory: string;
   status: ProjectStatus;
@@ -137,6 +140,7 @@ export interface ProjectResponse {
   environmentIds: string[];
   agentStatus?: AgentStatus;
   waitingForInput?: boolean;
+  access?: SidebarAccess;
   lastPromptAt: Date | null;
   lastActivityAt: Date;
   createdAt: Date;
@@ -185,6 +189,8 @@ export interface ProjectAuthOidcConfig {
   clientSecret?: string;
   discoveryUrl?: string;
   scope?: string;
+  authorizationParams?: Record<string, string>;
+  sessionLifetimeDays?: number;
 }
 
 export type ProjectAuthMode = 'public' | 'manual' | 'provider' | 'app_users';

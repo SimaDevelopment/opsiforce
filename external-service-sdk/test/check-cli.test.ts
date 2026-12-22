@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import { runCli } from './support/cli.ts';
 import { fixtureFolder, serviceFolderWith, trelloManifest } from './support/fixtures.ts';
-import { githubManifest } from './support/sdk2.ts';
+import { githubManifest } from './support/github.ts';
 
 const trelloIcon = readFileSync(join(fixtureFolder('trello'), 'icon.svg'), 'utf8');
 
@@ -17,7 +17,7 @@ test('check accepts the Trello example folder', () => {
   assert.match(run.stdout, /service\.json: 0 errors, 0 warnings/);
 });
 
-test('check accepts an sdk 2 manifest whose Event types have only a title and a description', () => {
+test('check accepts a manifest whose Event types have only a title and a description', () => {
   const folder = serviceFolderWith({ 'service.json': JSON.stringify(githubManifest()) });
 
   const run = runCli(['check', folder]);

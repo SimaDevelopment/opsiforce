@@ -7,10 +7,13 @@ import { ProjectController } from './project.controller';
 import { ProjectAppUsersController } from './project-app-users.controller';
 import { AppUsersModule } from '../app-users/app-users.module';
 import { AppAgentController } from './app.controller.agent';
+import { AppSignInSetupService } from './app-sign-in-setup.service';
 import { AgentObservationsController } from './agent-observations.controller';
 import { AgentObservationsService } from './agent-observations.service';
 import { AgentStatusStreamController } from './agent-status-stream.controller';
 import { PodClassController } from './pod-class.controller';
+import { ProjectModelProvidersController } from './project-model-providers.controller';
+import { ProjectModelProvidersService } from './project-model-providers.service';
 import { ProjectService } from './project.service';
 import { AppAuthRouteReconciler } from './app-auth-route.reconciler';
 import { AppSlugBackfill } from './app-slug-backfill';
@@ -47,6 +50,7 @@ import { ExternalServicesModule } from '../external-services';
 import { ModelProvidersModule } from '../model-provider/model-provider.module';
 import { SealingModule } from '../sealing/sealing.module';
 import { CustomDomainModule } from '../custom-domain/custom-domain.module';
+import { PublishBackupModule } from '../publish-backup/publish-backup.module';
 
 @Module({
   imports: [
@@ -80,6 +84,7 @@ import { CustomDomainModule } from '../custom-domain/custom-domain.module';
     ProjectPoolModule,
     EnvironmentModule,
     ProjectEnvironmentModule,
+    PublishBackupModule,
     forwardRef(() => AgentSessionModule),
     ExternalServicesModule,
     forwardRef(() => ModelProvidersModule),
@@ -95,12 +100,14 @@ import { CustomDomainModule } from '../custom-domain/custom-domain.module';
     AgentObservationsController,
     AgentStatusStreamController,
     PodClassController,
+    ProjectModelProvidersController,
     ProjectImportController,
     ProjectImportUploadController,
   ],
   providers: [
     ProjectService,
     ProjectAuthService,
+    AppSignInSetupService,
     AppAuthRouteReconciler,
     // TODO: remove in the release after readable Public URLs ship: AppSlugBackfill, with its describe block in test/public-url/existing-app-slugs.test.ts and its bullets in docs/projects/public-url.md and ADR-0012; the Switch prompt and suggestedAppSlug stay
     AppSlugBackfill,
@@ -114,6 +121,7 @@ import { CustomDomainModule } from '../custom-domain/custom-domain.module';
     ProxyService,
     AppService,
     AgentObservationsService,
+    ProjectModelProvidersService,
   ],
   exports: [
     ProjectService,

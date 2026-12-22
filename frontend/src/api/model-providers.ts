@@ -31,6 +31,16 @@ export interface TenantModelProvider {
   status: ModelProviderStatus;
   servedModels?: string[];
   connection?: AzureConnection;
+  offInProjects: Record<ProjectKeyType, number>;
+}
+
+export interface ProjectRef {
+  id: string;
+  title: string | null;
+}
+
+export interface ProjectStartingOff extends ProjectRef {
+  sides: ProjectKeyType[];
 }
 
 export interface TenantModelProviders {
@@ -38,6 +48,10 @@ export interface TenantModelProviders {
   baseFormats: BaseFormatId[];
   catalogModels: Record<BaseFormatId, string[]>;
   providers: TenantModelProvider[];
+}
+
+export interface CreatedTenantModelProvider extends TenantModelProviders {
+  startsOffIn: ProjectStartingOff[];
 }
 
 export interface ModelProviderSwitch {
@@ -161,7 +175,25 @@ export interface AffectedAgent {
   origin: 'custom' | 'built_in';
 }
 
+export interface AffectedProject {
+  id: string;
+  title: string;
+}
+
+export interface AffectedBySave {
+  agents: AffectedAgent[];
+  projects: AffectedProject[];
+}
+
 export const AGENTS_AFFECTED_CODE = 'agents_affected';
+
+export const PROJECT_AGENT_AFFECTED_CODE = 'project_agent_affected';
+
+export interface ProjectAgentWarning {
+  message: string;
+  agentModel: { id: string; name: string } | null;
+  dictation: boolean;
+}
 
 export interface ModelProviderAccessProvider {
   name: string;
@@ -181,8 +213,49 @@ export interface PlatformModelProviderAccess {
   tenants: TenantModelProviderAccess[];
 }
 
+export type ProjectKeyType = 'chat' | 'backend';
+
+export type ProjectTrafficLabel = 'share' | 'backup' | 'off-for-project' | 'not-serving';
+
+export interface ProjectTraffic {
+  share: number;
+  label: ProjectTrafficLabel;
+}
+
+export interface ProjectModelProviderSwitch {
+  name: string;
+  baseFormat: BaseFormatId | null;
+  enabled: boolean;
+}
+
+export interface ProjectModelProvider extends ProjectModelProviderSwitch, ProjectTraffic {
+  weight: number;
+  status: ModelProviderStatus;
+}
+
+export interface ProjectModelProviderSide {
+  newProvidersOn: boolean;
+  providers: ProjectModelProvider[];
+}
+
+export interface ProjectModelProviders {
+  bifrostReachable: boolean;
+  chat: ProjectModelProviderSide;
+  backend: ProjectModelProviderSide;
+}
+
+export interface SavedProjectModelProviders extends ProjectModelProviders {
+  appFormatsLost: BaseFormatId[];
+}
+
+const projectModelProvidersKey = (projectId: string) => ['projects', projectId, 'model-providers'] as const;
+
 const tenantModelProvidersKey = ['model-providers'] as const;
+const projectsOffPrefix = ['model-providers', 'off-in-projects'] as const;
+const projectsOffKey = (name: string, baseFormat: BaseFormatId | null, keyType: ProjectKeyType) =>
+  [...projectsOffPrefix, name, baseFormat, keyType] as const;
 const reachableModelsKey = ['model-providers', 'reachable-models'] as const;
+const projectReachableModelsKey = (projectId: string) => [...reachableModelsKey, projectId] as const;
 const creationRulesKey = ['model-providers', 'creation-rules'] as const;
 const platformModelProvidersKey = ['platform-model-providers'] as const;
 const platformCreationRulesKey = ['platform-model-providers', 'creation-rules'] as const;
@@ -226,10 +299,58 @@ export function useSaveBaseFormat() {
   }));
 }
 
-export function useReachableModels() {
+export function useProjectsOff(
+  provider: () => { name: string; baseFormat: BaseFormatId | null; keyType: ProjectKeyType },
+  enabled: () => boolean
+) {
+  return createAppQuery(() => {
+    const { name, baseFormat, keyType } = provider();
+    const query = new URLSearchParams({ side: keyType, ...(baseFormat ? { baseFormat } : {}) });
+    return {
+      queryKey: projectsOffKey(name, baseFormat, keyType),
+      queryFn: () =>
+        api.get<{ projects: ProjectRef[] }>(`/model-providers/${encodeURIComponent(name)}/off-in-projects?${query}`),
+      enabled: enabled(),
+    };
+  });
+}
+
+export function useProjectModelProviders(projectId: () => string, enabled: () => boolean) {
   return createAppQuery(() => ({
-    queryKey: reachableModelsKey,
-    queryFn: () => api.get<string[]>('/model-providers/reachable-models'),
+    queryKey: projectModelProvidersKey(projectId()),
+    queryFn: () => api.get<ProjectModelProviders>(`/projects/${projectId()}/model-providers`),
+    enabled: enabled(),
+  }));
+}
+
+export function useSaveProjectModelProviders() {
+  const qc = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (vars: {
+      projectId: string;
+      keyType: ProjectKeyType;
+      providers: ProjectModelProviderSwitch[];
+      newProvidersOn?: boolean;
+      acknowledgeAgentWarning: boolean;
+    }) =>
+      api.put<SavedProjectModelProviders>(`/projects/${vars.projectId}/model-providers/${vars.keyType}`, {
+        providers: vars.providers,
+        newProvidersOn: vars.newProvidersOn,
+        acknowledgeAgentWarning: vars.acknowledgeAgentWarning,
+      }),
+    onSuccess: (view: SavedProjectModelProviders, vars) => {
+      qc.setQueryData(projectModelProvidersKey(vars.projectId), view);
+      void qc.invalidateQueries({ queryKey: projectReachableModelsKey(vars.projectId) });
+      void qc.invalidateQueries({ queryKey: tenantModelProvidersKey, exact: true });
+      void qc.invalidateQueries({ queryKey: projectsOffPrefix });
+    },
+  }));
+}
+
+export function useProjectReachableModels(projectId: () => string) {
+  return createAppQuery(() => ({
+    queryKey: projectReachableModelsKey(projectId()),
+    queryFn: () => api.get<string[]>(`/projects/${projectId()}/model-providers/reachable-models`),
   }));
 }
 
@@ -324,7 +445,7 @@ export function useCreateModelProvider(scope: ModelProviderScope = 'tenant') {
   const applyView = useApplyView(scope);
   return createMutation(() => ({
     mutationFn: (provider: NewCustomModelProvider) =>
-      api.post<TenantModelProviders | PlatformModelProviders>(SCOPE_PATH[scope], provider),
+      api.post<CreatedTenantModelProvider | PlatformModelProviders>(SCOPE_PATH[scope], provider),
     onSuccess: applyView,
   }));
 }

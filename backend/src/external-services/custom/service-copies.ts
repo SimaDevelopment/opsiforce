@@ -4,6 +4,7 @@ import { basename, join, relative, resolve } from 'node:path';
 import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { sdkVersion } from '@opsiforce/external-service-sdk';
+import { serviceModes } from '@opsiforce/external-service-sdk/platform';
 import { manifestFileName, readServiceFolder } from '@opsiforce/external-service-sdk/service-folder';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../../../db';
@@ -20,14 +21,7 @@ import {
 import { GitService, type CommittedFile } from '../../git/git.service';
 import { importsRootPath } from '../../project/project-import.types';
 import { scanKeyLike } from '../../store/gate';
-import {
-  acceptsSdk,
-  BUILT_ON_SDK_1,
-  isBuiltOnSdk1,
-  PACKAGE_FILE,
-  SERVICE_APP_FOLDER,
-  vendoredSdkVersion,
-} from '../registry/published-service-files';
+import { acceptsSdk, PACKAGE_FILE, SERVICE_APP_FOLDER, vendoredSdkVersion } from '../registry/published-service-files';
 import { CustomServiceRefusal } from './custom-service-refusal';
 import { CustomServiceRepository, type CustomServiceRow } from './custom-service.repository';
 import { CustomServices, type CustomServiceCreator } from './custom-services.service';
@@ -77,6 +71,7 @@ export class ServiceCopies {
       stamp: {
         ...exportStampOf(this.config, SERVICE_EXPORT_FORMAT_VERSION),
         sdkVersion: vendoredSdkVersion(packageJsonOf(files)),
+        mode: service.mode,
       },
       service: { name: service.name, slug: service.slug },
     };
@@ -93,10 +88,14 @@ export class ServiceCopies {
 
   async duplicate(creator: CustomServiceCreator, id: string, request: ServiceCopyRequest): Promise<ServiceCopy> {
     const { service, files } = await this.committedApp(creator.tenantId, id);
-    const copy = await this.services.create(creator, request, {
-      files,
-      commitMessage: `Copied from ${service.name}`,
-    });
+    const copy = await this.services.create(
+      creator,
+      { ...request, mode: service.mode },
+      {
+        files,
+        commitMessage: `Copied from ${service.name}`,
+      }
+    );
     return { service: copy, warnings: [] };
   }
 
@@ -118,6 +117,7 @@ export class ServiceCopies {
       const named = {
         name: givenOr(request.name, manifest.service.name, 'name'),
         slug: givenOr(request.slug, manifest.service.slug, 'slug'),
+        mode: manifest.stamp.mode ?? 'shared',
       };
       const service = await this.services
         .create(creator, named, {
@@ -181,9 +181,8 @@ function givenOr(value: unknown, fallback: string, field: 'name' | 'slug'): stri
 }
 
 async function warningsFor(appDir: string, files: CommittedFile[]): Promise<string[]> {
-  const { json, check } = await readServiceFolder(appDir);
+  const { check } = await readServiceFolder(appDir);
   const vendored = vendoredSdkVersion(packageJsonOf(files));
-  if (isBuiltOnSdk1(json, vendored)) return [`${BUILT_ON_SDK_1}; Publish refuses it until then`];
   const warnings: string[] = [];
   if (!check.ok) {
     const first = check.problems.find((problem) => problem.severity === 'error');
@@ -230,6 +229,10 @@ function assertServiceManifest(parsed: unknown): ServiceExportManifest {
 
   if (typeof manifest.service?.name !== 'string' || typeof manifest.service.slug !== 'string') {
     throw notAServiceExport(`${EXPORT_MANIFEST_FILE} is malformed`);
+  }
+  const mode = manifest.stamp?.mode;
+  if (mode !== undefined && !(serviceModes as readonly unknown[]).includes(mode)) {
+    throw notAServiceExport(`${EXPORT_MANIFEST_FILE} names a Service mode that is neither shared nor personal`);
   }
   return manifest as ServiceExportManifest;
 }

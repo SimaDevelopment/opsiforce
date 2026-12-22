@@ -4,7 +4,7 @@ import { usePermissions } from '~/api/permissions';
 import {
   useDeleteWorkspace,
   useUpdateWorkspace,
-  useWorkspace,
+  useWorkspaceDetail,
   useWorkspaceMembers,
   useWorkspaceProjects,
 } from '~/api/workspaces';
@@ -27,7 +27,7 @@ export function WorkspaceSettings(props: {
   const canManage = () => hasPermission('can_manage_workspaces');
 
   const workspaceId = () => props.workspaceId;
-  const workspace = useWorkspace(workspaceId);
+  const workspace = useWorkspaceDetail(workspaceId);
   const members = useWorkspaceMembers(() => (props.open ? props.workspaceId : null));
   const projectsInWorkspace = useWorkspaceProjects(() => (props.open ? props.workspaceId : null));
 

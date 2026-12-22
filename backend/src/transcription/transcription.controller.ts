@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   Controller,
+  HttpException,
+  HttpStatus,
   Param,
   PayloadTooLargeException,
   Post,
@@ -20,6 +22,7 @@ import {
   type TranscriptionLanguage,
 } from './transcription.constants';
 import { BifrostService } from '../bifrost/bifrost.service';
+import { BudgetChecks } from '../budgets/budget-checks.service';
 import { ProjectService } from '../project/project.service';
 import { ProjectEnvironmentService } from '../project-environment/project-environment.service';
 import { UserService } from '../user/user.service';
@@ -43,7 +46,8 @@ export class TranscriptionController {
     private readonly bifrostService: BifrostService,
     private readonly projectService: ProjectService,
     private readonly projectEnvironmentService: ProjectEnvironmentService,
-    private readonly userService: UserService
+    private readonly userService: UserService,
+    private readonly budgetChecks: BudgetChecks
   ) {}
 
   @Post(':projectId/transcription')
@@ -54,15 +58,8 @@ export class TranscriptionController {
     @CurrentUser() user: UserContext,
     @Req() req: MultipartRequest
   ): Promise<{ text: string }> {
-    const dbUser = await this.userService.getOrCreateUser(
-      { keycloakId: user.userId, email: user.email ?? undefined, displayName: user.displayName ?? undefined },
-      tenant.tenantId
-    );
-    await this.projectService.findOneForUser({
-      projectId,
-      tenantId: tenant.tenantId,
-      userId: dbUser.id,
-    });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    await this.projectService.findOneForUser(projectId, viewer);
 
     const env = await this.projectEnvironmentService.findRequestedForProject(projectId, environmentId);
     const projectEnvironmentId = env?.id;
@@ -85,13 +82,20 @@ export class TranscriptionController {
       throw new ServiceUnavailableException('Transcription is not available');
     }
 
-    const text = await this.transcriptionService.transcribe({
-      keyToken,
-      audio: audio.buffer,
-      mimeType: audio.mimeType,
-      extension: audio.extension,
-      language,
-    });
+    const text = await this.transcriptionService
+      .transcribe({
+        keyToken,
+        audio: audio.buffer,
+        mimeType: audio.mimeType,
+        extension: audio.extension,
+        language,
+      })
+      .catch(async (err: unknown) => {
+        if (err instanceof HttpException && err.getStatus() === HttpStatus.PAYMENT_REQUIRED) {
+          await this.budgetChecks.checkAfterRefusal(projectId);
+        }
+        throw err;
+      });
     return { text };
   }
 

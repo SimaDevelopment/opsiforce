@@ -30,6 +30,7 @@ export const makePermissionGroup = <
         query: LocationQuery,
         success: Location.response(Schema.Array(Permission.Request)),
       })
+        .middleware(locationMiddleware)
         .annotateMerge(locationQueryOpenApi)
         .annotateMerge(
           OpenApi.annotations({
@@ -41,15 +42,21 @@ export const makePermissionGroup = <
     )
     .add(
       HttpApiEndpoint.get("permission.saved.list", "/api/permission/saved", {
-        query: Schema.Struct({ projectID: Project.ID.pipe(Schema.optional) }),
-        success: Schema.Struct({ data: Schema.Array(PermissionSaved.Info) }),
-      }).annotateMerge(
-        OpenApi.annotations({
-          identifier: "permission.saved.list",
-          summary: "List saved permissions",
-          description: "Retrieve saved permissions, optionally filtered by project.",
+        query: Schema.Struct({
+          projectID: Project.ID.pipe(Schema.optional).annotateKey({
+            description: "Project whose saved permissions to list. Defaults to the project of the requested location.",
+          }),
         }),
-      ),
+        success: Schema.Struct({ data: Schema.Array(PermissionSaved.Info) }),
+      })
+        .middleware(locationMiddleware)
+        .annotateMerge(
+          OpenApi.annotations({
+            identifier: "permission.saved.list",
+            summary: "List saved permissions",
+            description: "Retrieve saved permissions, optionally filtered by project.",
+          }),
+        ),
     )
     .add(
       HttpApiEndpoint.patch("permission.saved.update", "/api/permission/saved/:id", {
@@ -81,8 +88,6 @@ export const makePermissionGroup = <
         }),
       ),
     )
-    // Effect applies group middleware only to endpoints already added; session endpoints use session placement below.
-    .middleware(locationMiddleware)
     .add(
       HttpApiEndpoint.post("session.permission.create", "/api/session/:sessionID/permission", {
         params: { sessionID: Session.ID },

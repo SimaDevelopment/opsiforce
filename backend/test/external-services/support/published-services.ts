@@ -125,9 +125,9 @@ export async function publishCustomService(
   app: NestFastifyApplication,
   admin: PersonFixture,
   storageRoot: string,
-  options: { slug: string; name?: string; manifest?: unknown }
+  options: { slug: string; name?: string; manifest?: unknown; mode?: 'shared' | 'personal' }
 ): Promise<PublishedService> {
-  const created = await createCustomService(app, admin, options.name ?? 'Boards', options.slug);
+  const created = await createCustomService(app, admin, options.name ?? 'Boards', options.slug, options.mode);
   const environmentId = await productionEnvironmentOf(admin.tenant.tenantId);
   const environment = await addServiceEnvironment(app, created.builderChatId, admin.tenant.tenantId, environmentId);
   await writeServiceFiles(storageRoot, environment.directory, options.manifest ?? BOARDS_MANIFEST);

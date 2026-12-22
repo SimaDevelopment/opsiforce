@@ -1,5 +1,7 @@
 import { Show } from 'solid-js';
 import {
+  Archive,
+  ArchiveRestore,
   Calendar,
   Check,
   EllipsisVertical,
@@ -23,6 +25,8 @@ import { Button } from '~/components/ui/button';
 import { EnvStatusDot } from './env-status-dot';
 import { EnvAppLinkButtons } from './env-app-link-buttons';
 import type { ProjectEnvironment } from '~/api/environments';
+import type { PublishBackup } from '~/api/publish';
+import { formatBackupMoment } from './publish-backup-label';
 
 export interface EnvManageRowProps {
   environment: ProjectEnvironment;
@@ -38,6 +42,7 @@ export interface EnvManageRowProps {
   canEditAppDetails: boolean;
   customDomainsOffered: boolean;
   restarting: boolean;
+  backup: PublishBackup | null;
   onAuth: () => void;
   onSchedules: () => void;
   onRestart: () => void;
@@ -47,6 +52,8 @@ export interface EnvManageRowProps {
   onVariables: () => void;
   onEditUrl: () => void;
   onDomains: () => void;
+  onRestoreBackup: () => void;
+  onDeleteBackup: () => void;
 }
 
 export function EnvManageRow(props: EnvManageRowProps) {
@@ -57,6 +64,10 @@ export function EnvManageRow(props: EnvManageRowProps) {
   const showPublish = () => props.canPublish && !isDevelopment() && props.hasApp;
   const canEditUrl = () => props.canEditAppDetails && env().hasApp;
   const showDomains = () => props.customDomainsOffered && env().hasApp && env().publicUrl !== null;
+
+  const publishLabel = () => (env().deployedCommitSha !== null ? 'Publish update' : 'Publish');
+
+  const manageableBackup = () => (props.canPublish ? props.backup : null);
 
   const appRunning = () => (isDevelopment() ? props.hasApp : env().deployedCommitSha !== null);
 
@@ -76,7 +87,7 @@ export function EnvManageRow(props: EnvManageRowProps) {
     >
       <span class="flex min-w-0 items-center gap-1.5">
         <Check class={cn('h-3.5 w-3.5 shrink-0 text-primary', !props.active && 'invisible')} />
-        <span class="truncate text-xs font-semibold text-foreground" title={env().name}>
+        <span class="min-w-0 break-words text-xs font-semibold text-foreground" title={env().name}>
           {env().name}
         </span>
       </span>
@@ -94,14 +105,29 @@ export function EnvManageRow(props: EnvManageRowProps) {
           )}
         </Show>
       </span>
-      <div class="flex min-w-0 items-center gap-2">
-        <EnvStatusDot status={env().status} withLabel />
+      <div class="flex flex-col gap-0.5">
+        <span class="flex min-w-0 items-center gap-2">
+          <EnvStatusDot status={env().status} withLabel />
+        </span>
+        <Show when={props.backup}>
+          {(backup) => (
+            <span class="whitespace-nowrap text-[0.6875rem] text-muted-foreground">
+              Backup from {formatBackupMoment(backup())}
+            </span>
+          )}
+        </Show>
       </div>
       <div class="flex shrink-0 items-center gap-1.5 justify-self-end" onClick={(e) => e.stopPropagation()}>
         <Show when={showPublish()}>
-          <Button size="sm" variant="outline" class="h-7 px-2.5" onClick={() => props.onPublish()}>
+          <Button
+            size="sm"
+            variant="outline"
+            class="h-7 px-2.5"
+            aria-label={publishLabel()}
+            onClick={() => props.onPublish()}
+          >
             <Rocket class="h-3.5 w-3.5" />
-            {env().deployedCommitSha !== null ? 'Publish update' : 'Publish'}
+            <span class="max-sm:hidden">{publishLabel()}</span>
           </Button>
         </Show>
         <DropdownMenu>
@@ -147,6 +173,17 @@ export function EnvManageRow(props: EnvManageRowProps) {
               <KeyRound class="h-3.5 w-3.5 text-muted-foreground" />
               Rotate Gateway Key
             </DropdownMenuItem>
+            <Show when={manageableBackup()}>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => props.onRestoreBackup()}>
+                <ArchiveRestore class="h-3.5 w-3.5 text-muted-foreground" />
+                Restore backup
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => props.onDeleteBackup()}>
+                <Archive class="h-3.5 w-3.5 text-muted-foreground" />
+                Delete backup
+              </DropdownMenuItem>
+            </Show>
             <Show when={canDeleteEnv()}>
               <DropdownMenuSeparator />
               <DropdownMenuItem

@@ -19,8 +19,8 @@ kind: explanation
 
 ### The skill and the convention
 
-- One shared skill, `document-generation`, covers all four formats; it opens with the inventory of what is preinstalled and an instruction never to install any of it, then carries the recipes and a few taste defaults (Liberation body font, one-inch margins, a title slide first).
-- Each Agent's `agent.md` carries two lines in its file-handling section: save deliverables under `/workspace/generated_files/`, and load `document-generation` for any docx, pptx, xlsx or pdf deliverable.
+- One shared skill, `document-generation`, covers all four formats; it opens with the inventory of what is preinstalled and an instruction never to install any of it, then gives each format's essentials and a few taste defaults (Liberation fonts, a title slide first).
+- No prompt names the skill: its description triggers it for any docx, pptx, xlsx or pdf deliverable, and the `platform` skill says where every deliverable goes.
 - Deliverables go into `/workspace/generated_files/`, created on first write, which [Files](../projects/files.md) surfaces as [Generated files](../../GLOSSARY.md) and chat renders as file cards; the save-and-link convention is the only signal ([File Downloads](../projects/file-downloads.md)).
 - Revisions default to versioned filenames (`report.docx`, then `report_v2.docx`), so a link already in the transcript keeps pointing at the document it announced; the Agent overwrites only when asked to fix that file.
 - The libraries live in the image, so the capability reached existing workspaces through an empty `requiresPodRecreate` migration alongside the image-version bump, while the skill and prompt travelled as agent-owned files ([Agent Updates](agent-updates.md)).
@@ -34,8 +34,8 @@ kind: explanation
 ## Code
 
 - `docker/Dockerfile.agent` — the baked libraries, fonts and toolchains.
-- `agent-config/skills/document-generation/SKILL.md` — the recipes, inventory and conventions.
-- `agent-config/agents/app-builder/agent.md` — the two pointer lines.
+- `agent-config/skills/document-generation/SKILL.md` — the inventory, each format's essentials and the conventions.
+- `agent-config/skills/platform/SKILL.md` — where every deliverable goes and how it is linked.
 
 ## Related
 

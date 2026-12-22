@@ -42,12 +42,7 @@ import {
   writeServiceFiles,
   type PublishedService,
 } from './support/published-services';
-import {
-  environmentStateFile,
-  startSdk2ServicePod,
-  type Sdk2PodHandlers,
-  type Sdk2ServicePod,
-} from './support/sdk2-service-pod';
+import { environmentStateFile, startServicePod, type PodHandlers, type ServicePod } from './support/service-pod';
 import {
   builderLane,
   createTestProject,
@@ -95,7 +90,7 @@ describe("the External Service Builder's test lane", () => {
   let podPort: number;
   let admin: PersonFixture;
   let gatewayUrl: string;
-  let pods: Sdk2ServicePod[];
+  let pods: ServicePod[];
 
   beforeAll(async () => {
     await ensureExternalServiceBuilder();
@@ -127,9 +122,9 @@ describe("the External Service Builder's test lane", () => {
   async function podWith(
     key: string,
     manifest: unknown,
-    options: { stateFile?: string; handlers?: Sdk2PodHandlers } = {}
-  ): Promise<Sdk2ServicePod> {
-    const pod = await startSdk2ServicePod({ manifest, gatewayKey: key, gatewayUrl, port: podPort, ...options });
+    options: { stateFile?: string; handlers?: PodHandlers } = {}
+  ): Promise<ServicePod> {
+    const pod = await startServicePod({ manifest, gatewayKey: key, gatewayUrl, port: podPort, ...options });
     pods.push(pod);
     return pod;
   }

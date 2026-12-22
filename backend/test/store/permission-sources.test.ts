@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PERMISSIONS } from '../../src/permission/permission.constants';
+import { PERMISSIONS, RESTRICTIONS } from '../../src/permission/permission.constants';
 
 const STORE_PERMISSIONS = ['can_manage_skills', 'can_manage_agents'] as const;
 
@@ -27,5 +27,23 @@ describe('the two store permissions', () => {
 
   it.each(STORE_PERMISSIONS)('%s is in the Pulumi admin bundle', (permission) => {
     expect(listBetween(pulumiPermissions, 'OPSIFORCE_ADMIN_GROUP_PERMISSIONS')).toContain(`opsiforce_${permission}`);
+  });
+});
+
+describe('the Restrictions', () => {
+  it('are the Pulumi restriction list, role for role', () => {
+    expect(listBetween(pulumiPermissions, 'OPSIFORCE_RESTRICTIONS')).toEqual(
+      RESTRICTIONS.map((restriction) => `opsiforce_${restriction}`)
+    );
+  });
+
+  it.each(RESTRICTIONS)('%s is in no Pulumi permission list or bundle', (restriction) => {
+    for (const list of [
+      'OPSIFORCE_ALL_PERMISSIONS',
+      'OPSIFORCE_ADMIN_GROUP_PERMISSIONS',
+      'OPSIFORCE_PLATFORM_ADMIN_GROUP_PERMISSIONS',
+    ]) {
+      expect(listBetween(pulumiPermissions, list)).not.toContain(`opsiforce_${restriction}`);
+    }
   });
 });

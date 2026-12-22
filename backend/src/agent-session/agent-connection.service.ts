@@ -149,7 +149,11 @@ export class AgentConnectionService {
       }
       const session =
         adopted ??
-        (await this.pod.createSession(ready.id, await this.agentSlug(ready.id), { signal: deadline.signal() }));
+        (await this.pod.createSession(
+          ready.id,
+          { agent: await this.agentSlug(ready.id) },
+          { signal: deadline.signal() }
+        ));
       if (adopted) await this.pinAgent(ready, adopted, deadline);
       if (!adopted) {
         const message = `${scope}: created session ${session.id} because the runtime reported no root session (previously ${current.sessionId ?? 'none'})`;

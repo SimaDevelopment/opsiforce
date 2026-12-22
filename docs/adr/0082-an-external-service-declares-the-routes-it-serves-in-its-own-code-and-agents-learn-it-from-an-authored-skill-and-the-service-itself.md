@@ -32,5 +32,5 @@ An External Service passes an outside system's own API to its callers ([ADR-0046
 - An Agent makes one call to `/.well-known/opsiforce` before planning work with a service in a chat.
 - A builder writes the route table, its policies and the Service skill, and a human approves all three before Publish.
 - The service page and the Publish review depend on the service's copies running to show routes; the Default environment's copy never sleeps ([ADR-0083](0083-a-custom-external-services-default-environment-never-sleeps-its-state-lives-in-that-environments-workspace-and-is-copied-on-a-switch-and-its-webhook-url-belongs-to-the-service.md)).
-- The shape of `/.well-known/opsiforce` is a contract between the SDK and the platform and changes only with an SDK major.
+- The shape of `/.well-known/opsiforce` is a contract between the SDK and the platform: an SDK minor only adds optional keys, which readers ignore when they do not know them, and anything that removes, renames or changes the meaning of a key waits for an SDK major ([ADR-0081](0081-a-custom-external-service-carries-its-own-copy-of-the-sdk-and-upgrades-it-only-when-asked.md)).
 - Deleting a service removes its skill from every Agent that carried it.

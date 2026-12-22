@@ -52,6 +52,12 @@ function parseIntOrNull(env: string | undefined): number | null {
   return parsed;
 }
 
+function parseNonNegativeNumberOrNull(env: string | undefined): number | null {
+  if (env === undefined || env.trim() === '') return null;
+  const parsed = Number(env);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
 const platformVersion = JSON.parse(readFileSync(join(process.cwd(), 'platform-version.json'), 'utf8'))
   .version as string;
 
@@ -104,6 +110,9 @@ export const configuration = () => {
     proxyControlToken: process.env.PROXY_CONTROL_TOKEN || 'opsiforce-local-proxy-token',
     appAuthForwardingSigningKey: process.env.APP_AUTH_FORWARDING_SIGNING_KEY ?? '',
     openaiApiKey: process.env.OPENAI_API_KEY || '',
+    exaApiKey: process.env.EXA_API_KEY || '',
+    exaMcpUrl: process.env.EXA_MCP_URL || 'https://mcp.exa.ai/mcp',
+    webSearchPricePer1000Usd: parseNonNegativeNumberOrNull(process.env.WEB_SEARCH_PRICE_PER_1000_USD) ?? 7,
     anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
     storageMountPath: process.env.STORAGE_MOUNT_PATH || '/workspace-data',
     storageClaimBytes: parseQuantityEnv(process.env.STORAGE_CLAIM_SIZE),
@@ -139,6 +148,7 @@ export const configuration = () => {
     mailgunWebhookSigningKey: process.env.MAILGUN_WEBHOOK_SIGNING_KEY || '',
     mailgunSender: process.env.MAILGUN_SENDER || '',
     mailgunUrl: process.env.MAILGUN_URL || '',
+    mailgunTimeoutMs: parseInt(process.env.MAILGUN_TIMEOUT_MS || '30000', 10),
     whapiApiUrl: process.env.WHAPI_API_URL || 'https://gate.whapi.cloud',
     opsiforcePublicUrl: process.env.OPSIFORCE_PUBLIC_URL || '',
     externalServicesEncryptionKey: process.env.EXTERNAL_SERVICES_ENCRYPTION_KEY || '',

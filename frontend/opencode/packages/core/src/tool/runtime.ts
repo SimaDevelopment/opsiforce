@@ -1,50 +1,57 @@
-import type { ToolDefinition } from "@opencode/ai"
-import { emptyInputJsonSchema } from "@opencode/ai/tool"
+import { ToolFailure, type ToolDefinition } from "@opencode/ai/effect"
+import { emptyInputJsonSchema } from "@opencode/ai/route"
+import { isRecord } from "@opencode/util/record"
 import { Tool } from "@opencode/schema/tool"
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from "@standard-schema/spec"
-import { Cache, Effect, JsonPointer, JsonSchema, Schema, SchemaIssue, SchemaRepresentation } from "effect"
+import { Effect, JsonPointer, JsonSchema, Result, Schema, SchemaIssue, SchemaRepresentation } from "effect"
 import { $ZodType, toJSONSchema } from "zod/v4/core"
+import { Permission } from "../permission.js"
 
 const formatEffectIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
-const jsonSchemas = Effect.runSync(
-  Cache.make<JsonSchema.JsonSchema, Schema.Codec<unknown> | undefined>({
-    capacity: 100,
-    lookup: (schema) =>
-      Effect.try({
-        try: () => jsonSchema(schema),
-        catch: () => undefined,
-      }).pipe(Effect.orElseSucceed(() => undefined)),
-  }),
-)
+// Codecs for raw JSON Schema inputs (mostly MCP tools), built once per schema object; schemas are not edited after
+// registration. Not an Effect `Cache`: each entry keeps its lookup fiber, which keeps the caller's stack frames and
+// through them the `Effect.fn` closures over its Location's services, so evicted Locations stayed alive.
+const jsonSchemas = new WeakMap<object, Schema.Codec<unknown> | undefined>()
 
-export const definition = (tool: Tool.Info<any, any>): ToolDefinition => ({
-  type: "tool",
-  name: effectiveName(tool),
-  description: tool.description,
-  inputSchema: inputJsonSchema(tool.input),
-  ...(tool.output === undefined ? {} : { outputSchema: outputJsonSchema(tool.output) }),
-})
+export const codecFor = (schema: JsonSchema.JsonSchema) => {
+  if (jsonSchemas.has(schema)) return jsonSchemas.get(schema)
+  const codec = Result.try(() => jsonSchema(schema)).pipe(Result.getOrUndefined)
+  jsonSchemas.set(schema, codec)
+  return codec
+}
+
+const codemodeOverrides = (tool: Tool.Info<any, any>, codemode: boolean) =>
+  codemode && typeof tool.options?.codemode === "object" && tool.options.codemode !== null
+    ? tool.options.codemode
+    : undefined
+
+export const definition = (tool: Tool.Info<any, any>, codemode = false): ToolDefinition => {
+  const overrides = codemodeOverrides(tool, codemode)
+  const output = overrides?.output ?? tool.output
+  return {
+    type: "tool",
+    name: effectiveName(tool),
+    description: overrides?.description ?? tool.description,
+    inputSchema: inputJsonSchema(overrides?.input ?? tool.input),
+    ...(tool.freeform && { freeform: tool.freeform }),
+    ...(output === undefined ? {} : { outputSchema: outputJsonSchema(output) }),
+  }
+}
 
 export const execute = (tool: Tool.Info<any, any>, input: unknown, context: Tool.Context) =>
   Effect.gen(function* () {
-    const decoded = yield* decodeInput(tool, input)
+    const overrides = codemodeOverrides(tool, context.codemode === true)
+    const decoded = yield* decodeInput(tool, overrides?.input ?? tool.input, input)
     // Tool implementations declare `Tool.Error` but plugins can fail with anything at
     // runtime. A foreign typed failure would slip past every `catchTag("Tool.Error")`
     // downstream and leave its call permanently unsettled, so the declared contract is
     // enforced here at the untrusted boundary. Declines tunnel through as defects and
     // interrupts are not errors; neither is touched.
-    const result = yield* tool.execute(decoded, context).pipe(
-      Effect.mapError((error: unknown) =>
-        error instanceof Tool.Error
-          ? error
-          : new Tool.Error({
-              message: error instanceof globalThis.Error ? error.message : String(error),
-            }),
-      ),
-    )
-    if (tool.output === undefined) {
-      if ("output" in result) return yield* Effect.die("Tool result declared output without an output schema")
+    const result = yield* tool.execute(decoded, context).pipe(Effect.mapError(settleError))
+    const outputSchema = overrides?.output ?? tool.output
+    if (outputSchema === undefined) {
+      if ("output" in result) return yield* Effect.die(new Error("Tool result declared output without an output schema"))
       return {
         output: undefined,
         content: normalizeContent(result.content),
@@ -52,7 +59,7 @@ export const execute = (tool: Tool.Info<any, any>, input: unknown, context: Tool
       }
     }
     if (!("output" in result)) return yield* new Tool.Error({ message: "Tool did not return its declared output" })
-    const output = yield* encodeOutput(tool.output, result.output)
+    const output = yield* encodeOutput(outputSchema, result.output)
     return {
       output,
       content: normalizeContent(result.content, output),
@@ -60,9 +67,40 @@ export const execute = (tool: Tool.Info<any, any>, input: unknown, context: Tool
     }
   })
 
-const decodeInput = (tool: Tool.Info<any, any>, value: unknown) =>
+const settleError = (error: unknown): Tool.Error => {
+  const settlement = findSettlement(error)
+  if (settlement) {
+    const message = settlementMessage(settlement)
+    if (error instanceof Tool.Error && error.message === message) return error
+    return new Tool.Error({
+      message,
+      error: settlement,
+      ...(error instanceof Tool.Error && error.metadata !== undefined ? { metadata: error.metadata } : {}),
+    })
+  }
+  if (error instanceof Tool.Error) return error
+  return new Tool.Error({ message: error instanceof globalThis.Error ? error.message : String(error) })
+}
+
+// Built-ins attach their permission failure to a curated Tool.Error. Find the typed settlement through those wrappers
+// so the leaf's generic message cannot replace the policy reason or the user's correction.
+const findSettlement = (error: unknown): Permission.Error | undefined => {
+  if (error instanceof Permission.BlockedError || error instanceof Permission.CorrectedError) return error
+  if (error instanceof Tool.Error) return findSettlement(error.error)
+}
+
+const settlementMessage = (error: Permission.Error) => {
+  switch (error._tag) {
+    case "Permission.BlockedError":
+      return error.message
+    case "Permission.CorrectedError":
+      return error.feedback
+  }
+}
+
+const decodeInput = (tool: Pick<Tool.Info, "name" | "options">, schema: Tool.ValueSchema<any>, value: unknown) =>
   Effect.gen(function* () {
-    const result = yield* validateInput(tool.input, value)
+    const result = yield* validateInput(schema, value)
     if (result.issues)
       return yield* new Tool.Error({ message: formatInputIssues(effectiveName(tool), result.issues, value) })
     return result.value
@@ -74,7 +112,7 @@ const validateInput = (
 ): Effect.Effect<StandardSchemaV1.Result<unknown>> => {
   if (isStandardSchema(schema)) return validateStandard(schema, value)
   return Effect.gen(function* () {
-    const codec = Schema.isSchema(schema) ? schema : yield* Cache.get(jsonSchemas, schema)
+    const codec = Schema.isSchema(schema) ? schema : codecFor(schema)
     if (codec === undefined) return { value }
     return yield* Schema.decodeUnknownEffect(codec)(value, { errors: "all" }).pipe(
       Effect.match({
@@ -133,7 +171,7 @@ const encodeOutput = (schema: Tool.ValueSchema<any>, value: unknown) => {
 }
 
 const isStandardSchema = (schema: Tool.ValueSchema<any>): schema is StandardSchemaV1<any, any> =>
-  typeof schema === "object" && schema !== null && "~standard" in schema
+  (typeof schema === "object" || typeof schema === "function") && schema !== null && "~standard" in schema
 
 const isStandardJSONSchema = (
   schema: StandardSchemaV1<any, any>,
@@ -153,16 +191,28 @@ const validateStandard = (
     }),
   )
 
+// Tool lists are rebuilt on every config change in every Location, so convert each schema once.
+const inputJsonSchemas = new WeakMap<object, JsonSchema.JsonSchema>()
+const outputJsonSchemas = new WeakMap<object, JsonSchema.JsonSchema>()
+
+const cached = (cache: WeakMap<object, JsonSchema.JsonSchema>, schema: object, make: () => JsonSchema.JsonSchema) => {
+  const hit = cache.get(schema)
+  if (hit) return hit
+  const value = make()
+  cache.set(schema, value)
+  return value
+}
+
 const inputJsonSchema = (schema: Tool.ValueSchema<any>): JsonSchema.JsonSchema => {
   if (schema === undefined || schema === null) return {}
-  if (isStandardSchema(schema)) return standardJsonSchema(schema, "input")
+  if (isStandardSchema(schema)) return cached(inputJsonSchemas, schema, () => standardJsonSchema(schema, "input"))
   if (!Schema.isSchema(schema)) return schema
-  return emptyInputJsonSchema(schema) ?? toJsonSchema(schema)
+  return cached(inputJsonSchemas, schema, () => emptyInputJsonSchema(schema) ?? toJsonSchema(schema))
 }
 
 const outputJsonSchema = (schema: Tool.ValueSchema<any>): JsonSchema.JsonSchema => {
-  if (isStandardSchema(schema)) return standardJsonSchema(schema, "output")
-  return Schema.isSchema(schema) ? toJsonSchema(schema) : schema
+  if (isStandardSchema(schema)) return cached(outputJsonSchemas, schema, () => standardJsonSchema(schema, "output"))
+  return Schema.isSchema(schema) ? cached(outputJsonSchemas, schema, () => toJsonSchema(schema)) : schema
 }
 
 const standardJsonSchema = (schema: StandardSchemaV1<any, any>, io: "input" | "output"): JsonSchema.JsonSchema => {
@@ -191,15 +241,26 @@ const flattenAllOf = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(flattenAllOf)
   if (typeof value !== "object" || value === null) return value
 
-  const schema = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, flattenAllOf(item)]))
+  // Effect adds the safe-integer range to every Schema.Int. Drop it so tool schemas don't change and
+  // bust prompt caches.
+  const integer = "type" in value && value.type === "integer"
+  const schema = Object.fromEntries(
+    Object.entries(value)
+      .filter(
+        ([key, item]) =>
+          !integer ||
+          !(
+            (key === "minimum" && item === Number.MIN_SAFE_INTEGER) ||
+            (key === "maximum" && item === Number.MAX_SAFE_INTEGER)
+          ),
+      )
+      .map(([key, item]) => [key, flattenAllOf(item)]),
+  )
   if (!Array.isArray(schema.allOf) || !schema.allOf.every(isRecord) || !canFlattenAllOf(schema.allOf, schema))
     return schema
   const { allOf, ...rest } = schema
   return flattenAllOf({ ...Object.assign({}, ...allOf), ...rest })
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 
 const canFlattenAllOf = (allOf: ReadonlyArray<Record<string, unknown>>, parent: Record<string, unknown>) => {
   const keys = new Set(Object.keys(parent).filter((key) => key !== "allOf"))
@@ -264,7 +325,7 @@ export const normalizeContent = (value: string | ReadonlyArray<Tool.Content> | u
   return [{ type: "text" as const, text: stringify(output) }]
 }
 
-const stringify = (value: unknown) => {
+export const stringify = (value: unknown) => {
   if (typeof value === "string") return value
   try {
     return JSON.stringify(value) ?? String(value)
@@ -273,9 +334,15 @@ const stringify = (value: unknown) => {
   }
 }
 
-export const normalizedName = (tool: Tool.Info) => tool.name.replace(/[^a-zA-Z0-9_-]/g, "_")
+export const normalizedName = (tool: Pick<Tool.Info, "name">) => tool.name.replace(/[^a-zA-Z0-9_-]/g, "_")
 
-export const effectiveName = (tool: Tool.Info) =>
+export const effectiveName = (tool: Pick<Tool.Info, "name" | "options">) =>
   tool.options?.namespace === undefined
     ? normalizedName(tool)
     : `${tool.options.namespace.replaceAll(".", "_")}_${normalizedName(tool)}`
+
+export const defaultCodeMode = (tool: Pick<Tool.Info, "options">) => tool.options?.codemode !== false
+
+/** For `Effect.mapError`: keep a `ToolFailure` as is, wrap anything else with `message`. */
+export const toolFailure = (message: string) => (error: unknown) =>
+  error instanceof ToolFailure ? error : new ToolFailure({ message, error })

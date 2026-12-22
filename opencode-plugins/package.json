@@ -9,7 +9,7 @@
     "ts": "tsc --noEmit"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.1.2",
+    "@opencode/plugin": "2.4.4",
     "@types/node": "22.19.15",
     "typescript": "6.0.3"
   }

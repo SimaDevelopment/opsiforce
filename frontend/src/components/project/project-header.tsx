@@ -4,6 +4,8 @@ import { revealInSidebar } from '~/lib/sidebar-reveal';
 import { useQueryClient } from '@tanstack/solid-query';
 import { usePermissions } from '~/api/permissions';
 import { projectKeys, useProject, useRenameProject } from '~/api/projects';
+import { useCurrentUser } from '~/api/user';
+import { otherCreatorName } from '~/lib/project-creator';
 import { projectTitleOf } from '~/lib/project-title';
 import { useWorkspaces, useWorkspaceFolders } from '~/api/workspaces';
 import { ChevronRight, Code as CodeIcon, Database, Files, MessageSquare, Moon, Sun, Users } from '~/components/icons';
@@ -11,7 +13,11 @@ import { useAppearance } from '~/lib/appearance';
 import { Badge } from '~/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { ProjectActionsMenu } from '~/components/project-actions-menu';
+import { CreatorLabel } from '~/components/project/creation-fact';
 import { EnvironmentsPopover } from '~/components/project/environments/environments-popover';
+import { OwnerOnlyBadge } from '~/components/project/owner-only-badge';
+import { ProjectSchedulesButton } from '~/components/project/project-schedules-button';
+import { ProjectLinkSharePopover } from '~/components/project/project-link-share-popover';
 import type { ProjectStatus } from '~/api/client';
 import type { ProjectEnvironment } from '~/api/environments';
 
@@ -54,6 +60,10 @@ export function ProjectHeader(props: ProjectHeaderProps) {
   const canViewDb = () => hasPermission('can_view_db_tab');
   const projectQuery = useProject(() => props.projectId);
   const project = () => projectQuery.data;
+  const workspaceId = () => {
+    const loaded = project();
+    return loaded ? loaded.workspaceId : props.workspaceId;
+  };
   const appearance = useAppearance();
   // On a phone the tabs live in the bottom bar (ProjectMobileNav); the band
   // keeps the title, the environment and Publish.
@@ -90,6 +100,7 @@ export function ProjectHeader(props: ProjectHeaderProps) {
             </TabsList>
           </Tabs>
         </Show>
+        <OwnerOnlyBadge projectId={props.projectId} />
         <Show when={project()?.importedAgent}>
           {(slug) => (
             <Badge variant="info" class="shrink-0 font-normal">
@@ -104,6 +115,7 @@ export function ProjectHeader(props: ProjectHeaderProps) {
           do with it. */}
       <div class="flex items-center gap-1.5 shrink-0">
         <Show when={project()?.kind === null}>
+          <ProjectSchedulesButton projectId={props.projectId} projectEnvironmentId={props.activeEnvironmentId} />
           <EnvironmentsPopover
             projectId={props.projectId}
             showPublishButton
@@ -127,10 +139,18 @@ export function ProjectHeader(props: ProjectHeaderProps) {
             <Sun class="w-4 h-4" />
           </Show>
         </button>
+        <Show when={project()?.kind === null}>
+          <ProjectLinkSharePopover
+            projectId={props.projectId}
+            workspaceId={workspaceId()}
+            project={project()}
+            activeEnvironmentId={props.activeEnvironmentId}
+          />
+        </Show>
         <ProjectActionsMenu
           projectId={props.projectId}
           status={props.status}
-          workspaceId={props.workspaceId}
+          workspaceId={workspaceId()}
           project={project()}
           activeEnvironmentId={props.activeEnvironmentId}
           onDeleted={props.onDeleted}
@@ -172,6 +192,7 @@ function ProjectTabTrigger(props: {
  */
 export function ProjectTitleLabel(props: { projectId: string; editing?: boolean; onEditDone?: () => void }) {
   const project = useProject(() => props.projectId);
+  const currentUser = useCurrentUser();
   const workspaces = useWorkspaces();
   const workspaceId = () => project.data?.workspaceId ?? '';
   const folders = useWorkspaceFolders(workspaceId);
@@ -233,6 +254,13 @@ export function ProjectTitleLabel(props: { projectId: string; editing?: boolean;
           <span class="last truncate" aria-current="page" title={title()}>
             {title()}
           </span>
+          <Show when={project.data && otherCreatorName(project.data, currentUser.data?.id)}>
+            {(name) => (
+              <span class="hidden min-w-0 shrink-[100000] overflow-hidden md:flex">
+                <CreatorLabel name={name()} class="t-meta t-sub border-l border-[var(--border-default)] pl-2" />
+              </span>
+            )}
+          </Show>
         </nav>
       }
     >

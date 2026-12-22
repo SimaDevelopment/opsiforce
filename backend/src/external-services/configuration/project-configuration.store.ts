@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import type { Field } from '@opsiforce/external-service-sdk';
 import {
   isWellFormedLabels,
   labelsKey,
   reservedProjectConfigurationKeys,
+  valueFieldsOf,
   wellFormedLabelsRule,
   type ValueLabels,
 } from '@opsiforce/external-service-sdk/platform';
@@ -12,15 +14,19 @@ import { externalServiceProjectConfigs } from '../../../db/schema';
 import type { JsonObject } from '../../common/json';
 import { SecretSealer } from '../../sealing/secret-sealer';
 import type { RegisteredService } from '../registry/service-registry';
-import { isPlainValues, resealed, type ConfigurationValues, type SealingPlaceOf } from './configuration-values';
-import { generatedOnCreation, repeatableItemIds, savedFormValues } from './form-save';
-import { withOwnUniqueValues } from './own-unique-values';
-import { GeneratedValueSource, revealedSecrets, type RevealedSecret, type SaveOptions } from './generated-values';
+import {
+  isPlainValues,
+  itemFieldsOf,
+  resealed,
+  type ConfigurationValues,
+  type SealingPlaceOf,
+} from './configuration-values';
+import { revealedSecrets, type RevealedSecret, type SaveOptions } from './generated-values';
 import { InvalidConfigurationError, type ConfigurationIssue } from './invalid-configuration.error';
 import { removedItemsNoticeOf, withoutRemovedItems, type RemovedItems, type RemovedItemsNotice } from './removed-items';
 import { readTolerantly } from './tolerant-read';
 import type { Transaction } from './transaction';
-import { savedKeepingValuesUnique } from './unique-values';
+import { LevelSaves } from './level-saves';
 
 export interface ProjectConfigurationChange {
   previous: ProjectConfiguration | null;
@@ -31,6 +37,11 @@ export interface CascadedProjectConfiguration {
   projectEnvironmentId: string;
   previous: ProjectConfiguration;
   current: ProjectConfiguration;
+}
+
+export interface StoredProjectConfiguration {
+  serviceId: string;
+  values: ConfigurationValues;
 }
 
 export interface CarriedProjectConfiguration {
@@ -73,6 +84,20 @@ function storedLabels(stored: unknown): ValueLabels {
   return labels;
 }
 
+function labelsUnderCurrentKeys(form: readonly Field[], labels: ValueLabels): ValueLabels {
+  const currentKeyOf = new Map(
+    valueFieldsOf(form)
+      .flatMap((field) => (field.type === 'list' ? [field, ...valueFieldsOf(itemFieldsOf(field))] : [field]))
+      .flatMap((field): [string, string][] => (field.was === undefined ? [] : [[field.was, field.key]]))
+  );
+  return Object.fromEntries(
+    Object.entries(labels).map(([storedKey, byValue]) => {
+      const currentKey = currentKeyOf.get(storedKey);
+      return [currentKey !== undefined && !Object.hasOwn(labels, currentKey) ? currentKey : storedKey, byValue];
+    })
+  );
+}
+
 export function projectConfigurationFromStored(
   service: RegisteredService,
   stored: ConfigurationValues | undefined
@@ -82,7 +107,7 @@ export function projectConfigurationFromStored(
     saved: stored !== undefined,
     values: read.values,
     missing: read.missing,
-    labels: storedLabels(stored?.[labelsKey]),
+    labels: labelsUnderCurrentKeys(service.manifest.projectForm ?? [], storedLabels(stored?.[labelsKey])),
   };
 }
 
@@ -110,11 +135,16 @@ function withoutLabelsOf(labels: ValueLabels, ids: ReadonlySet<string>): ValueLa
   );
 }
 
+export interface ProjectSaveOptions extends SaveOptions {
+  admit?: (prepared: ConfigurationValues) => Promise<void>;
+  lockFirst?: (tx: Transaction) => Promise<void>;
+}
+
 @Injectable()
 export class ProjectConfigurationStore {
   constructor(
     private readonly sealer: SecretSealer,
-    private readonly generatedValues: GeneratedValueSource
+    private readonly levelSaves: LevelSaves
   ) {}
 
   async read(service: RegisteredService, projectEnvironmentId: string): Promise<ProjectConfiguration> {
@@ -144,13 +174,15 @@ export class ProjectConfigurationStore {
   async startWith(
     service: RegisteredService,
     projectEnvironmentId: string,
-    start: ProjectConfigurationStart = {}
+    start: ProjectConfigurationStart = {},
+    lockFirst?: (tx: Transaction) => Promise<void>
   ): Promise<void> {
     const reserved = reservedValues(start.labels ?? {});
     const started = { ...start.values, ...reserved } as JsonObject;
     const form = service.manifest.projectForm ?? [];
     const placeOf = projectPlaceOf(service, projectEnvironmentId);
     await db.transaction(async (tx) => {
+      await lockFirst?.(tx);
       const [created] = await tx
         .insert(externalServiceProjectConfigs)
         .values({
@@ -164,18 +196,11 @@ export class ProjectConfigurationStore {
         })
         .returning({ id: externalServiceProjectConfigs.id });
       if (!created) return;
-      await savedKeepingValuesUnique(tx, {
+      await this.levelSaves.started(tx, {
         serviceId: service.id,
+        level: 'project',
         form,
-        holder: 'project',
-        stored: {},
-        prepare: (chosen) =>
-          generatedOnCreation({
-            sealer: this.sealer,
-            form,
-            placeOf,
-            generation: { source: this.generatedValues, fillEmpty: true, chosen },
-          }),
+        placeOf,
         write: (generated) =>
           this.write(tx, service, projectEnvironmentId, { ...generated.values, ...started } as JsonObject),
       });
@@ -194,7 +219,7 @@ export class ProjectConfigurationStore {
     service: RegisteredService,
     projectEnvironmentId: string,
     submitted: unknown,
-    options: SaveOptions = {}
+    options: ProjectSaveOptions = {}
   ): Promise<ProjectConfigurationSave> {
     if (!isPlainValues(submitted)) {
       throw new InvalidConfigurationError([{ pointer: '/', message: 'must be an object of field values' }]);
@@ -206,35 +231,24 @@ export class ProjectConfigurationStore {
     const form = service.manifest.projectForm ?? [];
     const placeOf = projectPlaceOf(service, projectEnvironmentId);
     return db.transaction(async (tx) => {
+      await options.lockFirst?.(tx);
       const stored = await this.storedForUpdate(tx, service, projectEnvironmentId);
       const keptLabels = options.keepLabels && stored ? undefined : labels;
       const reserved = reservedValues(keptLabels ?? storedLabels(stored?.[labelsKey]));
-      const itemIds = repeatableItemIds();
-      const saved = await savedKeepingValuesUnique(tx, {
+      const saved = await this.levelSaves.submitted(tx, {
         serviceId: service.id,
+        level: 'project',
         form,
-        holder: 'project',
-        stored: stored ?? {},
-        prepare: (chosen) => {
-          itemIds.restart();
-          return savedFormValues({
-            sealer: this.sealer,
-            form,
-            stored: stored ?? {},
-            submitted,
-            placeOf,
-            reservedKeys: reservedProjectConfigurationKeys,
-            generation: {
-              source: this.generatedValues,
-              fillEmpty: true,
-              rotate: options.rotate,
-              chosen,
-            },
-            newItemId: itemIds.next,
-          });
+        stored,
+        submitted,
+        placeOf,
+        options: { rotate: options.rotate },
+        reservedKeys: reservedProjectConfigurationKeys,
+        write: async (formValues) => {
+          const prepared = { ...formValues.values, ...reserved } as JsonObject;
+          await options.admit?.(prepared);
+          return this.write(tx, service, projectEnvironmentId, prepared);
         },
-        write: (formValues) =>
-          this.write(tx, service, projectEnvironmentId, { ...formValues.values, ...reserved } as JsonObject),
       });
       return {
         previous: stored ? projectConfigurationFromStored(service, stored) : null,
@@ -304,6 +318,40 @@ export class ProjectConfigurationStore {
     await db.delete(externalServiceProjectConfigs).where(this.rowOf(service, projectEnvironmentId));
   }
 
+  async storedIn(projectEnvironmentId: string): Promise<StoredProjectConfiguration[]> {
+    return db
+      .select({
+        serviceId: externalServiceProjectConfigs.externalServiceId,
+        values: externalServiceProjectConfigs.values,
+      })
+      .from(externalServiceProjectConfigs)
+      .where(eq(externalServiceProjectConfigs.projectEnvironmentId, projectEnvironmentId));
+  }
+
+  async putBack(
+    service: RegisteredService,
+    projectEnvironmentId: string,
+    values: ConfigurationValues,
+    lockFirst?: (tx: Transaction) => Promise<void>
+  ): Promise<ProjectConfigurationChange> {
+    return db.transaction(async (tx) => {
+      await lockFirst?.(tx);
+      const previous = await this.storedForUpdate(tx, service, projectEnvironmentId);
+      await this.levelSaves.putBack(tx, {
+        serviceId: service.id,
+        level: 'project',
+        form: service.manifest.projectForm ?? [],
+        stored: previous,
+        values,
+        write: (saved) => this.write(tx, service, projectEnvironmentId, saved.values as JsonObject),
+      });
+      return {
+        previous: previous ? projectConfigurationFromStored(service, previous) : null,
+        current: projectConfigurationFromStored(service, values),
+      };
+    });
+  }
+
   async configuredServiceIds(projectEnvironmentId: string): Promise<string[]> {
     const rows = await db
       .select({ serviceId: externalServiceProjectConfigs.externalServiceId })
@@ -315,26 +363,25 @@ export class ProjectConfigurationStore {
   async carry(
     service: RegisteredService,
     sourceEnvironmentId: string,
-    targetEnvironmentId: string
+    targetEnvironmentId: string,
+    admit?: (source: ConfigurationValues) => Promise<void>
   ): Promise<CarriedProjectConfiguration | null> {
     return db.transaction(async (tx) => {
       const source = await this.storedForUpdate(tx, service, sourceEnvironmentId);
       if (!source) return null;
+      await admit?.(source);
       const target = await this.storedForUpdate(tx, service, targetEnvironmentId);
       const { [labelsKey]: labels, ...formValues } = source;
       const form = service.manifest.projectForm ?? [];
       const targetPlaceOf = projectPlaceOf(service, targetEnvironmentId);
       const copied = resealed(this.sealer, formValues, projectPlaceOf(service, sourceEnvironmentId), targetPlaceOf);
       const reserved = reservedValues(storedLabels(labels));
-      const saved = await savedKeepingValuesUnique(tx, {
+      const saved = await this.levelSaves.copied(tx, {
         serviceId: service.id,
+        level: 'project',
         form,
-        holder: 'project',
-        stored: target ?? {},
-        prepare: (chosen) =>
-          withOwnUniqueValues(form, copied, target ?? {}, {
-            generate: (field, path) => chosen.get(path) ?? this.generatedValues.next(field.generate),
-          }),
+        stored: target,
+        copied,
         write: (next) => this.write(tx, service, targetEnvironmentId, { ...next.values, ...reserved } as JsonObject),
       });
       const carried = { ...saved.values, ...reserved } as JsonObject;

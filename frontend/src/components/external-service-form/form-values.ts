@@ -91,6 +91,7 @@ function withGeneratedOptional(fields: readonly Field[]): Field[] {
     if (field.type === 'section') return { ...field, fields: withGeneratedOptional(field.fields) };
     if (field.type === 'list') return { ...field, item: withGeneratedOptional(field.item) };
     if ((field.type === 'text' || field.type === 'secret') && field.generate) return { ...field, required: false };
+    if (field.type === 'oauth') return { ...field, required: false };
     return field;
   }) as Field[];
 }

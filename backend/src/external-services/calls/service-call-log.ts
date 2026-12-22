@@ -6,10 +6,12 @@ import { db } from '../../../db';
 import { externalServiceCalls } from '../../../db/schema';
 import { isAdaptedBuiltIn, type AdaptedBuiltIn } from '../built-ins/built-ins-adapter';
 import { ServiceRegistry } from '../registry/service-registry';
-import { knownEnvironments, projectTitles } from './record-owners';
-import { ServiceRecordsHomes, type ServiceCopy } from './service-records-file';
+import { knownEnvironments, peopleNamed, projectTitles } from './record-owners';
+import { isRecordsSlow, ServiceRecordsHomes, type ServiceCopy, type ServiceRecordsHome } from './service-records-file';
 
 export const CALL_LOG_PAGE_SIZE = 25;
+
+export const CALL_LOG_PROJECTS_DEADLINE_MS = 500;
 
 export type CallLogCallerKind = 'call' | 'platform';
 
@@ -44,9 +46,11 @@ export interface CallLogEntry {
   callerKind: CallLogCallerKind;
   projectId: string | null;
   projectTitle: string | null;
+  projectDeleted: boolean;
   projectEnvironmentId: string | null;
   environment: string | null;
   environmentName: string | null;
+  owner: CallLogOwner | null;
   method: string;
   path: string;
   route: string | null;
@@ -59,9 +63,15 @@ export interface CallLogEntry {
   notes: Record<string, unknown>;
 }
 
+export interface CallLogOwner {
+  userId: string;
+  name: string;
+}
+
 export interface CallLogProject {
   projectId: string;
   title: string | null;
+  deleted: boolean;
 }
 
 export interface CallLogPage {
@@ -73,8 +83,13 @@ export interface CallLogPage {
 }
 
 export type CallLogScope =
-  | { tenantId: string; serviceId: string; copy: ServiceCopy }
+  | { tenantId: string; serviceId: string; copy: ServiceCopy; owner?: string }
   | { tenantId: string; serviceId: string; projectEnvironmentId: string };
+
+interface RowScope {
+  projectEnvironmentId?: string;
+  owner?: string;
+}
 
 interface StoredCall {
   id: number | string;
@@ -84,6 +99,7 @@ interface StoredCall {
   project_id: string | null;
   project_environment_id: string | null;
   environment: string | null;
+  owner?: string | null;
   method: string;
   path: string;
   route: string | null;
@@ -96,10 +112,13 @@ interface StoredCall {
   notes: string;
 }
 
-interface StoredPage {
+interface StoredRows {
   rows: StoredCall[];
   hasNewer: boolean;
   hasOlder: boolean;
+}
+
+interface StoredPage extends StoredRows {
   projectIds: string[];
 }
 
@@ -165,12 +184,15 @@ interface Filter {
   values: (string | number)[];
 }
 
-function filtersOf(query: CallLogQuery, projectEnvironmentId: string | undefined, now: number): Filter[] {
+function filtersOf(query: CallLogQuery, scope: RowScope, now: number): Filter[] {
   const retained = new Date(now - callLogRetentionDays * 24 * HOUR_MS).toISOString();
   const since = query.since ? new Date(now - CALL_LOG_TIME_RANGES[query.since] * HOUR_MS).toISOString() : retained;
   return [
     { sql: 'time >= ?', values: [since > retained ? since : retained] },
-    ...(projectEnvironmentId ? [{ sql: 'project_environment_id = ?', values: [projectEnvironmentId] }] : []),
+    ...(scope.projectEnvironmentId
+      ? [{ sql: 'project_environment_id = ?', values: [scope.projectEnvironmentId] }]
+      : []),
+    ...(scope.owner ? [{ sql: 'owner = ?', values: [scope.owner] }] : []),
     ...(query.projectId ? [{ sql: 'project_id = ?', values: [query.projectId] }] : []),
     ...(query.outcome ? [{ sql: 'outcome IN (?, ?)', values: [...outcomesOf(query.outcome)] }] : []),
     { sql: "(caller_kind <> 'platform' OR outcome NOT IN (?, ?))", values: ALLOWED_OUTCOMES },
@@ -210,13 +232,15 @@ async function anyRow(database: Database, filters: Filter[]): Promise<boolean> {
   return (await database.get(`SELECT 1 AS found FROM calls ${clause} LIMIT 1`, ...values)) !== undefined;
 }
 
-async function storedPage(
-  database: Database,
-  query: CallLogQuery,
-  projectEnvironmentId: string | undefined,
-  now: number
-): Promise<StoredPage> {
-  const filters = filtersOf(query, projectEnvironmentId, now);
+const NO_ROWS: StoredRows = { rows: [], hasNewer: false, hasOlder: false };
+
+async function recordsOwners(database: Database): Promise<boolean> {
+  return (await database.get("SELECT 1 AS found FROM pragma_table_info('calls') WHERE name = 'owner'")) !== undefined;
+}
+
+async function storedRows(database: Database, query: CallLogQuery, scope: RowScope, now: number): Promise<StoredRows> {
+  if (scope.owner && !(await recordsOwners(database))) return NO_ROWS;
+  const filters = filtersOf(query, scope, now);
   const goingNewer = query.newer !== undefined;
   const from = query.newer ?? query.older;
   const fromCursor = from ? [cursorFilter(goingNewer ? NEWER_THAN : OLDER_THAN, from)] : [];
@@ -238,16 +262,28 @@ async function storedPage(
   const hasOlder = goingNewer
     ? oldest !== undefined && (await anyRow(database, [...filters, cursorFilter(OLDER_THAN, oldest)]))
     : more;
-  const projectFilters = filtersOf({}, projectEnvironmentId, now);
-  const { clause, values } = where([...projectFilters, { sql: 'project_id IS NOT NULL', values: [] }]);
-  const projectRows = await database.all<{ project_id: string }[]>(
-    `SELECT DISTINCT project_id FROM calls ${clause}`,
-    ...values
-  );
-  return { rows, hasNewer, hasOlder, projectIds: projectRows.map((row) => row.project_id) };
+  return { rows, hasNewer, hasOlder };
 }
 
-const EMPTY_PAGE: StoredPage = { rows: [], hasNewer: false, hasOlder: false, projectIds: [] };
+async function storedProjectIds(database: Database, scope: RowScope, now: number): Promise<string[]> {
+  if (scope.owner && !(await recordsOwners(database))) return [];
+  const { clause, values } = where([
+    { sql: 'calls.project_id = seen.project_id', values: [] },
+    ...filtersOf({}, scope, now),
+  ]);
+  const rows = await database.all<{ project_id: string }[]>(
+    `WITH RECURSIVE seen(project_id) AS (
+       SELECT min(project_id) FROM calls
+       UNION ALL
+       SELECT (SELECT min(project_id) FROM calls WHERE project_id > seen.project_id)
+       FROM seen WHERE seen.project_id IS NOT NULL
+     )
+     SELECT project_id FROM seen
+     WHERE project_id IS NOT NULL AND EXISTS (SELECT 1 FROM calls ${clause})`,
+    ...values
+  );
+  return rows.map((row) => row.project_id);
+}
 
 function tableFilters(
   service: AdaptedBuiltIn,
@@ -305,6 +341,7 @@ async function tableRows(filters: SQL[], order: 'DESC' | 'ASC', limit: number): 
     bytes_out: row.outputBytes ?? 0,
     duration_ms: row.durationMs,
     notes: JSON.stringify(row.notes ?? {}),
+    owner: null,
   }));
 }
 
@@ -374,12 +411,31 @@ export class ServiceCallLog {
         ? scope.copy
         : await this.copyServing(scope.tenantId, scope.serviceId, scope.projectEnvironmentId);
     const home = await this.homes.of(scope.tenantId, scope.serviceId, copy);
-    const projectEnvironmentId = 'projectEnvironmentId' in scope ? scope.projectEnvironmentId : undefined;
+    if (!home) return this.viewOf(scope.tenantId, { ...NO_ROWS, projectIds: [] });
+    const rows: RowScope =
+      'projectEnvironmentId' in scope
+        ? { projectEnvironmentId: scope.projectEnvironmentId }
+        : scope.owner
+          ? { owner: scope.owner }
+          : {};
     const now = Date.now();
-    const stored = home
-      ? await this.homes.read(home, (database) => storedPage(database, query, projectEnvironmentId, now), EMPTY_PAGE)
-      : EMPTY_PAGE;
-    return this.viewOf(scope.tenantId, stored);
+    const stored = await this.homes.read(home, (database) => storedRows(database, query, rows, now), NO_ROWS);
+    const projectIds = rows.projectEnvironmentId ? [] : await this.projectIdsIn(home, rows, now);
+    return this.viewOf(scope.tenantId, { ...stored, projectIds });
+  }
+
+  private async projectIdsIn(home: ServiceRecordsHome, rows: RowScope, now: number): Promise<string[]> {
+    try {
+      return await this.homes.read(
+        home,
+        (database) => storedProjectIds(database, rows, now),
+        [],
+        CALL_LOG_PROJECTS_DEADLINE_MS
+      );
+    } catch (error) {
+      if (isRecordsSlow(error)) return [];
+      throw error;
+    }
   }
 
   private async copyServing(tenantId: string, serviceId: string, projectEnvironmentId: string): Promise<ServiceCopy> {
@@ -394,9 +450,11 @@ export class ServiceCallLog {
     const projectEnvironmentIds = [
       ...new Set(stored.rows.flatMap((row) => (row.project_environment_id ? [row.project_environment_id] : []))),
     ];
-    const [titles, environmentsById] = await Promise.all([
+    const ownerIds = [...new Set(stored.rows.flatMap((row) => (row.owner ? [row.owner] : [])))];
+    const [titles, environmentsById, owners] = await Promise.all([
       projectTitles(tenantId, projectIds),
       knownEnvironments(tenantId, projectEnvironmentIds),
+      peopleNamed(ownerIds),
     ]);
     const newest = stored.rows[0];
     const oldest = stored.rows.at(-1);
@@ -407,11 +465,13 @@ export class ServiceCallLog {
         callerKind: row.caller_kind,
         projectId: row.project_id,
         projectTitle: row.project_id ? (titles.get(row.project_id) ?? null) : null,
+        projectDeleted: row.project_id !== null && !titles.has(row.project_id),
         projectEnvironmentId: row.project_environment_id,
         environment: row.environment,
         environmentName: row.project_environment_id
           ? (environmentsById.get(row.project_environment_id)?.environmentName ?? null)
           : null,
+        owner: row.owner ? { userId: row.owner, name: owners.get(row.owner) ?? 'A former member' } : null,
         method: row.method,
         path: row.path,
         route: row.route,
@@ -424,7 +484,7 @@ export class ServiceCallLog {
         notes: notesOf(row.notes),
       })),
       projects: stored.projectIds
-        .map((projectId) => ({ projectId, title: titles.get(projectId) ?? null }))
+        .map((projectId) => ({ projectId, title: titles.get(projectId) ?? null, deleted: !titles.has(projectId) }))
         .toSorted((a, b) => (a.title ?? '').localeCompare(b.title ?? '')),
       retentionDays: callLogRetentionDays,
       newer: stored.hasNewer && newest ? encodeCursor({ time: newest.time, id: newest.id }) : null,

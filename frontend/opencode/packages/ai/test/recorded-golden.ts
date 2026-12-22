@@ -1,7 +1,7 @@
 import type { HttpRecorder } from "@opencode/http-recorder"
 import { describe } from "bun:test"
 import { Effect } from "effect"
-import type { LanguageModel } from "../src/index.js"
+import type { LanguageModel } from "../src/effect.js"
 import {
   goldenScenarioTags,
   goldenScenarioTitle,
@@ -86,7 +86,6 @@ const runTarget = (target: TargetInput) => {
         () =>
           Effect.gen(function* () {
             yield* runGoldenScenario(input.id, {
-              id: `recorded_${kebab(target.name).replaceAll("-", "_")}_${input.id.replaceAll("-", "_")}`,
               model: target.model,
               prompt: input.prompt,
               maxTokens: input.maxTokens,

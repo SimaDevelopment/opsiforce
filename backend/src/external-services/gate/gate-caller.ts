@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { CallerIdentity } from '@opsiforce/external-service-sdk';
 import { eq } from 'drizzle-orm';
 import { db } from '../../../db';
-import { environments, projectEnvironments, projects, type ProjectKindValue } from '../../../db/schema';
+import { environments, projectEnvironments, projects, tenants, type ProjectKindValue } from '../../../db/schema';
 import { GatewayKeyService } from '../../gateway/gateway-key.service';
 
 export const NO_TENANT_CLAIM = 'no-tenant';
@@ -13,6 +13,7 @@ export function platformCallerOf(tenantId: string | null): CallerIdentity {
 
 export interface GateCaller {
   tenantId: string;
+  tenant: string;
   projectId: string;
   projectTitle: string | null;
   projectKind: ProjectKindValue | null;
@@ -43,10 +44,16 @@ export class GateCallers {
     return caller?.tenantId === tenantId ? caller : null;
   }
 
+  async tenantNameOf(tenantId: string): Promise<string | null> {
+    const [row] = await db.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId));
+    return row?.name ?? null;
+  }
+
   async ofProjectEnvironment(projectEnvironmentId: string): Promise<GateCaller | null> {
     const [row] = await db
       .select({
         tenantId: projects.tenantId,
+        tenant: tenants.name,
         projectId: projects.id,
         projectTitle: projects.title,
         projectKind: projects.kind,
@@ -55,11 +62,13 @@ export class GateCallers {
       })
       .from(projectEnvironments)
       .innerJoin(projects, eq(projects.id, projectEnvironments.projectId))
+      .innerJoin(tenants, eq(tenants.id, projects.tenantId))
       .leftJoin(environments, eq(environments.id, projectEnvironments.environmentId))
       .where(eq(projectEnvironments.id, projectEnvironmentId));
     if (!row?.tenantId) return null;
     return {
       tenantId: row.tenantId,
+      tenant: row.tenant,
       projectId: row.projectId,
       projectTitle: row.projectTitle,
       projectKind: row.projectKind,

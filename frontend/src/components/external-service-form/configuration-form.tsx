@@ -1,6 +1,6 @@
 import { Show, createSignal, type Accessor, type JSX } from 'solid-js';
 import type { Field } from '@opsiforce/external-service-sdk/forms';
-import { ApiError } from '~/api/client';
+import { ApiError, CONFIGURATION_NOT_ALLOWED } from '~/api/client';
 import {
   withRevealed,
   type ConfigurationIssue,
@@ -17,6 +17,7 @@ const INVALID_VALUES_MESSAGE = 'Some values need fixing before they can be saved
 
 interface ConfigurationEditsOptions<View> {
   rotate: (target: RotateTarget) => Promise<View>;
+  forgetConnection?: (fieldKey: string) => Promise<View>;
   retry?: () => Promise<View>;
   discard?: () => Promise<View>;
 }
@@ -28,6 +29,7 @@ export interface ConfigurationEdits<View> {
   rebase: (next: View) => void;
   edited: () => void;
   rotate: (target: RotateTarget) => Promise<void>;
+  forgetConnection: (fieldKey: string) => Promise<void>;
   retry: () => Promise<void>;
   discard: () => Promise<void>;
 }
@@ -60,6 +62,9 @@ export function createConfigurationEdits<View extends { revealed?: readonly Reve
     rebase,
     edited: () => setSaved(null),
     rotate: async (target) => rebase(await options.rotate(target)),
+    forgetConnection: async (fieldKey) => {
+      if (options.forgetConnection) rebase(await options.forgetConnection(fieldKey));
+    },
     retry: () => settlePendingHook(options.retry),
     discard: () => settlePendingHook(options.discard),
   };
@@ -92,6 +97,17 @@ export interface ConfigurationForm {
   submit: () => Promise<void>;
 }
 
+function refusedSettingOf(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.code !== CONFIGURATION_NOT_ALLOWED) return null;
+  return typeof error.details.setting === 'string' ? error.details.setting : null;
+}
+
+function scrollToField(key: string): void {
+  requestAnimationFrame(() =>
+    document.querySelector(`[data-field-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'center' })
+  );
+}
+
 export function useConfigurationForm<View>(options: ConfigurationFormOptions<View>): ConfigurationForm {
   const draft = createFormDraft(options.form, options.initial, options.missing);
   const labels = createLabelBook(options.form, options.labels ?? {});
@@ -120,6 +136,11 @@ export function useConfigurationForm<View>(options: ConfigurationFormOptions<Vie
         draft.showServerIssues(issues as ConfigurationIssue[]);
         setFailure(INVALID_VALUES_MESSAGE);
         return;
+      }
+      const refusedSetting = refusedSettingOf(error);
+      if (refusedSetting) {
+        draft.showServerIssues([{ pointer: `/${refusedSetting}`, message: (error as ApiError).message }]);
+        scrollToField(refusedSetting);
       }
       setFailure((error instanceof Error && error.message) || options.saveFailedMessage);
       return;
@@ -150,6 +171,7 @@ export function ConfigurationFooter(props: {
   hint?: string | null;
   compact?: boolean;
   canSave?: boolean;
+  saveDisabled?: boolean;
   saveLabel?: string;
   cancel?: { label: string; onClick: () => void };
   leading?: JSX.Element;
@@ -157,7 +179,13 @@ export function ConfigurationFooter(props: {
   const textSize = () => (props.compact ? 'text-[0.6875rem]' : 'text-xs');
   const saveButton = () => (
     <Show when={props.canSave ?? true}>
-      <Button size="sm" type="submit" class={props.compact ? 'h-7 text-xs' : undefined} loading={props.saving}>
+      <Button
+        size="sm"
+        type="submit"
+        class={props.compact ? 'h-7 text-xs' : undefined}
+        loading={props.saving}
+        disabled={props.saveDisabled}
+      >
         {props.saveLabel ?? 'Save'}
       </Button>
     </Show>

@@ -1,5 +1,6 @@
 import type { VendorId } from '../linked-accounts/vendor-adapter';
 import type { BaseFormatId, ModelProviderKind } from './base-formats';
+import type { ProjectKeyType } from './project-provider-configs';
 
 export type ModelProviderStatus = 'working' | 'failing' | 'not-signed-in' | 'needs-sign-in' | 'missing' | 'unknown';
 
@@ -15,6 +16,20 @@ export interface TenantModelProviderView {
   status: ModelProviderStatus;
   servedModels?: string[];
   connection?: AzureConnectionView;
+  offInProjects: Record<ProjectKeyType, number>;
+}
+
+export interface ProjectRefView {
+  id: string;
+  title: string | null;
+}
+
+export interface ProjectsOffView {
+  projects: ProjectRefView[];
+}
+
+export interface ProjectStartingOffView extends ProjectRefView {
+  sides: ProjectKeyType[];
 }
 
 export interface TenantModelProvidersView {
@@ -22,6 +37,10 @@ export interface TenantModelProvidersView {
   baseFormats: BaseFormatId[];
   catalogModels: Record<BaseFormatId, string[]>;
   providers: TenantModelProviderView[];
+}
+
+export interface CreatedTenantModelProviderView extends TenantModelProvidersView {
+  startsOffIn: ProjectStartingOffView[];
 }
 
 export type AvailabilityMode = 'every' | 'chosen';
@@ -37,6 +56,51 @@ export interface ModelProviderSwitch {
 export interface SaveBaseFormatDto {
   providers: ModelProviderSwitch[];
   acknowledgeAffectedAgents?: boolean;
+}
+
+export type ProjectTrafficLabel = 'share' | 'backup' | 'off-for-project' | 'not-serving';
+
+export interface ProjectModelProviderView {
+  name: string;
+  baseFormat: BaseFormatId | null;
+  enabled: boolean;
+  weight: number;
+  status: ModelProviderStatus;
+  share: number;
+  label: ProjectTrafficLabel;
+}
+
+export interface ProjectModelProviderSideView {
+  newProvidersOn: boolean;
+  providers: ProjectModelProviderView[];
+}
+
+export interface ProjectModelProvidersView {
+  bifrostReachable: boolean;
+  chat: ProjectModelProviderSideView;
+  backend: ProjectModelProviderSideView;
+}
+
+export interface SavedProjectModelProvidersView extends ProjectModelProvidersView {
+  appFormatsLost: BaseFormatId[];
+}
+
+export interface ProjectModelProviderSwitch {
+  name: string;
+  baseFormat: BaseFormatId | null;
+  enabled: boolean;
+}
+
+export interface SaveProjectModelProvidersDto {
+  providers: ProjectModelProviderSwitch[];
+  newProvidersOn?: boolean;
+  acknowledgeAgentWarning?: boolean;
+}
+
+export interface ProjectSideSave {
+  providers: ProjectModelProviderSwitch[];
+  newProvidersOn: boolean | undefined;
+  acknowledgeAgentWarning: boolean;
 }
 
 export const MIN_WEIGHT = 0;

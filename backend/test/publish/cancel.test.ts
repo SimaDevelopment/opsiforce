@@ -13,10 +13,13 @@ import { ProjectService } from '../../src/project/project.service';
 import { ProjectStatus } from '../../src/project/project.types';
 import { PublishCancellations, PublishCancelledError, unlessCancelled } from '../../src/publish/publish-cancellations';
 import { PublishService } from '../../src/publish/publish.service';
+import { PublishBackups } from '../../src/publish-backup/publish-backups';
 import { PublishStatus } from '../../src/publish/publish.types';
 import { FakeQueue } from '../support/infra-fakes';
 import { createProject, createTenant, type TenantFixture } from '../support/project-fixtures';
 import { createPublicApiTestApp, type PublicApiTestApp } from '../public-api/support/app';
+
+const PUBLISHER = 'a-publisher-of-no-services';
 
 async function moveJobTo(jobId: string, status: PublishStatus) {
   await db.update(projectPublishJobs).set({ status }).where(eq(projectPublishJobs.id, jobId));
@@ -40,9 +43,12 @@ describe('Cancelling a publish', () => {
       app.get(ProjectEnvironmentService),
       app.get(PublicUrlService),
       app.get(ProjectService),
-      { choices: async () => [] } as never,
+      { choices: async () => [], assertCarriable: async () => undefined } as never,
       app.get(ProjectEventsService),
       cancellations,
+      app.get(PublishBackups),
+      { assertRestorable: async () => undefined } as never,
+      { measure: async () => new Map() } as never,
       new FakeQueue() as never
     );
     tenant = await createTenant(app);
@@ -59,7 +65,7 @@ describe('Cancelling a publish', () => {
 
   it('lets the next publish start once a queued one is cancelled', async () => {
     const projectId = await createProject(app, tenant);
-    const queued = await publisher.publish(projectId, tenant.tenantId, { environmentId: production });
+    const queued = await publisher.publish(projectId, tenant.tenantId, { environmentId: production }, PUBLISHER);
 
     const cancelled = await publisher.cancel(projectId, production);
 
@@ -67,14 +73,16 @@ describe('Cancelling a publish', () => {
     expect((await app.get(ProjectEnvironmentService).findById(queued.projectEnvironmentId)).status).toBe(
       ProjectStatus.Failed
     );
-    await expect(publisher.publish(projectId, tenant.tenantId, { environmentId: production })).resolves.toMatchObject({
+    await expect(
+      publisher.publish(projectId, tenant.tenantId, { environmentId: production }, PUBLISHER)
+    ).resolves.toMatchObject({
       status: PublishStatus.Queued,
     });
   });
 
   it('stops a publish that is waiting for its app', async () => {
     const projectId = await createProject(app, tenant);
-    const job = await publisher.publish(projectId, tenant.tenantId, { environmentId: production });
+    const job = await publisher.publish(projectId, tenant.tenantId, { environmentId: production }, PUBLISHER);
     await moveJobTo(job.id, PublishStatus.Migrating);
     const outcome = unlessCancelled(cancellations.begin(job.id), new Promise<boolean>(() => undefined)).catch(
       (err: unknown) => err
@@ -88,7 +96,7 @@ describe('Cancelling a publish', () => {
 
   it('never lets the worker start a publish cancelled while queued', async () => {
     const projectId = await createProject(app, tenant);
-    const job = await publisher.publish(projectId, tenant.tenantId, { environmentId: production });
+    const job = await publisher.publish(projectId, tenant.tenantId, { environmentId: production }, PUBLISHER);
 
     await publisher.cancel(projectId, production);
 
@@ -97,7 +105,7 @@ describe('Cancelling a publish', () => {
 
   it('refuses once the worker has started a publish and before it waits for the app', async () => {
     const projectId = await createProject(app, tenant);
-    const job = await publisher.publish(projectId, tenant.tenantId, { environmentId: production });
+    const job = await publisher.publish(projectId, tenant.tenantId, { environmentId: production }, PUBLISHER);
     await publisher.claim(job.id);
 
     await expect(publisher.cancel(projectId, production)).rejects.toMatchObject({ status: 409 });

@@ -1,0 +1,1 @@
+ALTER TABLE "external_services" ADD COLUMN "records_paused" boolean DEFAULT false NOT NULL;

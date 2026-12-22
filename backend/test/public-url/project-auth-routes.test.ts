@@ -92,7 +92,17 @@ describe('every App Auth route write matches the App by pattern', () => {
   });
 
   it('saving Sign-in provider App Auth', async () => {
-    await service().applyProvider(ENV, { id: '7d1c2c4e-1b8e-4d0a-9a51-2f6a2c0f9d11', scope: 'openid', ...oidc }, false);
+    await service().applyProvider(
+      ENV,
+      {
+        id: '7d1c2c4e-1b8e-4d0a-9a51-2f6a2c0f9d11',
+        scope: 'openid',
+        authorizationParams: {},
+        sessionLifetimeDays: 7,
+        ...oidc,
+      },
+      false
+    );
     expect(writtenRouteRules()).toEqual([CURRENT_RULES]);
   });
 

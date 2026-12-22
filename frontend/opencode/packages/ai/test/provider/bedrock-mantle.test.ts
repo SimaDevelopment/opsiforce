@@ -1,15 +1,16 @@
 import { describe, expect } from "bun:test"
 import { Effect } from "effect"
 import { HttpClientRequest } from "effect/http"
-import { LLM, LLMEvent, LLMRequest, Message, ToolDefinition } from "../../src/index.js"
+import { AI, ai, StreamEvent, Message, ToolDefinition } from "../../src/effect.js"
 import { AmazonBedrockMantle } from "../../src/providers.js"
 import { OpenResponses } from "../../src/protocols/open-responses.js"
-import { compileRequest, LLMClient } from "../../src/route/client.js"
+import { compileRequest } from "../../src/route/client.js"
 import { it } from "../lib/effect.js"
 import { withProcessEnv } from "../lib/env.js"
 import { dynamicResponse, fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
 import { recordedTests } from "../recorded-test.js"
+import { generateResponse } from "../lib/response.js"
 
 const credentials = {
   region: "us-east-2",
@@ -22,12 +23,12 @@ describe("Amazon Bedrock Mantle provider", () => {
     Effect.gen(function* () {
       const provider = AmazonBedrockMantle.configure({ credentials })
       expect(provider.model("openai.gpt-oss-120b").route.transport).toBe(OpenResponses.httpTransport)
-      const chat = yield* compileRequest(LLM.request({ model: provider.chat("openai.gpt-oss-120b"), prompt: "Hi" }))
+      const chat = yield* compileRequest(ai.request({ model: provider.chat("openai.gpt-oss-120b"), prompt: "Hi" }))
       const messages = yield* compileRequest(
-        LLM.request({ model: provider.messages("anthropic.claude-opus-4-8"), prompt: "Hi", cache: "none" }),
+        ai.request({ model: provider.messages("anthropic.claude-opus-4-8"), prompt: "Hi", cache: "none" }),
       )
       const responses = yield* compileRequest(
-        LLM.request({ model: provider.model("openai.gpt-oss-120b"), prompt: "Hi" }),
+        ai.request({ model: provider.model("openai.gpt-oss-120b"), prompt: "Hi" }),
       )
 
       expect(chat).toMatchObject({
@@ -55,13 +56,19 @@ describe("Amazon Bedrock Mantle provider", () => {
     Effect.gen(function* () {
       const settings = { apiKey: "test-key", topP: 0.8 }
       const chat = yield* compileRequest(
-        LLM.request({ model: AmazonBedrockMantle.chatModel("openai.gpt-oss-safeguard-20b", settings), prompt: "Hi" }),
+        ai.request({
+          model: AmazonBedrockMantle.chatModel("openai.gpt-oss-safeguard-20b", settings),
+          prompt: "Hi",
+        }),
       )
       const messages = yield* compileRequest(
-        LLM.request({ model: AmazonBedrockMantle.messagesModel("anthropic.claude-opus-4-8", settings), prompt: "Hi" }),
+        ai.request({
+          model: AmazonBedrockMantle.messagesModel("anthropic.claude-opus-4-8", settings),
+          prompt: "Hi",
+        }),
       )
       const responses = yield* compileRequest(
-        LLM.request({ model: AmazonBedrockMantle.responsesModel("openai.gpt-oss-120b", settings), prompt: "Hi" }),
+        ai.request({ model: AmazonBedrockMantle.responsesModel("openai.gpt-oss-120b", settings), prompt: "Hi" }),
       )
 
       expect(chat.body.top_p).toBe(0.8)
@@ -78,7 +85,7 @@ describe("Amazon Bedrock Mantle provider", () => {
         configured.responses("openai.gpt-oss-120b"),
         configured.messages("anthropic.claude-opus-4-8"),
       ]) {
-        yield* LLMClient.generate(LLM.request({ model: selected, prompt: "Hi" })).pipe(
+        yield* AI.generate(ai.request({ model: selected, prompt: "Hi" })).pipe(
           Effect.provide(
             dynamicResponse((input) =>
               Effect.gen(function* () {
@@ -104,7 +111,7 @@ describe("Amazon Bedrock Mantle provider", () => {
     Effect.gen(function* () {
       const model = AmazonBedrockMantle.configure({ apiKey: "test-key" }).messages("anthropic.claude-opus-4-8")
       const prepared = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model,
           system: "You are concise.",
           messages: [Message.user("Hello")],
@@ -125,7 +132,7 @@ describe("Amazon Bedrock Mantle provider", () => {
     Effect.gen(function* () {
       const seen: Array<string | undefined> = []
       const model = AmazonBedrockMantle.configure({ region: "us-west-1" }).responses("openai.gpt-oss-120b")
-      yield* LLMClient.generate(LLM.request({ model, prompt: "Hi" })).pipe(
+      yield* AI.generate(ai.request({ model, prompt: "Hi" })).pipe(
         Effect.provide(
           dynamicResponse((input) =>
             Effect.gen(function* () {
@@ -158,7 +165,7 @@ describe("Amazon Bedrock Mantle provider", () => {
         apiKey: "test-key",
         baseURL: "https://mantle.test/v1",
       }).chat("openai.gpt-oss-safeguard-20b")
-      yield* LLMClient.generate(LLM.request({ model, prompt: "Hi" })).pipe(
+      yield* AI.generate(ai.request({ model, prompt: "Hi" })).pipe(
         Effect.provide(
           dynamicResponse((input) =>
             Effect.gen(function* () {
@@ -180,7 +187,7 @@ describe("Amazon Bedrock Mantle provider", () => {
     Effect.gen(function* () {
       const model = AmazonBedrockMantle.configure({ apiKey: "test-key" }).responses("openai.gpt-oss-120b")
       const item = { type: "reasoning", id: "msg_95d4d0af4350432a", encrypted_content: "mantle-state" }
-      const response = yield* LLMClient.generate(LLM.request({ model, prompt: "Think." })).pipe(
+      const response = yield* generateResponse(ai.request({ model, prompt: "Think." })).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(
@@ -194,7 +201,7 @@ describe("Amazon Bedrock Mantle provider", () => {
       )
 
       const prepared = yield* compileRequest(
-        LLM.request({ model, messages: [response.message, Message.user("Continue.")] }),
+        ai.request({ model, messages: [response.message, Message.user("Continue.")] }),
       )
 
       expect(response.message.content.find((part) => part.type === "reasoning")?.providerMetadata).toEqual({
@@ -224,14 +231,15 @@ const recorded = recordedTests({
 describe("Amazon Bedrock Mantle recorded", () => {
   recorded.effect("streams text", () =>
     Effect.gen(function* () {
-      const response = yield* LLMClient.generate(
-        LLM.request({
+      const response = yield* generateResponse(
+        ai.request({
           model: AmazonBedrockMantle.configure({
             apiKey: process.env.AWS_BEARER_TOKEN_BEDROCK ?? "fixture",
             region: "us-east-1",
           }).responses("openai.gpt-oss-120b"),
           prompt: "Reply with exactly: hello",
-          generation: { maxTokens: 256, temperature: 0 },
+          maxTokens: 256,
+          temperature: 0,
         }),
       )
 
@@ -272,7 +280,7 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
     () =>
       Effect.gen(function* () {
         const model = mantleMessages("anthropic.claude-opus-4-8")
-        const initial = LLM.request({
+        const initial = ai.request({
           model,
           system: "You are a concise assistant.",
           prompt:
@@ -282,19 +290,20 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
             thinking: { type: "adaptive", display: "summarized" },
             effort: "medium",
           },
-          generation: { maxTokens: 2048 },
+          maxTokens: 2048,
         })
-        const first = yield* LLMClient.generate(initial)
-        expect(first.finishReason.normalized).toBe("tool-calls")
+        const first = yield* generateResponse(initial)
+        expect(first.finish.reason).toBe("tool-calls")
         expect(first.toolCalls).toMatchObject([{ name: "get_weather", input: { city: "Paris" } }])
         expect(first.reasoning.length).toBeGreaterThan(0)
-        expect(first.events.some(LLMEvent.is.toolInputDelta)).toBe(true)
+        expect(first.events.some((event) => event.type === "tool-input-delta")).toBe(true)
         const reasoningPart = first.message.content.find((part) => part.type === "reasoning")
         const signature = (reasoningPart?.providerMetadata?.mantle as { readonly signature?: unknown } | undefined)
           ?.signature
         expect(typeof signature).toBe("string")
 
-        const followUp = LLMRequest.update(initial, {
+        const followUp = {
+          ...initial,
           messages: [
             ...initial.messages,
             first.message,
@@ -303,7 +312,7 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
             ),
             Message.system("Reply in French in one short sentence."),
           ],
-        })
+        }
         const compiled = yield* compileRequest(followUp)
         expect(compiled.body.messages[1]?.content[0]).toEqual({
           type: "thinking",
@@ -317,8 +326,8 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
           ],
         })
 
-        const second = yield* LLMClient.generate(followUp)
-        expect(second.finishReason.normalized).toBe("stop")
+        const second = yield* generateResponse(followUp)
+        expect(second.finish.reason).toBe("stop")
         expect(second.text).toContain("1591")
         expect(second.text).toContain("18")
       }),
@@ -330,20 +339,20 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
     { tags: ["reasoning", "system-update"], metadata: { model: "anthropic.claude-haiku-4-5" } },
     () =>
       Effect.gen(function* () {
-        const request = LLM.request({
+        const request = ai.request({
           model: mantleMessages("anthropic.claude-haiku-4-5"),
           messages: [Message.user("What is 19 multiplied by 23?"), Message.system("Reply with only the integer.")],
           providerOptions: {
             thinking: { type: "enabled", budgetTokens: 1024 },
           },
-          generation: { maxTokens: 2048 },
+          maxTokens: 2048,
         })
         const compiled = yield* compileRequest(request)
         expect(compiled.body.thinking).toEqual({ type: "enabled", budget_tokens: 1024 })
         expect(compiled.body.messages.some((message) => message.role === "system")).toBe(false)
 
-        const response = yield* LLMClient.generate(request)
-        expect(response.finishReason.normalized).toBe("stop")
+        const response = yield* generateResponse(request)
+        expect(response.finish.reason).toBe("stop")
         expect(response.reasoning.length).toBeGreaterThan(0)
         expect(response.text.trim()).toContain("437")
       }),
@@ -356,14 +365,14 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
     () =>
       Effect.gen(function* () {
         const model = mantleMessages("anthropic.claude-opus-5-5")
-        const firstRequest = LLM.request({
+        const firstRequest = ai.request({
           model,
           prompt: "Compute 37 * 43 step by step, then reply with only the integer.",
           providerOptions: {
             thinking: { type: "adaptive", display: "summarized" },
             effort: "high",
           },
-          generation: { maxTokens: 2048 },
+          maxTokens: 2048,
         })
         const firstCompiled = yield* compileRequest(firstRequest)
         expect(firstCompiled.body.thinking).toEqual({
@@ -372,12 +381,12 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
           block_binding: { prefix_mismatch_behavior: "drop_block" },
         })
 
-        const first = yield* LLMClient.generate(firstRequest)
-        expect(first.finishReason.normalized).toBe("stop")
+        const first = yield* generateResponse(firstRequest)
+        expect(first.finish.reason).toBe("stop")
         expect(first.reasoning.length).toBeGreaterThan(0)
         expect(first.text.replaceAll(",", "")).toContain("1591")
 
-        const secondRequest = LLM.request({
+        const secondRequest = ai.request({
           model,
           messages: [
             ...firstRequest.messages,
@@ -389,7 +398,7 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
             thinking: { type: "adaptive", display: "summarized" },
             effort: "low",
           },
-          generation: { maxTokens: 2048 },
+          maxTokens: 2048,
         })
         const secondCompiled = yield* compileRequest(secondRequest)
         expect(secondCompiled.body.output_config).toEqual({ effort: "high" })
@@ -397,8 +406,8 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
           { role: "system", content: [], output_config: { effort: "low" } },
         ])
 
-        const second = yield* LLMClient.generate(secondRequest)
-        expect(second.finishReason.normalized).toBe("stop")
+        const second = yield* generateResponse(secondRequest)
+        expect(second.finish.reason).toBe("stop")
         expect(second.text.replaceAll(",", "")).toContain("1600")
       }),
     120_000,
@@ -409,7 +418,7 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
     { tags: ["reasoning", "effort-update"], metadata: { model: "anthropic.claude-opus-5" } },
     () =>
       Effect.gen(function* () {
-        const request = LLM.request({
+        const request = ai.request({
           model: mantleMessages("anthropic.claude-opus-5"),
           messages: [
             Message.user("What is 12 + 30?"),
@@ -421,14 +430,14 @@ describe("Amazon Bedrock Mantle Messages recorded", () => {
             thinking: { type: "adaptive", display: "summarized" },
             effort: "low",
           },
-          generation: { maxTokens: 1024 },
+          maxTokens: 1024,
         })
         const compiled = yield* compileRequest(request)
         expect(compiled.body.output_config).toEqual({ effort: "low" })
         expect(compiled.body.messages.some((message) => message.role === "system")).toBe(false)
 
-        const response = yield* LLMClient.generate(request)
-        expect(response.finishReason.normalized).toBe("stop")
+        const response = yield* generateResponse(request)
+        expect(response.finish.reason).toBe("stop")
         expect(response.text.trim()).toContain("50")
       }),
     120_000,

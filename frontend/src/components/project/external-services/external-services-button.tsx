@@ -12,7 +12,16 @@ import { ServiceIcon } from '~/components/external-service/service-marks';
 import { OriginBadge } from '~/components/store/store-list';
 import { InfoTip } from '~/components/ui/info-tip';
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover';
-import { AlertTriangle, Cable, ChevronDown, ChevronRight, CircleCheck, CircleDashed, Plug } from '~/components/icons';
+import {
+  AlertTriangle,
+  Cable,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  CircleDashed,
+  Lock,
+  Plug,
+} from '~/components/icons';
 import { cn } from '~/lib/cn';
 import { ProjectConfigurationDialog } from './project-configuration-dialog';
 import { STRIP_BUTTON_CLASS, STRIP_COUNT_CLASS } from '~/components/composer-strip';
@@ -20,11 +29,17 @@ import { STRIP_BUTTON_CLASS, STRIP_COUNT_CLASS } from '~/components/composer-str
 type ServiceStatus = { label: string; icon: Component<{ class?: string }>; tone: string };
 
 function serviceStatus(service: ProjectServiceSummary): ServiceStatus {
+  if (!service.allowed) {
+    return { label: `You don't have access to ${service.displayName}`, icon: Lock, tone: 'text-muted-foreground' };
+  }
   if (service.state === 'needs-configuration') {
     return { label: 'Needs configuration', icon: CircleDashed, tone: 'of-ink of-tone-needs-you' };
   }
   if (service.state === 'available')
     return { label: 'Available · Click to enable', icon: Plug, tone: 'text-muted-foreground' };
+  if (service.reconnectRequired) {
+    return { label: 'Reconnect required', icon: AlertTriangle, tone: 'of-ink of-tone-needs-you' };
+  }
   if (needsAttention(service.configuration)) {
     return { label: 'Needs attention', icon: AlertTriangle, tone: 'of-ink of-tone-needs-you' };
   }
@@ -34,17 +49,27 @@ function serviceStatus(service: ProjectServiceSummary): ServiceStatus {
 function ServiceRow(props: { service: ProjectServiceSummary; onOpen: () => void }) {
   const status = () => serviceStatus(props.service);
   return (
-    <div class="relative flex items-center gap-2.5 px-3 py-2 transition-colors hover:bg-accent has-[button:focus-visible]:bg-accent">
+    <div
+      class={cn(
+        'relative flex items-center gap-2.5 px-3 py-2 transition-colors',
+        props.service.allowed ? 'hover:bg-accent has-[button:focus-visible]:bg-accent' : 'opacity-60'
+      )}
+    >
       <ServiceIcon icon={props.service.icon} name={props.service.displayName} class="h-4 w-4" />
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            class="truncate text-left text-xs font-medium after:absolute after:inset-0 focus-visible:outline-none"
-            onClick={() => props.onOpen()}
+          <Show
+            when={props.service.allowed}
+            fallback={<span class="truncate text-xs font-medium">{props.service.displayName}</span>}
           >
-            {props.service.displayName}
-          </button>
+            <button
+              type="button"
+              class="truncate text-left text-xs font-medium after:absolute after:inset-0 focus-visible:outline-none"
+              onClick={() => props.onOpen()}
+            >
+              {props.service.displayName}
+            </button>
+          </Show>
           <span class="relative z-10 inline-flex items-center gap-1.5">
             <OriginBadge origin={props.service.origin} />
             <Show when={props.service.description}>
@@ -57,7 +82,9 @@ function ServiceRow(props: { service: ProjectServiceSummary; onOpen: () => void 
           {status().label}
         </span>
       </div>
-      <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <Show when={props.service.allowed}>
+        <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </Show>
     </div>
   );
 }
@@ -77,7 +104,10 @@ export function ExternalServicesButton(props: {
   const [popoverOpen, setPopoverOpen] = createSignal(false);
   const [openServiceId, setOpenServiceId] = createSignal<string | null>(null);
   const canManageAgents = () => hasPermission('can_manage_agents');
-  const attentionCount = () => services().filter((service) => needsAttention(service.configuration)).length;
+  const attentionCount = () =>
+    services().filter(
+      (service) => service.allowed && (service.reconnectRequired || needsAttention(service.configuration))
+    ).length;
   const names = () =>
     services()
       .filter((service) => service.state === 'enabled')

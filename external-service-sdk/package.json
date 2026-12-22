@@ -1,6 +1,6 @@
 {
   "name": "@opsiforce/external-service-sdk",
-  "version": "2.2.0",
+  "version": "2.7.0",
   "description": "Write, check, test and serve an Opsiforce External Service.",
   "private": true,
   "bin": {
@@ -31,7 +31,7 @@
     "tarball": "node scripts/pack-sdk.ts"
   },
   "dependencies": {
-    "zod": "^4.5.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

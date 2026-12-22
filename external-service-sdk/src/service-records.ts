@@ -11,7 +11,7 @@ export const defaultRecordsFile = `/workspace/${recordsFileInWorkspace}`;
 
 export const callLogRetentionDays = 30;
 
-export const recordsSchemaVersion = 2;
+export const recordsSchemaVersion = 3;
 
 const BUSY_TIMEOUT_MS = 5000;
 
@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS calls (
   project_id TEXT,
   project_environment_id TEXT,
   environment TEXT,
+  owner TEXT,
   method TEXT NOT NULL,
   path TEXT NOT NULL,
   route TEXT,
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS calls (
 CREATE INDEX IF NOT EXISTS calls_by_time ON calls (time, id);
 CREATE INDEX IF NOT EXISTS calls_by_project ON calls (project_id, time, id);
 CREATE INDEX IF NOT EXISTS calls_by_project_environment ON calls (project_environment_id, time, id);
+CREATE INDEX IF NOT EXISTS calls_by_owner ON calls (owner, time, id);
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY,
   month TEXT NOT NULL,
@@ -89,6 +91,12 @@ interface PendingCount {
   n: number;
 }
 
+function addOwnerColumn(database: DatabaseSync): void {
+  const calls = database.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'calls'").get();
+  const owner = database.prepare("SELECT 1 AS found FROM pragma_table_info('calls') WHERE name = 'owner'").get();
+  if (calls !== undefined && owner === undefined) database.exec('ALTER TABLE calls ADD COLUMN owner TEXT');
+}
+
 function openRecords(file: string): OpenRecords {
   mkdirSync(dirname(file), { recursive: true });
   const database = new DatabaseSync(file, { timeout: BUSY_TIMEOUT_MS });
@@ -96,14 +104,15 @@ function openRecords(file: string): OpenRecords {
     database.exec('PRAGMA locking_mode = NORMAL');
     database.exec('PRAGMA journal_mode = TRUNCATE');
     database.exec('PRAGMA synchronous = FULL');
+    addOwnerColumn(database);
     database.exec(recordsSchema);
     database.exec(`PRAGMA user_version = ${recordsSchemaVersion}`);
     return {
       database,
       insertCall: database.prepare(
         `INSERT OR IGNORE INTO calls (request_id, time, caller_kind, project_id, project_environment_id, environment,
-           method, path, route, outcome, reason, status, bytes_in, bytes_out, duration_ms, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           owner, method, path, route, outcome, reason, status, bytes_in, bytes_out, duration_ms, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ),
       pruneCalls: database.prepare('DELETE FROM calls WHERE time < ?'),
       addUsage: database.prepare(
@@ -182,6 +191,7 @@ export function createFileServiceRecords(options: FileServiceRecordsOptions = {}
             row.projectId,
             row.projectEnvironmentId,
             row.environment,
+            row.owner ?? null,
             row.method,
             row.path,
             row.route,

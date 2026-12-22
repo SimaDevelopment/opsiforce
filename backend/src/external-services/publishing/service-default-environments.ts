@@ -35,6 +35,14 @@ export class ServiceDefaultEnvironments {
     @Inject(SERVICE_SWITCH_DRAIN_MS) private readonly drainMs: number
   ) {}
 
+  async buildsService(projectId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: externalServices.id })
+      .from(externalServices)
+      .where(eq(externalServices.builderChatId, projectId));
+    return row !== undefined;
+  }
+
   async publishedTo(projectId: string, projectEnvironmentId: string): Promise<void> {
     const [target] = await db
       .select({ environmentId: projectEnvironments.environmentId, isDefault: projectEnvironments.isDefault })
@@ -101,6 +109,7 @@ export class ServiceDefaultEnvironments {
     await this.publishedDefaults.writeInto(service);
     await this.backfill.fillServiceConfigurations(service);
     await this.backfill.fillProjectConfigurations(service);
+    await this.backfill.fillUserConfigurations(service);
     const failure = await this.serviceSaveHooks.runPending(service, callersOwner(service)).catch((error) => {
       this.logger.warn(`The ${service.slug} Service configuration hook could not run: ${errorMessage(error)}`);
       return null;

@@ -21,11 +21,6 @@ const { text } = await ask({
 })
 ```
 
-From an uploaded file buffer (e.g., via multer or formidable), pass a data URL instead:
-
-```typescript
-const dataUrl = `data:${mimetype};base64,${buffer.toString("base64")}`
-// { type: "input_image", image_url: dataUrl, detail: "auto" }
-```
+For an uploaded file, pass a data URL as `image_url`: `` `data:${mimetype};base64,${base64}` ``. The App receives uploads as base64 JSON (the `react-dropzone` skill), so the base64 string is already in hand.
 
 `detail` trades tokens for precision: `"low"` (fast, fewer tokens), `"high"` (detailed analysis), `"auto"` (model decides). Several images are several `input_image` parts. For questions that need reasoning *about* the image (counting, diagnosis, judgement), raise `reasoning.effort` to `"medium"`/`"high"`.

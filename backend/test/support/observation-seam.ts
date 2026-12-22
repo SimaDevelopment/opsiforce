@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, type ModuleMetadata, type Type } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { GatewayAuthGuard } from '../../src/gateway/gateway-auth.guard';
 import { GatewayKeyService } from '../../src/gateway/gateway-key.service';
@@ -7,6 +7,7 @@ import { AgentObservationsController } from '../../src/project/agent-observation
 import { AGENT_STATUS_TIMER } from '../../src/project/agent-status.service';
 import { AgentStatusStreamController } from '../../src/project/agent-status-stream.controller';
 import { ProjectService } from '../../src/project/project.service';
+import { loadVisibilityViewer } from '../../src/project/project-visibility';
 import { ProjectStatus } from '../../src/project/project.types';
 import { ProjectEnvironmentService } from '../../src/project-environment/project-environment.service';
 import { TimeoutService } from '../../src/timeout/timeout.service';
@@ -22,6 +23,11 @@ import { waitFor } from './wait-for';
   providers: [GatewayAuthGuard],
 })
 class ObservationRoutesModule {}
+
+export interface RunError {
+  type: string;
+  status?: number;
+}
 
 export interface ObservedProject {
   tenant: TenantFixture;
@@ -40,7 +46,11 @@ export interface ObservationSeam {
   createRunningProject: () => Promise<ObservedProject>;
   observe: (gatewayKey: string | null, body: unknown) => ReturnType<NestFastifyApplication['inject']>;
   runStarted: (project: ObservedProject, sessionId: string) => ReturnType<NestFastifyApplication['inject']>;
-  runEnded: (project: ObservedProject, sessionId: string) => ReturnType<NestFastifyApplication['inject']>;
+  runEnded: (
+    project: ObservedProject,
+    sessionId: string,
+    error?: RunError
+  ) => ReturnType<NestFastifyApplication['inject']>;
   inputRequested: (project: ObservedProject, requestId: string) => ReturnType<NestFastifyApplication['inject']>;
   inputResolved: (project: ObservedProject, requestId: string) => ReturnType<NestFastifyApplication['inject']>;
   agentStatusOf: (project: ObservedProject) => Promise<string>;
@@ -49,11 +59,21 @@ export interface ObservationSeam {
   close: () => Promise<void>;
 }
 
-export async function createObservationSeam(): Promise<ObservationSeam> {
+export interface ObservationSeamOptions {
+  env?: Record<string, string>;
+  modules?: NonNullable<ModuleMetadata['imports']>;
+  realServices?: Type[];
+}
+
+export async function createObservationSeam(options: ObservationSeamOptions = {}): Promise<ObservationSeam> {
   const pod = await startFakePod();
   let harness: PublicApiTestApp;
   try {
-    harness = await createPublicApiTestApp({ AGENT_PORT: String(pod.port) }, [ObservationRoutesModule]);
+    harness = await createPublicApiTestApp(
+      { ...options.env, AGENT_PORT: String(pod.port) },
+      [ObservationRoutesModule, ...(options.modules ?? [])],
+      options.realServices
+    );
   } catch (error) {
     await pod.stop();
     throw error;
@@ -104,8 +124,8 @@ export async function createObservationSeam(): Promise<ObservationSeam> {
     return observe(project.gatewayKey, { kind: 'run.started', sessionId });
   }
 
-  function runEnded(project: ObservedProject, sessionId: string) {
-    return observe(project.gatewayKey, { kind: 'run.ended', sessionId });
+  function runEnded(project: ObservedProject, sessionId: string, error?: RunError) {
+    return observe(project.gatewayKey, { kind: 'run.ended', sessionId, ...(error && { error }) });
   }
 
   function inputRequested(project: ObservedProject, requestId: string) {
@@ -119,7 +139,7 @@ export async function createObservationSeam(): Promise<ObservationSeam> {
   async function waitingForInputOf(project: ObservedProject): Promise<boolean> {
     const rows = await app
       .get(ProjectService)
-      .findAllForUser({ tenantId: project.tenant.tenantId, userId: project.member.userId });
+      .findAllForUser(await loadVisibilityViewer(project.tenant.tenantId, project.member.userId));
     const listed = rows.find((row) => row.id === project.projectId);
     if (!listed) throw new Error(`Project ${project.projectId} is not in the list`);
     return listed.waitingForInput === true;

@@ -5,9 +5,10 @@ import {
   initialPromptSearchOf,
   type InitialPromptSearch,
 } from '~/components/project/initial-prompt-search';
+import { oauthOutcomeSearchOf, type OAuthOutcomeSearch } from '~/components/external-service-form/oauth-return';
 import { BuilderPage } from '~/pages/store/builder-page';
 
-interface ExternalServiceBuilderSearch extends Partial<InitialPromptSearch> {
+interface ExternalServiceBuilderSearch extends Partial<InitialPromptSearch>, OAuthOutcomeSearch {
   configure?: 'development';
   field?: string;
 }
@@ -17,6 +18,7 @@ export const Route = createFileRoute('/store/external-services/$id/builder')({
     ...initialPromptSearchOf(search),
     configure: search.configure === 'development' ? 'development' : undefined,
     field: typeof search.field === 'string' && search.field !== '' ? search.field : undefined,
+    ...oauthOutcomeSearchOf(search),
   }),
   component: ExternalServiceBuilder,
 });

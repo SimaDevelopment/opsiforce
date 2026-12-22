@@ -8,10 +8,13 @@ const PROJECT_GIT_NAMESPACE = 'opsiforce:project-git';
 const AGENT_INACTIVITY_CLEANUP_NAMESPACE = 'opsiforce:agent-inactivity-cleanup';
 const ENVIRONMENT_SESSION_NAMESPACE = 'opsiforce:environment-session';
 const AGENT_TEMPLATE_NAMESPACE = 'opsiforce:agent-template';
+const SCHEDULE_DELIVERY_NAMESPACE = 'opsiforce:schedule-delivery';
+const SCHEDULE_CLOCK_NAMESPACE = 'opsiforce:schedule-clock';
 const TENANT_LIMIT_NAMESPACE = 'opsiforce:tenant-limit';
 const TENANT_MODEL_PROVIDERS_NAMESPACE = 'opsiforce:tenant-model-providers';
 const PLATFORM_MODEL_PROVIDERS_NAMESPACE = 'opsiforce:platform-model-providers';
 const CUSTOM_DOMAIN_HOSTNAME_NAMESPACE = 'opsiforce:custom-domain-hostname';
+const METER_SETTING_NAMESPACE = 'opsiforce:meter-setting';
 const LOCK_NOT_AVAILABLE = '55P03';
 
 export class LockNotAvailable extends Error {
@@ -48,6 +51,25 @@ export async function tryLockAgentTemplate(executor: DbExecutor, agentId: string
   return row?.locked === true;
 }
 
+export async function lockScheduleClock(executor: DbExecutor, scheduleId: string): Promise<void> {
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${SCHEDULE_CLOCK_NAMESPACE}), hashtext(${scheduleId}))`
+  );
+}
+
+export async function lockScheduleDelivery(executor: DbExecutor, scheduleId: string): Promise<void> {
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${SCHEDULE_DELIVERY_NAMESPACE}), hashtext(${scheduleId}))`
+  );
+}
+
+export async function tryLockScheduleDelivery(executor: DbExecutor, scheduleId: string): Promise<boolean> {
+  const [row] = await executor.execute<{ locked: boolean }>(
+    sql`select pg_try_advisory_xact_lock(hashtext(${SCHEDULE_DELIVERY_NAMESPACE}), hashtext(${scheduleId})) as locked`
+  );
+  return row?.locked === true;
+}
+
 export async function lockTenantLimit(executor: DbExecutor, tenantId: string, limitKey: LimitKey): Promise<void> {
   await executor.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`${TENANT_LIMIT_NAMESPACE}:${limitKey}`}), hashtext(${tenantId}))`
@@ -71,6 +93,15 @@ export async function lockPlatformModelProvidersShared(executor: DbExecutor): Pr
 export async function lockCustomDomainHostname(executor: DbExecutor, hostname: string): Promise<void> {
   await executor.execute(
     sql`select pg_advisory_xact_lock(hashtext(${CUSTOM_DOMAIN_HOSTNAME_NAMESPACE}), hashtext(${hostname}))`
+  );
+}
+
+export async function lockMeterSetting(
+  executor: DbExecutor,
+  setting: { scope: string; scopeId: string | null; meter: string; setting: string }
+): Promise<void> {
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${METER_SETTING_NAMESPACE}), hashtext(${`${setting.scope}:${setting.scopeId ?? ''}:${setting.meter}:${setting.setting}`}))`
   );
 }
 

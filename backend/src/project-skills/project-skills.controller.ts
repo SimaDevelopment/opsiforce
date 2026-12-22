@@ -21,15 +21,20 @@ import {
   type EnvironmentSkill,
   type EnvironmentSkills,
 } from '../delivery/environment-skills';
+import { ProjectAccess } from '../project/project-access';
 import { hasPermission } from '../permission/permission.utils';
 import { isProjectAccessible } from '../project/project-visibility';
+import { visibilityViewerOf, type VisibilityViewer } from '../project/visibility-viewer';
 import { visibleSkillsWhere } from '../store/skill-visibility';
 import { CurrentTenant, type TenantContext } from '../tenant/tenant.decorator';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
 
 @Controller('projects/:projectId/environments/:projectEnvironmentId/skills')
 export class ProjectSkillsController {
-  constructor(private readonly environmentSkills: EnvironmentSkillsService) {}
+  constructor(
+    private readonly environmentSkills: EnvironmentSkillsService,
+    private readonly projectAccess: ProjectAccess
+  ) {}
 
   @Get()
   async list(
@@ -38,7 +43,7 @@ export class ProjectSkillsController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ): Promise<LinkedEnvironmentSkills> {
-    const userId = await reachableUserId(tenant, user, projectId, projectEnvironmentId);
+    const userId = await this.openableUserId(tenant, user, projectId, projectEnvironmentId);
     return withSkillLinks(tenant.tenantId, userId, await this.environmentSkills.list(projectEnvironmentId));
   }
 
@@ -52,7 +57,7 @@ export class ProjectSkillsController {
     @CurrentUser() user: UserContext
   ): Promise<LinkedEnvironmentSkills> {
     if (typeof body?.on !== 'boolean') throw new BadRequestException('Send {"on": true} or {"on": false}');
-    const userId = await reachableUserId(tenant, user, projectId, projectEnvironmentId);
+    const userId = await this.openableUserId(tenant, user, projectId, projectEnvironmentId);
     try {
       const skill = await this.environmentSkills.find(projectEnvironmentId, skillName);
       assertMaySwitch(user, skill);
@@ -62,6 +67,17 @@ export class ProjectSkillsController {
       throw asHttpError(err);
     }
     return withSkillLinks(tenant.tenantId, userId, await this.environmentSkills.list(projectEnvironmentId));
+  }
+
+  private async openableUserId(
+    tenant: TenantContext,
+    user: UserContext,
+    projectId: string,
+    projectEnvironmentId: string
+  ): Promise<string> {
+    const viewer = await reachableViewer(tenant, user, projectId, projectEnvironmentId);
+    await this.projectAccess.assertCanOpen(viewer, projectId);
+    return viewer.userId;
   }
 }
 
@@ -111,12 +127,12 @@ function asHttpError(err: unknown): unknown {
   return err;
 }
 
-async function reachableUserId(
+async function reachableViewer(
   tenant: TenantContext,
   user: UserContext,
   projectId: string,
   projectEnvironmentId: string
-): Promise<string> {
+): Promise<VisibilityViewer> {
   const [row] = await db
     .select({ id: projectEnvironments.id })
     .from(projectEnvironments)
@@ -129,8 +145,9 @@ async function reachableUserId(
       )
     );
   const [person] = await db.select({ id: users.id }).from(users).where(eq(users.keycloakId, user.userId));
-  if (!row || !person || !(await isProjectAccessible(tenant.tenantId, person.id, projectId))) {
+  const viewer = person && visibilityViewerOf(tenant.tenantId, { id: person.id, groups: user.groups });
+  if (!row || !viewer || !(await isProjectAccessible(viewer, projectId))) {
     throw new NotFoundException(`Project ${projectId} not found`);
   }
-  return person.id;
+  return viewer;
 }

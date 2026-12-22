@@ -8,18 +8,14 @@ Generate with `gpt-image-2` via `images.generate`. Image models **always return 
 const result = await llm.images.generate({
   model: "gpt-image-2",
   prompt: "A watercolor illustration of a fox in a forest, soft morning light",
-  size: "1024x1024",   // "1024x1024" | "1536x1024" (landscape) | "1024x1536" (portrait) | "auto"
-  quality: "medium",   // "low" | "medium" | "high" | "auto"
+  size: "1024x1024",
+  quality: "medium",
 })
 
-const buffer = Buffer.from(result.data[0].b64_json!, "base64") // save, store, or return to the client
+const buffer = Buffer.from(result.data[0].b64_json!, "base64")
 ```
 
-Return it to the frontend as a data URL, or persist the buffer and serve it from your own endpoint:
-
-```typescript
-const dataUrl = `data:image/png;base64,${result.data[0].b64_json}`
-```
+`size` is `"1024x1024"`, `"1536x1024"` (landscape), `"1024x1536"` (portrait) or `"auto"`; `quality` is `"low"`, `"medium"`, `"high"` or `"auto"`. Return the image to the frontend as a `data:image/png;base64,…` URL, or persist the buffer and serve it from your own endpoint.
 
 **Edit an existing image** (inpainting, variations) with `images.edit`: pass the source image and an optional mask.
 

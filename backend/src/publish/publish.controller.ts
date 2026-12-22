@@ -1,4 +1,16 @@
-import { Body, ConflictException, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { PublishService } from './publish.service';
 import { PublishDto } from './publish.types';
@@ -50,7 +62,7 @@ export class PublishController {
     @CurrentTenant() tenant: TenantContext,
     @CurrentUser() user: UserContext
   ) {
-    const project = await this.gate(projectId, tenant.tenantId, user);
+    const { userId, project } = await this.gated(projectId, tenant.tenantId, user);
     if (project.kind === EXTERNAL_SERVICE_CHAT_KIND) {
       throw new ConflictException({
         code: 'publish-from-service-page',
@@ -58,7 +70,7 @@ export class PublishController {
           'Publish an External Service from its page in Store → External Services, where you review what goes live',
       });
     }
-    return this.publishService.publish(projectId, tenant.tenantId, dto);
+    return this.publishService.publish(projectId, tenant.tenantId, dto, userId);
   }
 
   @Post('environments/:environmentId/cancel')
@@ -71,6 +83,31 @@ export class PublishController {
   ) {
     await this.gate(projectId, tenant.tenantId, user);
     return this.publishService.cancel(projectId, environmentId);
+  }
+
+  @Post('environments/:environmentId/backup/restore')
+  @RequirePermission('can_publish_project')
+  async restoreBackup(
+    @Param('projectId') projectId: string,
+    @Param('environmentId') environmentId: string,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ) {
+    const { userId } = await this.gated(projectId, tenant.tenantId, user);
+    return this.publishService.restoreBackup(projectId, tenant.tenantId, environmentId, userId);
+  }
+
+  @Delete('environments/:environmentId/backup')
+  @HttpCode(204)
+  @RequirePermission('can_publish_project')
+  async deleteBackup(
+    @Param('projectId') projectId: string,
+    @Param('environmentId') environmentId: string,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ) {
+    await this.gate(projectId, tenant.tenantId, user);
+    await this.publishService.deleteBackup(projectId, tenant.tenantId, environmentId);
   }
 
   @Get('environments/:environmentId/job')
@@ -136,7 +173,11 @@ export class PublishController {
   }
 
   private async gate(projectId: string, tenantId: string, user: UserContext) {
-    const userId = await this.userService.resolveUserId(user, tenantId);
-    return this.projectService.findOneForUser({ projectId, tenantId, userId });
+    return (await this.gated(projectId, tenantId, user)).project;
+  }
+
+  private async gated(projectId: string, tenantId: string, user: UserContext) {
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenantId);
+    return { userId: viewer.userId, project: await this.projectService.findOneForUser(projectId, viewer) };
   }
 }

@@ -1,96 +1,42 @@
 import { describe, expect } from "bun:test"
 import {
+  AI,
+  ai,
   AIError,
+  CompactionCheckpointResponse,
   CompactionPart,
   CompactionResponse,
-  CompactionCheckpointResponse,
   LanguageModel,
-  LLM,
-  LLMClient,
-  LLMEvent,
-  LLMRequest,
+  StreamEvent,
+  type LLMRequest,
   Message,
   ProviderID,
   RateLimitError,
-} from "../src/index.js"
-import { OpenAI } from "../src/providers.js"
+} from "../src/effect.js"
+import { OpenAI, XAI } from "../src/providers.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
-import { TestLLM } from "../src/testing.js"
-import { Effect, Fiber, Latch, Stream } from "effect"
+import { TestAI, TestLLM } from "../src/testing.js"
+import { Cause, Effect, Exit, Fiber, Latch, Stream } from "effect"
 import { testEffect } from "./lib/effect.js"
 
-const request = LLM.request({
+const request = ai.request({
   model: LanguageModel.make({ id: "fictional-model", provider: "fixture", route: OpenAIChat.route }),
   prompt: "Say hello",
 })
-const legacy = testEffect(TestLLM.layer())
 const it = testEffect(TestLLM.testLayer())
-
-describe("TestLLM legacy client", () => {
-  legacy.effect("does not observe requests or consume responses until execution", () =>
-    Effect.gen(function* () {
-      const llm = yield* TestLLM.Service
-      yield* llm.push(TestLLM.text("first", "first"), TestLLM.text("second", "second"))
-
-      llm.client.stream(request)
-      llm.client.generate(request)
-      expect(llm.requests).toEqual([])
-
-      expect((yield* llm.client.generate(request)).text).toBe("first")
-      expect((yield* llm.client.generate(request)).text).toBe("second")
-      expect(llm.requests).toEqual([request, request])
-    }),
-  )
-
-  legacy.effect("assigns and records a fresh response for each execution", () =>
-    Effect.gen(function* () {
-      const llm = yield* TestLLM.Service
-      yield* llm.push(
-        TestLLM.text("first", "first"),
-        TestLLM.text("second", "second"),
-        TestLLM.text("third", "third"),
-        TestLLM.text("fourth", "fourth"),
-      )
-      const stream = llm.client.stream(request)
-      const generate = llm.client.generate(request)
-
-      expect(yield* Stream.runCollect(stream)).toEqual(TestLLM.text("first", "first"))
-      expect(yield* Stream.runCollect(stream)).toEqual(TestLLM.text("second", "second"))
-      expect((yield* generate).text).toBe("third")
-      expect((yield* generate).text).toBe("fourth")
-      expect(llm.requests).toEqual([request, request, request, request])
-    }),
-  )
-
-  legacy.effect("keeps module-level controls and clientLayer on the same backing state", () =>
-    Effect.gen(function* () {
-      const llm = yield* TestLLM.Service
-      const requests = llm.requests
-      yield* TestLLM.push(TestLLM.text("queued", "queued"))
-      yield* TestLLM.always(TestLLM.text("fallback", "fallback"))
-      expect((yield* LLMClient.generate(request).pipe(Effect.provide(TestLLM.clientLayer))).text).toBe("queued")
-      yield* TestLLM.wait(1)
-      expect(requests).toEqual([request])
-      requests.length = 0
-      expect((yield* llm.client.generate(request)).text).toBe("fallback")
-      expect(llm.requests).toBe(requests)
-      expect(requests).toEqual([request])
-    }),
-  )
-})
 
 describe("TestLLM first-class client", () => {
   it.effect("returns scripted checkpoints only for trigger compaction", () =>
     Effect.gen(function* () {
       const client = yield* TestLLM.Test
-      const request = LLM.request({ model: OpenAI.configure().responses("fixture"), prompt: "hello" })
+      const request = ai.request({ model: OpenAI.configure().responses("fixture"), prompt: "hello" })
       const checkpoint = new CompactionCheckpointResponse({
         checkpoint: { type: "compaction", provider: ProviderID.make("openai"), encrypted: "opaque" },
         responseID: "resp_fixture",
       })
       const endpoint = new CompactionResponse({ replacement: [] })
       yield* client.push(checkpoint, endpoint, checkpoint, checkpoint)
-      const operation = LLMClient.compact(request, { mechanism: "trigger" })
+      const operation = ai.compact(request, { mechanism: "trigger" })
       expect(yield* client.requests()).toEqual([])
       expect(yield* operation).toBe(checkpoint)
       expect(yield* client.compact(request, { mechanism: "trigger" }).pipe(Effect.catchDefect(Effect.succeed))).toBe(
@@ -108,7 +54,10 @@ describe("TestLLM first-class client", () => {
   it.effect("rejects response fixtures for the wrong operation", () =>
     Effect.gen(function* () {
       const client = yield* TestLLM.Test
-      const request = LLM.request({ model: OpenAI.configure({ apiKey: "test" }).responses("fixture"), prompt: "hello" })
+      const request = ai.request({
+        model: OpenAI.configure({ apiKey: "test" }).responses("fixture"),
+        prompt: "hello",
+      })
       yield* client.push(TestLLM.stop(), new CompactionResponse({ replacement: [] }))
       expect(yield* client.compact(request).pipe(Effect.catchDefect(Effect.succeed))).toBe(
         "TestLLM compaction requires a CompactionResponse",
@@ -122,7 +71,10 @@ describe("TestLLM first-class client", () => {
   it.effect("scripts replacement windows with the same lazy recording, gates, and fallback controls", () =>
     Effect.gen(function* () {
       const client = yield* TestLLM.Test
-      const request = LLM.request({ model: OpenAI.configure({ apiKey: "test" }).responses("fixture"), prompt: "hello" })
+      const request = ai.request({
+        model: OpenAI.configure({ apiKey: "test" }).responses("fixture"),
+        prompt: "hello",
+      })
       const compacted = new CompactionResponse({
         replacement: [
           Message.user("retained input"),
@@ -131,7 +83,7 @@ describe("TestLLM first-class client", () => {
         ],
       })
       yield* client.push(compacted, TestLLM.text("continued", "answer"))
-      const operation = LLMClient.compact(request)
+      const operation = ai.compact(request)
       expect(yield* client.requests()).toEqual([])
       const gate = yield* client.gate()
       const fiber = yield* operation.pipe(Effect.forkChild({ startImmediately: true }))
@@ -140,31 +92,31 @@ describe("TestLLM first-class client", () => {
       expect(fiber.pollUnsafe()).toBeUndefined()
       yield* gate.release
       expect(yield* Fiber.join(fiber)).toBe(compacted)
-      const next = LLMRequest.update(request, { messages: compacted.replacement })
-      expect((yield* LLMClient.generate(next)).text).toBe("continued")
+      const next = { ...request, messages: compacted.replacement }
+      expect(Message.text((yield* AI.generate(next)).message)).toBe("continued")
       yield* client.serve((observed) => {
-        expect(observed).toBe(next)
+        expect(observed).toEqual(next)
         return compacted
       })
-      expect(yield* LLMClient.compact(next)).toBe(compacted)
+      expect(yield* ai.compact(next)).toBe(compacted)
       yield* client.always(compacted)
-      expect(yield* LLMClient.compact(next)).toBe(compacted)
+      expect(yield* ai.compact(next)).toBe(compacted)
       expect(yield* client.requests()).toEqual([request, next, next, next])
     }),
   )
 
-  it.effect("provides the same object under normal and test tags with snapshot observations", () =>
+  it.effect("provides the same text operations under AI and the test tag with snapshot observations", () =>
     Effect.gen(function* () {
       const llm = yield* TestLLM.Test
-      const client = yield* LLMClient.Service
-      expect(client).toBe(llm)
+      const client = yield* AI.Service
+      expect(client.stream).toBe(llm.stream)
       const before = yield* llm.requests()
       yield* llm.push(TestLLM.text("hello", "answer"))
       const generate = client.generate(request)
       client.stream(request)
       expect(yield* llm.requests()).toEqual([])
 
-      expect((yield* generate).text).toBe("hello")
+      expect(Message.text((yield* generate).message)).toBe("hello")
       expect(before).toEqual([])
       expect(yield* llm.requests()).toEqual([request])
       expect(yield* llm.requests()).not.toBe(yield* llm.requests())
@@ -179,29 +131,29 @@ describe("TestLLM first-class client", () => {
       yield* llm.push(TestLLM.text("first", "first"), TestLLM.text("second", "second"))
       yield* llm.serve((request) => {
         served.push(request)
-        return TestLLM.text(request.promptCacheKey ?? "default", "served")
+        return TestLLM.text(request.affinity ?? "default", "served")
       })
 
-      expect((yield* LLMClient.generate(request)).text).toBe("first")
-      expect((yield* LLMClient.generate(request)).text).toBe("second")
+      expect(Message.text((yield* AI.generate(request)).message)).toBe("first")
+      expect(Message.text((yield* AI.generate(request)).message)).toBe("second")
       expect(served).toEqual([])
-      const selected = LLMRequest.update(request, { promptCacheKey: "selected" })
-      expect((yield* LLMClient.generate(selected)).text).toBe("selected")
-      expect((yield* LLMClient.generate(request)).text).toBe("default")
+      const selected = { ...request, affinity: "selected" }
+      expect(Message.text((yield* AI.generate(selected)).message)).toBe("selected")
+      expect(Message.text((yield* AI.generate(request)).message)).toBe("default")
       expect(served).toEqual([selected, request])
 
       yield* llm.push(TestLLM.text("queued again", "queued"))
       yield* llm.always(TestLLM.text("constant", "constant"))
-      expect((yield* LLMClient.generate(request)).text).toBe("queued again")
-      expect((yield* LLMClient.generate(request)).text).toBe("constant")
-      expect((yield* LLMClient.generate(request)).text).toBe("constant")
+      expect(Message.text((yield* AI.generate(request)).message)).toBe("queued again")
+      expect(Message.text((yield* AI.generate(request)).message)).toBe("constant")
+      expect(Message.text((yield* AI.generate(request)).message)).toBe("constant")
       expect(served).toEqual([selected, request])
     }),
   )
 
   testEffect(
     TestLLM.testLayer({
-      transformRequest: (request) => LLMRequest.update(request, { promptCacheKey: "observation" }),
+      transformRequest: (request) => ({ ...request, affinity: "observation" }),
     }),
   ).effect("transforms observations without changing the request passed to the responder", () =>
     Effect.gen(function* () {
@@ -212,8 +164,8 @@ describe("TestLLM first-class client", () => {
       })
       const generate = llm.generate(request)
       expect(yield* llm.requests()).toEqual([])
-      expect((yield* generate).text).toBe("original")
-      expect(yield* llm.requests()).toEqual([LLMRequest.update(request, { promptCacheKey: "observation" })])
+      expect(Message.text((yield* generate).message)).toBe("original")
+      expect(yield* llm.requests()).toEqual([{ ...request, affinity: "observation" }])
     }),
   )
 
@@ -243,8 +195,8 @@ describe("TestLLM first-class client", () => {
           .wait(1)
           .pipe(Effect.andThen(llm.generate(request)), Effect.forkChild({ startImmediately: true }))
 
-        expect((yield* llm.generate(request)).text).toBe("first")
-        expect((yield* Fiber.join(later)).text).toBe("second")
+        expect(Message.text((yield* llm.generate(request)).message)).toBe("first")
+        expect(Message.text((yield* Fiber.join(later)).message)).toBe("second")
         expect(yield* llm.requests()).toEqual([request, request])
       }),
     )
@@ -269,7 +221,7 @@ describe("TestLLM first-class client", () => {
       const llm = yield* TestLLM.Test
       expect(yield* llm.requests()).toEqual([])
       yield* llm.push(TestLLM.text("one", "answer"))
-      expect((yield* LLMClient.generate(request)).text).toBe("one")
+      expect(Message.text((yield* AI.generate(request)).message)).toBe("one")
       return yield* llm.requests()
     }).pipe(Effect.provide(layer))
     return Effect.gen(function* () {
@@ -291,8 +243,8 @@ describe("TestLLM first-class client", () => {
       expect(first.pollUnsafe()).toBeUndefined()
       expect(second.pollUnsafe()).toBeUndefined()
       yield* gate.release
-      expect((yield* Fiber.join(first)).text).toBe("first")
-      expect((yield* Fiber.join(second)).text).toBe("second")
+      expect(Message.text((yield* Fiber.join(first)).message)).toBe("first")
+      expect(Message.text((yield* Fiber.join(second)).message)).toBe("second")
     }),
   )
 
@@ -343,7 +295,7 @@ describe("TestLLM first-class client", () => {
       yield* gate.started
       yield* Fiber.interrupt(run)
       yield* gate.release
-      expect((yield* llm.generate(request)).text).toBe("next")
+      expect(Message.text((yield* llm.generate(request)).message)).toBe("next")
       expect(yield* llm.requests()).toHaveLength(2)
     }),
   )
@@ -368,7 +320,7 @@ describe("TestLLM first-class client", () => {
       yield* tail.await
       expect(run.pollUnsafe()).toBeUndefined()
       yield* release.open
-      expect((yield* Fiber.join(run)).text).toBe("complete")
+      expect(Message.text((yield* Fiber.join(run)).message)).toBe("complete")
       yield* finalized.await
     }),
   )
@@ -376,13 +328,13 @@ describe("TestLLM first-class client", () => {
   it.effect("preserves irregular events, ordinary EOF, typed failures, and responder defects", () =>
     Effect.gen(function* () {
       const llm = yield* TestLLM.Test
-      const events = [LLMEvent.textDelta({ id: "without-start", text: "partial" })]
+      const events = [StreamEvent.textDelta({ id: "without-start", text: "partial" })]
       yield* llm.push(events, [])
       expect(yield* Stream.runCollect(llm.stream(request))).toEqual(events)
       expect(yield* Stream.runCollect(llm.stream(request))).toEqual([])
 
       const failure = new AIError({ reason: new RateLimitError({ message: "Try later" }) })
-      const observed: LLMEvent[] = []
+      const observed: StreamEvent[] = []
       yield* llm.serve(() => TestLLM.failAfter(failure, ...events))
       expect(
         yield* llm.stream(request).pipe(
@@ -391,7 +343,9 @@ describe("TestLLM first-class client", () => {
         ),
       ).toBe(failure)
       expect(observed).toEqual(events)
-      expect(yield* llm.generate(request).pipe(Effect.flip)).toBe(failure)
+      const generated = yield* llm.generate(request).pipe(Effect.flip)
+      expect(generated.reason).toBe(failure.reason)
+      expect(generated.partial && Message.text(generated.partial.message)).toBe("partial")
 
       const defect = new Error("Broken fixture responder")
       yield* llm.serve(() => {
@@ -399,7 +353,7 @@ describe("TestLLM first-class client", () => {
       })
       expect(yield* llm.generate(request).pipe(Effect.catchDefect(Effect.succeed))).toBe(defect)
       yield* llm.push(TestLLM.text("recovered", "answer"))
-      expect((yield* llm.generate(request)).text).toBe("recovered")
+      expect(Message.text((yield* llm.generate(request)).message)).toBe("recovered")
     }),
   )
 
@@ -414,5 +368,27 @@ describe("TestLLM first-class client", () => {
       yield* llm.push(TestLLM.stop())
       yield* llm.generate(request)
     }),
+  )
+})
+
+describe("TestAI", () => {
+  const defect = (exit: Exit.Exit<unknown, unknown>) =>
+    Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "succeeded"
+
+  it.effect("serves provided operations and fails the rest as not implemented", () =>
+    Effect.gen(function* () {
+      const events = yield* ai.stream(request).pipe(Stream.runCollect)
+      expect(events.map((event) => event.type)).toContain("text-delta")
+      expect(defect(yield* Effect.exit(AI.generate(request)))).toContain("AI.generate is not implemented in this test")
+      expect(
+        defect(
+          yield* Effect.exit(
+            AI.Service.use((client) =>
+              client.video.status(XAI.configure({ apiKey: "fixture" }).video("grok-imagine-video-1.5"), "id"),
+            ),
+          ),
+        ),
+      ).toContain("AI.video.status is not implemented in this test")
+    }).pipe(Effect.provide(TestAI.layer({ stream: () => Stream.fromIterable(TestLLM.text("mocked", "text-1")) }))),
   )
 })

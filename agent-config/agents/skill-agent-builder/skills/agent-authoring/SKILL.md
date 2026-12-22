@@ -45,9 +45,8 @@ the brief and report; the author is not asked. Anything used in a browser starts
 App Builder's web-app starter unless the brief says otherwise. `references/template.md` has where it
 lives, what may go in one, how to draft, check and save it, and how a starter snapshot takes later starter changes.
 
-**Skills describe; the Template ships.** Every Skill you author for an Agent carries decisions and
-contracts, never files for the child to copy — those belong in the Template.
-`references/stack-skill.md` has what goes in one and what never does.
+**Skills describe; the Template ships.** `references/stack-skill.md` has what a Skill you author for
+an Agent holds and what it never does.
 
 **Architecture rules live in the body.** The body is the one text every Project of the Agent is sure
 to read, frozen into each Project at creation. When the Agent runs an App, give it a short
@@ -71,9 +70,6 @@ work looks like, are the two things most briefs leave out — supply them.
 A rule every piece of work must obey, such as a format, a required line or a limit, goes in the
 body's `## Domain rules`, which every turn reads. An authored Skill holds know-how the child reads
 when a task calls for it, and `## How to work` names when to load it.
-
-It names every Template path the child must use, and, when the Agent runs an App, holds the
-Architecture section (above).
 
 What it must **not** hold: platform facts (rule 1); a restatement of a Skill it carries — add the
 Skill instead; the stack's know-how, which lives in `web-app` or the stack skills; a description of
@@ -104,8 +100,8 @@ all.
 
 A Custom Agent starts with `platform` and nothing else; **every other capability is an explicit add**,
 and Built-in Skills are Store rows like any other, so adding `sqlite` is the same act as adding an
-authored Skill. Read the catalogue first (`GET /skills?filter=built_in`, and `GET /skills/<id>` plus
-`GET /skills/<id>/versions/<version>/files` for a Skill's files). A stack skill goes only on an Agent with that stack.
+authored Skill. Read the catalogue first, the way `skill-authoring` §Check the catalogue first
+says. A stack skill goes only on an Agent with that stack.
 
 On a starter snapshot, pin `web-app` and **every** Skill in its *Skills for this stack* table, minus
 any whose layer the Template replaced, plus the Skill for what replaced it — the set App

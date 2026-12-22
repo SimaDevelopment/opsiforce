@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  accessPath,
   callerIdentityHeader,
   expectedManifestHeader,
   formCallTimeoutSeconds,
   manifestHeader,
   mintCallerIdentity,
   wellKnownPath,
+  type CalledForm,
 } from '@opsiforce/external-service-sdk/server';
 import { failureMessages } from '@opsiforce/external-service-sdk/platform';
 import { GatewayKeyService } from '../../gateway/gateway-key.service';
@@ -63,9 +65,15 @@ export interface PlatformCallTarget {
   projectId: string;
   projectEnvironmentId: string;
   environment: string;
+  user?: string;
+  form?: CalledForm;
 }
 
-export type PlatformCallFor = PlatformCallTarget | Pick<PlatformCallTarget, 'tenantId'>;
+export type PlatformCallFor = PlatformCallTarget | Partial<Pick<PlatformCallTarget, 'tenantId' | 'user' | 'form'>>;
+
+export function askedBy(user: string | null | undefined): Pick<PlatformCallTarget, 'user'> {
+  return user ? { user } : {};
+}
 
 export function platformCallTargetOf(caller: PlatformCallTarget): PlatformCallTarget {
   return {
@@ -84,13 +92,11 @@ interface Exchange {
 
 export type PlatformRoute = 'options' | 'info' | 'buttons' | 'hooks';
 
-export interface PodDispatchRequest {
-  route: PlatformRoute;
-  name: string;
+export type PodDispatchRequest = {
   body: unknown;
   signal?: AbortSignal;
   for?: PlatformCallFor;
-}
+} & ({ route: PlatformRoute; name: string } | { route: 'access' });
 
 export interface ServiceResponse {
   status: number;
@@ -103,6 +109,7 @@ const HTTP_GRACE_SECONDS = 5;
 class ResponseTooLarge extends Error {}
 
 function wellKnownPathOf(request: PodDispatchRequest): string {
+  if (request.route === 'access') return accessPath;
   return `${wellKnownPath}/${request.route}/${encodeURIComponent(request.name)}`;
 }
 

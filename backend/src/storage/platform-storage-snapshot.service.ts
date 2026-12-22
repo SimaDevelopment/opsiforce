@@ -8,11 +8,13 @@ import {
   agents,
   deletedProjectEnvironments,
   environments,
+  projectEnvironmentBackups,
   projectEnvironments,
   projects,
   tenants,
 } from '../../db/schema';
 import { AGENT_TEMPLATES_ROOT } from '../agent-template/agent-template.store';
+import { keptBackupDirectory } from '../publish-backup/publish-backup.files';
 import { DIRECTORY_USAGE_STRATEGY, type DirectoryUsageStrategy } from './directory-usage.strategy';
 import type {
   DirectoryUsage,
@@ -83,11 +85,12 @@ export class PlatformStorageSnapshotService {
   }
 
   async build(): Promise<PlatformStorageView> {
-    const [claim, liveEnvironments, tombstones, tenantNames] = await Promise.all([
+    const [claim, liveEnvironments, tombstones, tenantNames, backupDirectories] = await Promise.all([
       this.readClaimTotals(),
       this.loadLiveEnvironments(),
       this.loadTombstones(),
       this.loadTenantNames(),
+      this.loadBackupDirectories(),
     ]);
 
     const [orphanScan, templateScan] = await Promise.all([
@@ -97,13 +100,21 @@ export class PlatformStorageSnapshotService {
     const usage = await this.directoryUsage.measure([
       ...liveEnvironments.map((row) => row.directory),
       ...tombstones.map((row) => row.directory),
+      ...backupDirectories.values(),
       ...orphanScan.directories,
       ...templateScan.folders.map((folder) => folder.directory),
       EXPORTS_ROOT,
       IMPORTS_ROOT,
     ]);
 
-    const tenantViews = this.buildTenants(liveEnvironments, tombstones, templateScan, tenantNames, usage);
+    const tenantViews = this.buildTenants(
+      liveEnvironments,
+      tombstones,
+      templateScan,
+      tenantNames,
+      usage,
+      backupDirectories
+    );
     const buckets = this.buildBuckets(liveEnvironments, tombstones, orphanScan, templateScan, usage);
 
     const attributedBytes =
@@ -175,6 +186,13 @@ export class PlatformStorageSnapshotService {
       .from(projectEnvironments)
       .innerJoin(projects, eq(projects.id, projectEnvironments.projectId))
       .leftJoin(environments, eq(environments.id, projectEnvironments.environmentId)) as Promise<LiveEnvironmentRow[]>;
+  }
+
+  private async loadBackupDirectories(): Promise<Map<string, string>> {
+    const rows = await db
+      .select({ projectEnvironmentId: projectEnvironmentBackups.projectEnvironmentId })
+      .from(projectEnvironmentBackups);
+    return new Map(rows.map((row) => [row.projectEnvironmentId, keptBackupDirectory(row.projectEnvironmentId)]));
   }
 
   private loadTombstones(): Promise<TombstoneRow[]> {
@@ -268,7 +286,8 @@ export class PlatformStorageSnapshotService {
     tombstones: TombstoneRow[],
     templateScan: TemplateScan,
     tenantNames: Map<string, string>,
-    usage: Map<string, DirectoryUsage>
+    usage: Map<string, DirectoryUsage>,
+    backupDirectories: Map<string, string>
   ): PlatformStorageTenantView[] {
     const environmentsByTenantProject = new Map<string, Map<string, PlatformStorageEnvironmentView[]>>();
     const projectTitles = new Map<string, string | null>();
@@ -285,7 +304,7 @@ export class PlatformStorageSnapshotService {
         id: row.id,
         environmentName: environmentLabel(row.environmentName, row.isDefault),
         directory: row.directory,
-        ...bytesOf(usage, row.directory),
+        ...withBackup(bytesOf(usage, row.directory), usage, backupDirectories.get(row.id)),
       });
     }
 
@@ -387,6 +406,19 @@ export class PlatformStorageSnapshotService {
 
 function bytesOf(usage: Map<string, DirectoryUsage>, directory: string): DirectoryUsage {
   return usage.get(directory) ?? { bytes: null, error: true };
+}
+
+function withBackup(
+  measured: DirectoryUsage,
+  usage: Map<string, DirectoryUsage>,
+  backupDirectory: string | undefined
+): DirectoryUsage {
+  if (backupDirectory === undefined) return measured;
+  const backup = bytesOf(usage, backupDirectory);
+  return {
+    bytes: measured.bytes === null ? null : measured.bytes + (backup.bytes ?? 0),
+    error: measured.error || backup.error,
+  };
 }
 
 function emptyPendingDeletion(): PlatformStoragePendingDeletionView {

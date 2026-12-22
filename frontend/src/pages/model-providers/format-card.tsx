@@ -5,7 +5,7 @@ import { ApiError } from '~/api/client';
 import {
   AGENTS_AFFECTED_CODE,
   useSaveBaseFormat,
-  type AffectedAgent,
+  type AffectedBySave,
   type BaseFormatId,
   type PlatformModelProvider,
   type TenantModelProvider,
@@ -41,6 +41,7 @@ import {
   StatusBadge,
   WeightInput,
 } from './provider-widgets';
+import { OffInProjects } from './projects-off';
 import { SwitchOffWarningDialog } from './switch-off-warning-dialog';
 import { BASE_FORMAT_LABEL, carriesTraffic, retryTargetsOf, splitError, type SplitRow } from './traffic-split';
 
@@ -59,7 +60,7 @@ export interface FormatCardProps {
 export function FormatCard(props: FormatCardProps) {
   const [draft, setDraft] = createStore<Draft>({});
   const saveFormat = useSaveBaseFormat();
-  const [affectedAgents, setAffectedAgents] = createSignal<AffectedAgent[] | null>(null);
+  const [affected, setAffected] = createSignal<AffectedBySave | null>(null);
   const label = () => BASE_FORMAT_LABEL[props.format];
 
   const routing = (row: TenantModelProvider): Routing => draft[row.name] ?? routingOf(row);
@@ -125,9 +126,9 @@ export function FormatCard(props: FormatCardProps) {
           toast.success(`${label()} model providers saved`);
         },
         onError: (err) => {
-          const affected = affectedAgentsOf(err);
-          if (affected) {
-            setAffectedAgents(affected);
+          const affectedBySave = affectedBySaveOf(err);
+          if (affectedBySave) {
+            setAffected(affectedBySave);
             return;
           }
           toast.error(err instanceof ApiError ? err.message : `The ${label()} model providers could not be saved`);
@@ -196,6 +197,7 @@ export function FormatCard(props: FormatCardProps) {
                     </span>
                     <ProviderPill row={row} />
                     <Show when={builtInOf(row.name)}>{(builtIn) => <BuiltInPlatformPills row={builtIn()} />}</Show>
+                    <OffInProjects row={row} audience={props.audience} />
                   </div>
                   <Show when={builtInOf(row.name)}>
                     {(builtIn) => <BuiltInPlatformDetails row={builtIn()} editable />}
@@ -291,8 +293,8 @@ export function FormatCard(props: FormatCardProps) {
       </Show>
       <SwitchOffWarningDialog
         formatLabel={label()}
-        agents={affectedAgents()}
-        onClose={() => setAffectedAgents(null)}
+        affected={affected()}
+        onClose={() => setAffected(null)}
         onSaveAnyway={() => save(true)}
       />
     </div>
@@ -353,7 +355,9 @@ function FormatCardFooter(props: {
   );
 }
 
-function affectedAgentsOf(err: unknown): AffectedAgent[] | null {
+function affectedBySaveOf(err: unknown): AffectedBySave | null {
   if (!(err instanceof ApiError) || err.code !== AGENTS_AFFECTED_CODE) return null;
-  return Array.isArray(err.details.agents) ? (err.details.agents as AffectedAgent[]) : null;
+  const { agents, projects } = err.details;
+  if (!Array.isArray(agents)) return null;
+  return { agents, projects: Array.isArray(projects) ? projects : [] };
 }

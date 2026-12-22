@@ -212,6 +212,109 @@
           "output": 40,
           "cache_read": 0.4,
           "cache_write": 10
+        },
+        "experimental": {
+          "modes": {
+            "fast": {
+              "cost": {
+                "input": 16,
+                "output": 80,
+                "cache_read": 0.8,
+                "cache_write": 20
+              },
+              "provider": {
+                "body": {
+                  "service_tier": "priority"
+                }
+              }
+            },
+            "ultrafast": {
+              "cost": {
+                "input": 24,
+                "output": 120,
+                "cache_read": 1.2,
+                "cache_write": 30
+              },
+              "provider": {
+                "body": {
+                  "service_tier": "ultrafast"
+                }
+              }
+            }
+          }
+        }
+      },
+      "gpt-6.3-astra": {
+        "id": "gpt-6.3-astra",
+        "name": "GPT-6.3 Astra",
+        "family": "gpt-astra",
+        "release_date": "2026-12-11",
+        "attachment": true,
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "temperature": false,
+        "tool_call": true,
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "input": 922000,
+          "output": 128000
+        },
+        "cost": {
+          "input": 8,
+          "output": 40,
+          "cache_read": 0.4,
+          "cache_write": 10
+        },
+        "experimental": {
+          "modes": {
+            "fast": {
+              "cost": {
+                "input": 16,
+                "output": 80,
+                "cache_read": 0.8,
+                "cache_write": 20
+              },
+              "provider": {
+                "body": {
+                  "service_tier": "priority"
+                }
+              }
+            },
+            "ultrafast": {
+              "cost": {
+                "input": 24,
+                "output": 120,
+                "cache_read": 1.2,
+                "cache_write": 30
+              },
+              "provider": {
+                "body": {
+                  "service_tier": "ultrafast"
+                }
+              }
+            }
+          }
         }
       },
       "gpt-6.2-sol": {
@@ -268,6 +371,19 @@
               "provider": {
                 "body": {
                   "service_tier": "priority"
+                }
+              }
+            },
+            "ultrafast": {
+              "cost": {
+                "input": 6,
+                "output": 30,
+                "cache_read": 0.3,
+                "cache_write": 7.5
+              },
+              "provider": {
+                "body": {
+                  "service_tier": "ultrafast"
                 }
               }
             }

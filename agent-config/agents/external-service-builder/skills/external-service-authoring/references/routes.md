@@ -115,31 +115,56 @@ export const routes = [
 
 ```ts
 export const api = upstream<Manifest>({
-  name: 'api',                                   // lower case; shown in /.well-known/opsiforce
-  api: 'Boards REST API v1',                     // the upstream's API and version, as its docs name them
+  name: 'api',
+  api: 'Boards REST API v1',
   url: ({ serviceConfiguration }) => serviceConfiguration.baseUrl ?? 'https://api.example.com',
-  mount: '/api/v1',                              // optional: the caller-path prefix removed before forwarding
+  mount: '/api/v1',
   credentials: ({ serviceConfiguration }) => ({ headers: { authorization: `Bearer ${serviceConfiguration.token.reveal()}` } }),
 });
 ```
 
-- `url` is a string, or a function of `{ serviceConfiguration, projectConfiguration }` when the address
+- `name` is lower case and shown in `/.well-known/opsiforce`; `api` is the upstream's API and version,
+  as its docs name them.
+- `url` is a string, or a function of `{ serviceConfiguration, projectConfiguration, userConfiguration }` when the address
   is a setting (a self-hosted or regional upstream, a sandbox). Fall back to the upstream's public
   address when the field is blank, as above, so the public service needs no address typed in. Where a
   client sends what the public service splits across hosts (one host for the API, another for files
   or a protocol), declare one upstream per host, each with its own public default.
-- `mount`: callers send `/api/v1/boards/x` and the upstream receives `/boards/x`. Use it when a client
+- `mount` (optional) is the caller-path prefix removed before forwarding: callers send `/api/v1/boards/x` and the upstream receives `/boards/x`. Use it when a client
   expects a prefix at a host of its own (an enterprise-host CLI), so one service can carry several
   upstreams on one Service host without their paths colliding.
 - `credentials(configurations, outgoing)` returns `{ headers?, query? }`, values strings or `Secret`s,
   and may be `async`. The SDK removes the caller's credential headers and any query key you set first,
-  so a key a caller copied from the upstream's docs never wins. Credentials by header, query key or a
-  per-Project secret, and short-lived tokens minted from an app key, are in `references/patterns.md`.
+  so a key a caller copied from the upstream's docs never wins. A Personal service's credentials come
+  from `userConfiguration`, the Project owner's User configuration; a Shared service's from
+  `serviceConfiguration`. Credentials by header or query key, short-lived tokens minted from an app
+  key, and both Personal shapes (an API key, an OAuth 2 sign-in) are in `references/patterns.md`.
 - `upstream.fetch(ctx, path, init?)` calls the upstream from your own code with the same credentials:
   `path` is relative to `url`, without the mount. It makes no Call log row, and in tests it reaches the
   same fake as the route. Use it for lookups inside a check and in form handlers.
 - A request that reaches an upstream with no fake in a test fails as *failed*: a wrongly allowed
   request shows up as a failing test.
+
+**When the upstream rejects a signed-in token.** An `oauth` field's access token arrives refreshed
+when it nears expiry, but a provider can still reject one early (revoked, rotated elsewhere). On the
+upstream's `401`, ask once for a refresh and forward again:
+
+```ts
+through: async (_request, ctx, forward) => {
+  const answer = await forward();
+  if (answer.status !== 401) return answer;
+  return (await ctx.refreshConnections()) ? forward() : answer;
+},
+```
+
+`ctx.refreshConnections()` asks the platform to refresh every connection this call uses (the owner's
+User configuration, the Service configuration's `oauth` fields), then updates `ctx.serviceConfiguration`,
+`ctx.userConfiguration` and the credentials of every later `forward()` and `upstream.fetch` in this
+request. It resolves `true` when the refreshed connections are in place and `false` when the provider
+refused for good: answer what the upstream said, and the next call is refused *not connected* with
+"Reconnect your … account". Ask once per request, never in a loop, and only for a request whose body
+was not streamed (a `GET`, or a body the check already read). Background work asks the same with
+`service.userConfiguration(userId, { refresh: true })` or `service.configuration({ refresh: true })`.
 
 ## Checks
 
@@ -195,7 +220,7 @@ skill, since no upstream docs cover them.
 | --- | --- | --- |
 | *not supported* | 404 | no route matched, a refuse row, `ctx.notSupported`, an unsafe path |
 | *not allowed* | 403 | `ctx.notAllowed` |
-| *not connected* | 403 | the SDK: no Project configuration |
+| *not connected* | 403 | the SDK: no Project configuration; for a Personal service also the owner's account not connected, missing a required field, needing a reconnect, or no longer allowed |
 | *incomplete* | 403 | the SDK: a required field is empty |
 | *failed* | 502 (413 over `bodyLimit`) | a check or handler threw or gave no verdict, the upstream was unreachable |
 | *unidentified* | 401 | the SDK: no valid Caller identity |
@@ -209,8 +234,10 @@ label and the link to that field in the Project's settings:
 
 ```ts
 ctx.notAllowed({ setting: 'boards', message: 'Moving a card needs Change cards on board Roadmap; this Project has Read' });
-// message: "Moving a card needs Change cards on board Roadmap; this Project has Read. Setting "Boards": https://<base>/projects/p-42?configure=boards-svc&field=boards"
 ```
+
+The caller then reads `Moving a card needs Change cards on board Roadmap; this Project has Read. Setting
+"Boards": https://<base>/projects/p-42?configure=boards-svc&tenant=example-org&field=boards`.
 
 - One message per reason, naming the ids involved and the level needed; the calling agent relays it to
   a person who opens the link, so it must make sense on its own.
@@ -240,6 +267,8 @@ A check, `through` and `handle` get `ctx`:
 | `ctx.params` | the pattern's `:name` segments |
 | `ctx.projectConfiguration` | the caller's settings, typed from `service.json`; `secret` fields are `Secret`s |
 | `ctx.serviceConfiguration` | the whole Service configuration, shared by every Project (use only the items the caller references) |
+| `ctx.userConfiguration` | a Personal service's: the Project owner's User configuration, typed from `userForm`, secrets as `Secret`s, an `oauth` field as `OAuthConnection` (`{}` for a Shared service). The SDK refuses the call before any route while it is missing or incomplete |
+| `ctx.refreshConnections()` | asks the platform to refresh this call's `oauth` connections now (§Upstreams and credentials); `true` when they are in place |
 | `ctx.missingServiceFields` | the required Service-form keys the Service configuration lacks; nothing is refused for them, so a row that cannot work without one refuses itself, naming the field an Organization admin must set |
 | `ctx.state` | the service's key-value store (§`ctx.state`) |
 | `ctx.service` | the service as a whole (below) |
@@ -251,8 +280,9 @@ A check, `through` and `handle` get `ctx`:
 
 | Member | What it is |
 | --- | --- |
-| `service.configuration()` | the saved Service configuration, for code with no caller |
-| `service.projectConfigurations()` | every connected ProjectEnvironment with its settings, `[{ projectId, projectEnvironmentId, projectConfiguration }]` |
+| `service.configuration({ refresh? })` | the saved Service configuration, for code with no caller |
+| `service.projectConfigurations()` | every connected ProjectEnvironment with its settings, `[{ projectId, projectEnvironmentId, projectConfiguration, owner }]`; `owner` is the user id of the Project's owner for a Personal service, `null` for a Shared one |
+| `service.userConfiguration(userId, { refresh? })` | a Personal service's: one person's User configuration (an `owner` from the list above), or `null` while it is not connected, incomplete, needs a reconnect or is withheld; for background work and webhooks acting with that person's account |
 | `service.deliver(event, { to })` | hands an Event to chosen ProjectEnvironments (`references/inbound.md`) |
 | `service.count(name, n, { projectEnvironment? })` | adds to a counter for a ProjectEnvironment, or for the service as a whole |
 | `service.state` | the same store as `ctx.state` |

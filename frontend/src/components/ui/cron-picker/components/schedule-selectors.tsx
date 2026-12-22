@@ -24,6 +24,10 @@ const scheduleSelector: ScheduleSelectorObject[] = [
 
 const units = getUnits();
 
+function prefixAt(selector: ScheduleSelectorObject, position: number): string {
+  return position === 0 && selector.name === ScheduleSelector.minute ? 'at' : selector.prefix;
+}
+
 export function ScheduleSelectors(props: Props) {
   const activeOptions = createMemo(() =>
     scheduleSelector.filter((opt) => props.activeScheduleSelectors.includes(opt.name))
@@ -69,9 +73,9 @@ export function ScheduleSelectors(props: Props) {
       <Show when={visibleSelectors().length > 0}>
         <div class="flex gap-2 flex-wrap items-end">
           <For each={visibleSelectors()}>
-            {(sel) => (
+            {(sel, position) => (
               <>
-                <span class="text-xs text-muted-foreground pb-1.5">{sel.prefix}</span>
+                <span class="text-xs text-muted-foreground pb-1.5">{prefixAt(sel, position())}</span>
                 <MultiSelect
                   options={sel.unit}
                   unitIndex={sel.unitIndex}

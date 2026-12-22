@@ -52,9 +52,25 @@ export const formHandlerKinds = ['options', 'info', 'buttons', 'hooks'] as const
 
 export type FormHandlerKind = (typeof formHandlerKinds)[number];
 
-export const configurationHookNames = ['onServiceConfigurationSaved', 'onProjectConfigurationSaved'] as const;
+export const configurationHookNames = [
+  'onServiceConfigurationSaved',
+  'onProjectConfigurationSaved',
+  'onUserConfigurationSaved',
+] as const;
 
 type ConfigurationHookName = (typeof configurationHookNames)[number];
+
+const hookForms: Record<ConfigurationHookName, FormName> = {
+  onServiceConfigurationSaved: 'serviceForm',
+  onProjectConfigurationSaved: 'projectForm',
+  onUserConfigurationSaved: 'userForm',
+};
+
+const formNames: readonly FormName[] = ['serviceForm', 'projectForm', 'userForm'];
+
+function formNameOf(value: unknown): FormName | null {
+  return (formNames as readonly unknown[]).includes(value) ? (value as FormName) : null;
+}
 
 export interface FormHandlerPath {
   kind: FormHandlerKind;
@@ -94,6 +110,7 @@ export interface FormHandlerPlatform {
   service: ServiceHandle;
   lookupFor(configurations: () => Promise<Configurations>): UpstreamLookup;
   containsServiceSecret(texts: readonly string[], serviceConfiguration: FormValues): boolean;
+  containsUserSecret(texts: readonly string[], userConfiguration: FormValues): boolean;
 }
 
 class FormHandlerRefusal extends Error {
@@ -158,9 +175,11 @@ export function createFormHandlers(defined: DefinedService, platform: FormHandle
 
   const contextOf = (call: FormHandlerCall, form: FormName, configurations: Configurations): FormHandlerContext => ({
     caller: call.caller,
+    user: call.caller.user ?? null,
     form,
     serviceConfiguration: configurations.serviceConfiguration,
     projectConfiguration: configurations.projectConfiguration,
+    userConfiguration: configurations.userConfiguration ?? null,
     state: platform.state,
     service: platform.service,
     note: call.note,
@@ -181,6 +200,9 @@ export function createFormHandlers(defined: DefinedService, platform: FormHandle
       configuration.projectConfiguration === null
         ? null
         : withSecrets(manifest.projectForm, configuration.projectConfiguration),
+    userConfiguration: configuration.userConfiguration
+      ? withSecrets(manifest.userForm, configuration.userConfiguration)
+      : null,
   });
 
   const run = async <Value>(step: string, handler: () => Value | Promise<Value>): Promise<Value> => {
@@ -197,12 +219,15 @@ export function createFormHandlers(defined: DefinedService, platform: FormHandle
     if (!(configurationHookNames as readonly string[]).includes(name)) {
       throw notSupported(`no hook named "${call.path.name}"`);
     }
-    const form: FormName = name === 'onServiceConfigurationSaved' ? 'serviceForm' : 'projectForm';
+    const form = hookForms[name];
     if (form === 'projectForm' && call.caller.projectEnvironmentId === undefined) {
       throw notSupported(`${name} names no ProjectEnvironment`);
     }
+    if (form === 'userForm' && call.caller.user === undefined) {
+      throw notSupported(`${name} names no user`);
+    }
     const body = await jsonBody(call.body);
-    platform.configurations.forget?.(call.caller);
+    platform.configurations.forget?.(call.caller, form);
     const hook = definition.hooks?.[name];
     if (hook === undefined) return new Response(null, { status: 204 });
     const fields = manifest[form];
@@ -222,25 +247,32 @@ export function createFormHandlers(defined: DefinedService, platform: FormHandle
     const handler = definition[kind]?.[name];
     if (handler === undefined) throw notSupported(`no ${kind} handler named "${name}"`);
     const body = await jsonBody(call.body);
-    const form = body.form === 'serviceForm' || body.form === 'projectForm' ? body.form : null;
-    if (form === null) throw malformed('form is neither serviceForm nor projectForm');
+    const form = formNameOf(body.form);
+    if (form === null) throw malformed('form is none of serviceForm, projectForm and userForm');
+    if (form === 'userForm' && call.caller.user === undefined) {
+      throw notSupported(`a User-form ${kind} call names no user`);
+    }
     const outsideAnyProject = form === 'projectForm' && call.caller.projectEnvironmentId === undefined;
     if (outsideAnyProject && kind !== 'options') {
       throw notSupported(`a Project-form ${kind} call names no ProjectEnvironment`);
     }
     const values = isPlainObject(body.values) ? body.values : {};
     let plainServiceConfiguration: FormValues;
+    let plainUserConfiguration: FormValues = {};
     let configurations: Configurations;
     if (form === 'serviceForm') {
       plainServiceConfiguration = values;
       configurations = {
         serviceConfiguration: withSecrets(manifest.serviceForm, values),
         projectConfiguration: null,
+        userConfiguration: null,
       };
     } else {
       const saved = await savedConfigurations(call);
       plainServiceConfiguration = saved.serviceConfiguration;
-      configurations = opened(outsideAnyProject ? { ...saved, projectConfiguration: null } : saved);
+      plainUserConfiguration = saved.userConfiguration ?? {};
+      const projectless = outsideAnyProject || form === 'userForm';
+      configurations = opened(projectless ? { ...saved, projectConfiguration: null } : saved);
     }
     const draft = {
       form,
@@ -256,7 +288,10 @@ export function createFormHandlers(defined: DefinedService, platform: FormHandle
     if (text === undefined) {
       throw failed('failed', `${kind}.${name} returned nothing`);
     }
-    if (platform.containsServiceSecret([text], plainServiceConfiguration)) {
+    if (
+      platform.containsServiceSecret([text], plainServiceConfiguration) ||
+      platform.containsUserSecret([text], plainUserConfiguration)
+    ) {
       throw failed('secretInAnswer', 'answer contained a secret');
     }
     return new Response(text, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } });

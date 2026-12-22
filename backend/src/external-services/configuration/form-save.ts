@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import type { Field } from '@opsiforce/external-service-sdk';
 import { formValuesSchema, valueFieldsOf, visibleFieldKeys } from '@opsiforce/external-service-sdk/platform';
-import type { JsonValue } from '../../common/json';
+import type { JsonObject, JsonValue } from '../../common/json';
 import type { SealedSecret, SecretSealer } from '../../sealing/secret-sealer';
 import {
   isListItem,
   isPlainValues,
   itemFieldsOf,
   itemPrefix,
+  StoredOAuthConnection,
   StoredSecret,
   withStandIns,
   type ConfigurationValues,
@@ -15,7 +16,8 @@ import {
 } from './configuration-values';
 import { isGeneratedField, type GeneratedValue, type GeneratedValueSource } from './generated-values';
 import { InvalidConfigurationError, type ConfigurationIssue } from './invalid-configuration.error';
-import { readTolerantly } from './tolerant-read';
+import { readTolerantly, storedConnectionsOf } from './tolerant-read';
+import { checkedUserPickers } from './user-pickers';
 
 export interface Generation {
   source: GeneratedValueSource;
@@ -34,6 +36,7 @@ export interface FormSave {
   keepRenamedKeys?: boolean;
   generation?: Generation;
   newItemId?: () => string;
+  pickableUsers?: ReadonlySet<string>;
 }
 
 export interface SavedFormValues {
@@ -105,6 +108,8 @@ function mergedSubmission(
     if (field.type === 'secret') {
       if (isTypedText(value)) merged[field.key] = value;
       else if (current[field.key] instanceof StoredSecret) merged[field.key] = current[field.key];
+    } else if (field.type === 'oauth') {
+      if (current[field.key] instanceof StoredOAuthConnection) merged[field.key] = current[field.key];
     } else if (isGeneratedField(field)) {
       if (isTypedText(value)) merged[field.key] = value;
       else if (current[field.key] !== undefined) merged[field.key] = current[field.key];
@@ -161,6 +166,20 @@ function sealedSecret(save: FormSave, value: unknown, path: string): SealedSecre
   return save.sealer.seal(save.sealer.open(value.sealed, save.placeOf(value.path)), place);
 }
 
+function storedOAuthAt(save: FormSave, connection: StoredOAuthConnection, path: string): JsonObject {
+  if (connection.path === path) return connection.stored();
+  const opened = save.sealer.open(connection.sealed as unknown as JsonValue, save.placeOf(connection.path));
+  return connection.storedWith(save.sealer.seal(opened, save.placeOf(path)));
+}
+
+function withConnectionsOptional(form: readonly Field[]): Field[] {
+  return form.map((field) => {
+    if (field.type === 'section') return { ...field, fields: withConnectionsOptional(field.fields) };
+    if (field.type === 'oauth') return { ...field, required: false };
+    return field;
+  }) as Field[];
+}
+
 function sealedLevel(
   save: FormSave,
   form: readonly Field[],
@@ -171,8 +190,13 @@ function sealedLevel(
   const level: ConfigurationValues = {};
   for (const field of valueFieldsOf(form)) {
     const value = validated[field.key];
-    if (value === undefined) continue;
     const path = `${prefix}${field.key}`;
+    if (field.type === 'oauth') {
+      const connection = merged[field.key];
+      if (connection instanceof StoredOAuthConnection) level[field.key] = storedOAuthAt(save, connection, path);
+      continue;
+    }
+    if (value === undefined) continue;
     if (field.type === 'secret') {
       level[field.key] = sealedSecret(save, merged[field.key], path);
     } else if (field.type === 'list' && Array.isArray(value)) {
@@ -244,7 +268,10 @@ export function savedFormValues(save: FormSave): SavedFormValues {
   if (!isPlainValues(save.submitted)) {
     throw new InvalidConfigurationError([{ pointer: '/', message: 'must be an object of field values' }]);
   }
-  const current = readTolerantly(save.form, save.stored).values;
+  const current = {
+    ...storedConnectionsOf(save.form, save.stored),
+    ...readTolerantly(save.form, save.stored).values,
+  };
   const merged = mergedSubmission(
     save.form,
     save.submitted,
@@ -252,12 +279,14 @@ export function savedFormValues(save: FormSave): SavedFormValues {
     storedOrNewItemId(save.newItemId ?? newListItemId)
   );
   const generated = save.generation ? filledGenerated(save.form, merged, save.generation, '') : [];
-  const result = formValuesSchema(save.form).safeParse(withStandIns(save.form, merged));
+  const result = formValuesSchema(withConnectionsOptional(save.form)).safeParse(withStandIns(save.form, merged));
   if (!result.success) throw new InvalidConfigurationError(issuesOf(result.error));
+  const checked = checkedUserPickers(save.form, result.data, save.pickableUsers ?? new Set());
+  if (checked.issues.length > 0) throw new InvalidConfigurationError(checked.issues);
   return {
     values: {
       ...retainedRemovedKeys(save.form, save.stored, save.reservedKeys ?? [], save.keepRenamedKeys ?? false),
-      ...sealedLevel(save, save.form, result.data, merged, ''),
+      ...sealedLevel(save, save.form, checked.values, merged, ''),
     },
     generated,
   };

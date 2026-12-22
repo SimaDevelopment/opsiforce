@@ -20,6 +20,7 @@ import {
 import { ProjectService } from '../project/project.service';
 import { TenantService } from '../tenant/tenant.service';
 import type { CreateProjectDto, ProjectResponse } from '../project/project.types';
+import type { VisibilityViewer } from '../project/visibility-viewer';
 import type { UserRecord } from '../user/user.service';
 import type {
   CreateFolderDto,
@@ -281,6 +282,10 @@ export class WorkspaceService {
     return rows.length > 0;
   }
 
+  listPublicProjects(tenantId: string): Promise<ProjectResponse[]> {
+    return this.projectService.findAllPublic(tenantId);
+  }
+
   async listProjects(params: WorkspaceAccessParams): Promise<ProjectResponse[]> {
     await this.findOne(params);
     return this.projectService.findAllInWorkspace(params.tenantId, params.workspaceId);
@@ -423,20 +428,21 @@ export class WorkspaceService {
     workspaceId: string | null;
     projectId: string;
     folderId?: string | null;
-    tenantId: string;
-    userId: string;
+    viewer: VisibilityViewer;
     canManageWorkspaces: boolean;
     canMoveProjectsBetweenWorkspaces: boolean;
   }): Promise<ProjectResponse> {
-    const { workspaceId, projectId, tenantId, userId, canManageWorkspaces, canMoveProjectsBetweenWorkspaces } = params;
+    const { workspaceId, projectId, viewer, canManageWorkspaces, canMoveProjectsBetweenWorkspaces } = params;
+    const { tenantId, userId } = viewer;
 
     if (workspaceId === null && !canManageWorkspaces) {
       throw new ForbiddenException('Missing permission: can_manage_workspaces');
     }
 
     const project = canManageWorkspaces
-      ? await this.projectService.findOneUnlessHidden(projectId, tenantId, userId)
-      : await this.projectService.findOneForUser({ projectId, tenantId, userId });
+      ? await this.projectService.findOneUnlessHidden(projectId, viewer)
+      : await this.projectService.findOneVisibleToUser(projectId, viewer);
+    await this.projectService.assertMovableBy({ tenantId, userId }, project.id);
 
     const keepsWorkspace = workspaceId === project.workspaceId;
 

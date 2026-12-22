@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import type { TenantContext } from '../../tenant/tenant.decorator';
 import type { IdentityKind } from '../../identity/forwarded-identity.service';
 import type { Permission } from '../../permission/permission.constants';
+import type { VisibilityViewer } from '../../project/visibility-viewer';
 import type { TenantRef } from '../errors/error.schema';
 import { Errors } from '../errors/public-api-error';
 
@@ -24,6 +25,7 @@ export interface Caller {
   tenant: TenantRef;
   tenants: TenantRef[];
   permissions: ReadonlySet<string>;
+  viewer: VisibilityViewer;
 }
 
 export type CallerRequest = FastifyRequest & { caller?: Caller; tenantContext?: TenantContext };

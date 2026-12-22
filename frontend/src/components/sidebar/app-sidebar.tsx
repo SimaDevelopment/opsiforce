@@ -5,7 +5,7 @@ import { useAgents } from '~/api/agents';
 import { usePermissions } from '~/api/permissions';
 import { useCurrentUser } from '~/api/user';
 import { useCreateDefaultProject } from '~/api/default-project-target';
-import { limitRefusalMessage } from '~/api/limits';
+import { createRefusalMessage } from '~/api/limits';
 import { firstPermittedSettingsTab } from '~/constants/settings-tabs';
 import { firstPermittedAdminTab } from '~/constants/admin-tabs';
 import {
@@ -48,6 +48,7 @@ import {
   Calendar,
   ChevronsUpDown,
   FolderKanban,
+  KeyRound,
   LogOut,
   Plus,
   Search,
@@ -95,14 +96,17 @@ export function AppSidebar() {
 
   // the same persisted signals ProjectSidebar reads, kept in step by the
   // storage event rather than by a shared provider
-  const filters = createProjectFilters();
-  const [filtersOpen, setFiltersOpen] = createSignal(false);
   const allProjects = useProjects();
+  const filters = createProjectFilters(
+    () => allProjects.data,
+    () => currentUser.data?.id
+  );
+  const [filtersOpen, setFiltersOpen] = createSignal(false);
   const allWorkspaces = useWorkspaces();
   const matchCount = () =>
     filterProjects(
       allProjects.data,
-      { scope: filters.scope(), recency: filters.recency(), status: filters.status() },
+      { scope: filters.scope(), recency: filters.recency(), status: filters.status(), creator: filters.creator() },
       allWorkspaces.data,
       currentUser.data?.id
     ).length;
@@ -126,7 +130,7 @@ export function AppSidebar() {
         search: { prompt: undefined, promptId: undefined },
       });
     } catch (err) {
-      toast.error(limitRefusalMessage(err, 'Failed to create project'));
+      toast.error(createRefusalMessage(err, 'Failed to create project'));
     }
   };
 
@@ -174,6 +178,9 @@ export function AppSidebar() {
             onRecencyChange={filters.setRecency}
             status={filters.status()}
             onStatusChange={filters.setStatus}
+            creators={filters.creators()}
+            creator={filters.creator()}
+            onCreatorChange={filters.setCreator}
             active={filters.active()}
             onReset={filters.reset}
             matchCount={matchCount()}
@@ -336,6 +343,10 @@ export function AppSidebar() {
                   <p class="text-sm font-medium truncate">{userName()}</p>
                 </div>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => navigate({ to: '/accounts' })}>
+                  <KeyRound class="w-4 h-4 text-muted-foreground" />
+                  Your accounts
+                </DropdownMenuItem>
                 <Show when={canOpenAdmin()}>
                   <DropdownMenuItem onSelect={() => navigate({ to: '/admin' })}>
                     <Server class="w-4 h-4 text-muted-foreground" />

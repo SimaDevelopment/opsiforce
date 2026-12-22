@@ -1,11 +1,12 @@
 import { describe, expect } from "bun:test"
 import { Effect, Schema, Stream } from "effect"
-import { LLM, LLMResponse, Message, ToolDefinition, type LanguageModel, Media } from "../../src/index.js"
+import { ai, type LanguageModel, Media, Message, ToolDefinition } from "../../src/effect.js"
+import { LLMResponse } from "../../src/schema/index.js"
 import { AmazonBedrock, Anthropic, Google, OpenAI, XAI } from "../../src/providers.js"
-import { LLMClient } from "../../src/route.js"
-import { Tool } from "../../src/tool.js"
+import { tool } from "../../src/tool.js"
 import { runTools } from "../lib/tool-runtime.js"
 import { recordedTests } from "../recorded-test.js"
+import { generateResponse } from "../lib/response.js"
 
 const CODE = "ORCHID-7391"
 const PDF =
@@ -89,10 +90,11 @@ const readPdf = ToolDefinition.make({
   description: "Read the attached PDF.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 })
-const readPdfRuntime = Tool.make({
+const readPdfRuntime = tool({
+  name: "read_pdf",
   description: readPdf.description,
-  parameters: Schema.Struct({ path: Schema.String }),
-  success: Schema.String,
+  input: Schema.Struct({ path: Schema.String }),
+  output: Schema.String,
   execute: () => Effect.succeed("PDF read successfully"),
   toModelOutput: () => [
     { type: "text", text: "PDF read successfully" },
@@ -106,7 +108,7 @@ const readPdfRuntime = Tool.make({
 })
 
 const expectCode = (response: LLMResponse) => {
-  expect(response.finishReason.normalized).toBe("stop")
+  expect(response.finish.reason).toBe("stop")
   expect(response.text.toUpperCase()).toContain(CODE)
 }
 
@@ -123,12 +125,12 @@ describe("PDF recorded", () => {
       },
       Effect.gen(function* () {
         expectCode(
-          yield* LLMClient.generate(
-            LLM.request({
-              id: `recorded_pdf_${target.id}_user_input`,
+          yield* generateResponse(
+            ai.request({
               model: target.model,
               cache: "none",
-              generation: { maxTokens: target.maxTokens, temperature: 0 },
+              maxTokens: target.maxTokens,
+              temperature: 0,
               messages: [
                 Message.user([
                   { type: "media", media: Media.base64(PDF, "application/pdf"), filename: target.filename },
@@ -154,31 +156,31 @@ describe("PDF recorded", () => {
         if (target.id === "gemini") {
           const events = Array.from(
             yield* runTools({
-              request: LLM.request({
-                id: "recorded_pdf_gemini_tool_result",
+              request: ai.request({
                 model: target.model,
                 system:
                   "Call read_pdf exactly once with path verification.pdf, then reply only with the verification code from its PDF.",
                 prompt: "Use read_pdf with path verification.pdf and return the verification code.",
                 cache: "none",
-                generation: { maxTokens: target.maxTokens, temperature: 0 },
+                maxTokens: target.maxTokens,
+                temperature: 0,
               }),
-              tools: { read_pdf: readPdfRuntime },
+              tools: [readPdfRuntime],
             }).pipe(Stream.runCollect),
           )
-          expect(events.at(-1)).toMatchObject({ type: "finish", reason: { normalized: "stop" } })
+          expect(events.at(-1)).toMatchObject({ type: "finish", reason: "stop" })
           expect(LLMResponse.text({ events }).toUpperCase()).toContain(CODE)
           return
         }
 
         expectCode(
-          yield* LLMClient.generate(
-            LLM.request({
-              id: `recorded_pdf_${target.id}_tool_result`,
+          yield* generateResponse(
+            ai.request({
               model: target.model,
               system: "Read the PDF returned by the tool and follow the user's response format exactly.",
               cache: "none",
-              generation: { maxTokens: target.maxTokens, temperature: 0 },
+              maxTokens: target.maxTokens,
+              temperature: 0,
               messages: [
                 Message.user(prompt),
                 Message.assistant([{ type: "tool-call", id: "call_pdf_1", name: readPdf.name, input: {} }]),

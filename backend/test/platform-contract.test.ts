@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { FALLBACK_APP_PORT, agentAppPort, sharedAppPort, readMergedAgentRegistry } from '../src/agent/agent-config';
 import { buildPodSpec, type PodTemplateOptions } from '../src/pod/pod.template';
@@ -10,6 +11,11 @@ const agentConfig = join(process.cwd(), '..', 'agent-config');
 const entrypoint = readFileSync(join(agentConfig, 'scripts', 'entrypoint.sh'), 'utf8');
 const podTemplate = readFileSync(join(process.cwd(), 'src', 'pod', 'pod.template.ts'), 'utf8');
 const platformSkill = readFileSync(join(agentConfig, 'skills', 'platform', 'SKILL.md'), 'utf8');
+const workspaceMigrate = () =>
+  import(pathToFileURL(join(agentConfig, 'scripts', 'agent-workspace-migrate.mjs')).href) as Promise<{
+    createContext: (env: Record<string, string>) => { imagePluginsRoot: string };
+    workspacePluginNames: (imageConfig: unknown) => string[];
+  }>;
 
 function withoutCodeBlocks(markdown: string): string {
   return markdown.replaceAll(/^```[\s\S]*?^```/gm, '');
@@ -153,24 +159,70 @@ describe('the inbound skills that became Service skills', () => {
 });
 
 const OBSERVER_DIRECTORY = '/opt/opsiforce/opencode-plugins/observer';
+const WEBSEARCH_DIRECTORY = '/workspace/.opencode/opsiforce-plugins/websearch';
+const vendoredSearchProviders = join(process.cwd(), '..', 'frontend/opencode/packages/core/src/plugin/websearch');
+const BUILT_IN_SEARCH_PROVIDERS = readdirSync(vendoredSearchProviders)
+  .filter((file) => file.endsWith('.ts'))
+  .flatMap(
+    (file) =>
+      readFileSync(join(vendoredSearchProviders, file), 'utf8').match(/(?<=id: ")opencode\.websearch\.[a-z-]+(?=")/g) ??
+      []
+  );
 const GPT_6_MODELS = [
   'gpt-6-astra',
   'gpt-6.1-sol',
   'gpt-6.1-sol-fast',
   'gpt-6.2-astra',
+  'gpt-6.2-astra-fast',
+  'gpt-6.2-astra-ultrafast',
+  'gpt-6.3-astra',
+  'gpt-6.3-astra-fast',
+  'gpt-6.3-astra-ultrafast',
   'gpt-6.2-sol',
   'gpt-6.2-sol-fast',
+  'gpt-6.2-sol-ultrafast',
 ];
 const CLAUDE_EFFORT_OPT_OUTS = ['claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1'];
 
 interface OpencodeProvider {
   settings?: Record<string, unknown>;
-  models: Record<string, { settings?: Record<string, unknown>; compatibility?: Record<string, unknown> }>;
+  models: Record<
+    string,
+    {
+      name?: string;
+      modelID?: string;
+      body?: Record<string, unknown>;
+      settings?: Record<string, unknown>;
+      compatibility?: Record<string, unknown>;
+    }
+  >;
 }
+
+interface CatalogMode {
+  provider?: { body?: Record<string, unknown> };
+}
+
+const modelCatalog = JSON.parse(readFileSync(join(agentConfig, 'models.json'), 'utf8')) as Record<
+  string,
+  { models?: Record<string, { name?: string; experimental?: { modes?: Record<string, CatalogMode> } }> }
+>;
+const catalogModes = Object.entries(modelCatalog).flatMap(([provider, { models }]) =>
+  Object.entries(models ?? {}).flatMap(([model, { name, experimental }]) =>
+    Object.entries(experimental?.modes ?? {}).map(([mode, { provider: request }]) => ({
+      provider,
+      id: `${model}-${mode}`,
+      name: `${name} ${mode.charAt(0).toUpperCase()}${mode.slice(1)}`,
+      modelID: model,
+      body: request?.body,
+    }))
+  )
+);
 
 describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s', (file) => {
   const config = JSON.parse(readFileSync(join(agentConfig, file), 'utf8')) as {
     plugins?: string[];
+    automations?: boolean;
+    websearch?: { provider?: string };
     providers: Record<string, OpencodeProvider>;
   };
   const { openai, anthropic } = config.providers;
@@ -181,6 +233,19 @@ describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s'
     expect(config.plugins).toContain('-opencode.tools');
   });
 
+  it('searches the web only through the Opsiforce provider, with every built-in search provider switched off', () => {
+    expect(BUILT_IN_SEARCH_PROVIDERS).not.toHaveLength(0);
+    expect(config.plugins?.filter((entry) => entry === WEBSEARCH_DIRECTORY)).toHaveLength(1);
+    expect(config.plugins).toEqual(expect.arrayContaining(BUILT_IN_SEARCH_PROVIDERS.map((id) => `-${id}`)));
+    expect(config.websearch?.provider).toBe('opsiforce');
+  });
+
+  it('loads the websearch plugin from the workspace, where every Agent Update lays it beside this config', async () => {
+    const { workspacePluginNames } = await workspaceMigrate();
+
+    expect(workspacePluginNames(config)).toEqual(['websearch']);
+  });
+
   it('opts the named models out of the terse verbosity default and of in-place effort updates', () => {
     for (const model of GPT_6_MODELS) {
       expect(openai.models[model]?.settings?.textVerbosity, model).toBe('medium');
@@ -189,6 +254,21 @@ describe.each(['opencode.json', 'opencode.local.json'])('the opencode config %s'
     for (const model of CLAUDE_EFFORT_OPT_OUTS) {
       expect(anthropic.models[model]?.compatibility?.supportsEffortUpdates, model).toBe(false);
     }
+  });
+
+  it('names the base model and request body of every catalog mode, for a pod whose baked catalog predates the mode', () => {
+    expect(catalogModes.length).toBeGreaterThan(0);
+    for (const mode of catalogModes) {
+      expect(config.providers[mode.provider]?.models[mode.id], mode.id).toMatchObject({
+        name: mode.name,
+        modelID: mode.modelID,
+        body: mode.body,
+      });
+    }
+  });
+
+  it('switches off automations, which would run turns on a timer in a pod that idle suspend stops', () => {
+    expect(config.automations).toBe(false);
   });
 
   it('sets no Anthropic reasoningEffort, a setting the Anthropic protocol never reads', () => {
@@ -207,12 +287,26 @@ describe('the opencode plugins', () => {
     expect(cli).toBeDefined();
     expect(devDependencies['@opencode/plugin']).toBe(cli);
   });
+
+  it('are built where Agent Updates copy the workspace plugins from', async () => {
+    const dockerfile = readFileSync(join(process.cwd(), '..', 'docker', 'Dockerfile.agent'), 'utf8');
+    const { imagePluginsRoot } = (await workspaceMigrate()).createContext({});
+
+    expect(dockerfile).toContain(`COPY --from=opencode-plugins /out/ ${imagePluginsRoot}/`);
+  });
 });
 
 describe('the entrypoint', () => {
   it('waits for an executable startup.sh instead of crash-looping without one', () => {
     expect(entrypoint).toContain('while [ ! -x /workspace/app/startup.sh ]');
     expect(entrypoint).toContain('exec /workspace/app/startup.sh');
+  });
+
+  it('starts opencode with automations off above every workspace config file', () => {
+    const [, content] = /^OPENCODE_CONFIG_CONTENT='([^']*)' guard opencode /m.exec(entrypoint) ?? [];
+
+    expect(content).toBeDefined();
+    expect(JSON.parse(content)).toEqual({ automations: false });
   });
 });
 

@@ -13,7 +13,8 @@ adrs: [0109]
 ### The display
 
 - Every agent pod runs one Xvfb display, `:99`, with Openbox on a single workspace, under `guard`; Openbox maximizes every normal window without a title bar, so an app fills the screen; every process in the pod inherits `DISPLAY`, sub-agents and the App included ([ADR-0109](../adr/0109-an-agent-pod-has-one-desktop-streamed-per-viewer-through-the-agent-proxy-and-announced-by-a-held-stream.md)). There is no second display and no desktop environment.
-- `BROWSER` and the XDG defaults point at `desktop-browser`, so any "open in browser" — a CLI login, a link in a GUI app — lands in Chromium on `:99`, and the launcher runs `desktop show` on the window it opened, so a login a command starts comes up for the user. It adds `--no-sandbox` only as root, and skips certificate checks where the pod sets `AGENT_BROWSER_IGNORE_HTTPS_ERRORS=1`, as agent-browser does.
+- `BROWSER` and the XDG defaults point at `desktop-browser`, so any "open in browser" — a CLI login, a link in a GUI app — lands in Chromium on `:99`, and the launcher runs `desktop show` on the window it opened, so a login a command starts comes up for the user. It adds `--no-sandbox` only as root, with `--test-type` to hide the warning bar that flag brings, and skips certificate checks where the pod sets `AGENT_BROWSER_IGNORE_HTTPS_ERRORS=1`, as agent-browser does.
+- Managed Chromium policies open new tabs on `about:blank` and hide the bookmarks bar, so a window opened with no URL is empty instead of showing the search page and bookmarks Debian's Chromium ships with.
 - Pods mount a memory-backed `/dev/shm` capped at 512 MiB for Chromium and Electron; pages count toward the agent's memory limit and reserve nothing.
 - The Agent runs `desktop list` for the windows and their IDs, and `desktop show [WINDOW_ID]` to bring the whole desktop or one window up for the user.
 

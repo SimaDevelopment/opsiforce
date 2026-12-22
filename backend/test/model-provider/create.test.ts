@@ -26,6 +26,8 @@ import { createPublicApiTestApp, type PublicApiTestApp } from '../public-api/sup
 import { BASE_FORMATS } from '../../src/model-provider/base-formats';
 import { servedModelsOf } from '../../src/model-provider/bifrost-provider-shape';
 
+const OFF_IN_NO_PROJECT = { chat: 0, backend: 0 };
+
 const CATALOG_WIDE = { allowed_models: ['*'], key_ids: ['*'] };
 const OPENAI_FAMILY = { allowed_models: servedModelsOf(BASE_FORMATS.openai), key_ids: ['*'] };
 const HELM_PROVIDERS = ['openai', 'anthropic', 'custom-openai-1'];
@@ -159,6 +161,7 @@ describe('adding, editing and deleting a Custom model provider', () => {
         backendEnabled: true,
         backendWeight: 1,
         status: 'working',
+        offInProjects: OFF_IN_NO_PROJECT,
       });
       expect(bifrost.chatKeyOf(projectId).provider_configs).toEqual([
         { provider: 'anthropic', weight: 1, ...CATALOG_WIDE },
@@ -423,6 +426,7 @@ describe('adding, editing and deleting a Custom model provider', () => {
           backendEnabled: true,
           backendWeight: 1,
           status: 'working',
+          offInProjects: OFF_IN_NO_PROJECT,
         },
         {
           name: 'custom-openai-1',
@@ -432,6 +436,7 @@ describe('adding, editing and deleting a Custom model provider', () => {
           backendEnabled: false,
           backendWeight: 1,
           status: 'working',
+          offInProjects: OFF_IN_NO_PROJECT,
         },
         {
           name: 'openai',
@@ -441,6 +446,7 @@ describe('adding, editing and deleting a Custom model provider', () => {
           backendEnabled: true,
           backendWeight: 1,
           status: 'working',
+          offInProjects: OFF_IN_NO_PROJECT,
         },
         {
           name: 'own-key',
@@ -451,6 +457,7 @@ describe('adding, editing and deleting a Custom model provider', () => {
           backendEnabled: true,
           backendWeight: 1,
           status: 'working',
+          offInProjects: OFF_IN_NO_PROJECT,
         },
       ]);
     });
@@ -668,6 +675,7 @@ describe('adding, editing and deleting a Custom model provider', () => {
         backendEnabled: true,
         backendWeight: 1,
         status: 'working',
+        offInProjects: OFF_IN_NO_PROJECT,
       });
     });
   });
@@ -731,6 +739,7 @@ describe('adding, editing and deleting a Custom model provider', () => {
         backendEnabled: true,
         backendWeight: 1,
         status: 'working',
+        offInProjects: OFF_IN_NO_PROJECT,
       });
       expect(bifrost.chatKeyOf(projectId).provider_configs).toContainEqual({
         provider: bifrostName,
@@ -1048,6 +1057,7 @@ describe('adding, editing and deleting a Custom model provider', () => {
         backendEnabled: true,
         backendWeight: 1,
         status: 'missing',
+        offInProjects: OFF_IN_NO_PROJECT,
       });
 
       const res = await reenter(admin, 'gateway', {
@@ -1071,6 +1081,7 @@ describe('adding, editing and deleting a Custom model provider', () => {
         backendEnabled: true,
         backendWeight: 1,
         status: 'working',
+        offInProjects: OFF_IN_NO_PROJECT,
       });
       expect(bifrost.chatKeyOf(projectId).provider_configs).toContainEqual({
         provider: bifrostName,

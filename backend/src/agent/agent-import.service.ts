@@ -50,6 +50,7 @@ import {
   importRefused,
   notAnAgentExport,
   serviceSettingsLeftOut,
+  serviceSettingsRefused,
   type AgentImportInspection,
   type AgentImportNote,
   type AgentImportProblem,
@@ -294,7 +295,16 @@ export class AgentImportService {
     if (granted.dropped.length > 0) {
       plan.notes.push(serviceSettingsLeftOut(skillName));
     }
-    return granted.settings;
+    if (!granted.settings) return null;
+    const refusal = await this.serviceCatalog.settingsRefusal(
+      caller.tenantId,
+      externalServiceId,
+      granted.settings,
+      caller.userId
+    );
+    if (refusal === null) return granted.settings;
+    plan.notes.push(serviceSettingsRefused(skillName, refusal));
+    return null;
   }
 
   private async resolveBuiltInSkill(skill: AgentExportManifestSkill, plan: ImportPlan): Promise<void> {

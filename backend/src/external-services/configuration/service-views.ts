@@ -1,18 +1,24 @@
 import { ConflictException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { ConfigService } from '@nestjs/config';
-import type { ServiceManifest } from '@opsiforce/external-service-sdk';
+import type { ServiceManifest, ServiceMode } from '@opsiforce/external-service-sdk';
 import { db } from '../../../db';
 import { environments, type ExternalServiceOriginValue } from '../../../db/schema';
 import { CustomServiceRepository, type CustomServiceRow } from '../custom/custom-service.repository';
 import { sdkStatusOf, type SdkStatus } from '../publishing/sdk-status';
 import type { HookFailure } from '../gate/hook-calls';
 import { servableOrNone, UnservableCustomService } from '../registry/custom-service-catalog';
+import type { OAuthTarget } from '../oauth/oauth-connections';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
+import { SecretSealer } from '../../sealing/secret-sealer';
 import {
+  accountLabelsAt,
+  callersAccountLabels,
   callersOwner,
   masked,
   PLATFORM_OWNER,
+  servicePlaceOf,
+  type AccountLabels,
   type ConfigurationOwner,
   type ConfigurationValues,
 } from './configuration-values';
@@ -20,6 +26,7 @@ import { ConfigurationSaves } from './configuration-saves';
 import { isAvailable, ServiceAvailability } from './service-availability';
 import type { RevealedSecret } from './generated-values';
 import { rotationTarget } from './rotation';
+import { recordsSwitchOf, type RecordsSwitch } from '../calls/records-switch';
 import { serviceWebhookUrl } from './webhook-url';
 import { ServiceConfigurationSaveHooks } from './service-configuration-save-hooks';
 import { ServiceConfigurationStore, type ServiceConfigurationSave } from './service-configuration.store';
@@ -29,6 +36,7 @@ export interface ServiceSummary {
   id: string;
   slug: string;
   origin: ExternalServiceOriginValue;
+  mode: ServiceMode;
   displayName: string;
   description: string;
   icon: string | null;
@@ -76,6 +84,7 @@ export interface CustomServiceView extends OperatorServiceView {
   disabled: boolean;
   sdkVersion: string | null;
   sdk: SdkStatus;
+  records: RecordsSwitch;
   defaultEnvironment: NamedEnvironment | null;
   hidesBuiltIn: boolean;
 }
@@ -90,7 +99,6 @@ export interface UncallableCustomServiceView extends ServiceSummary {
   defaultEnvironment: NamedEnvironment | null;
   manifest: ServiceManifest | null;
   serviceSkill: string | null;
-  builtOnSdk1: boolean;
 }
 
 export interface SavedCustomServiceView extends CustomServiceView {
@@ -112,6 +120,7 @@ export function summaryOf(service: RegisteredService): ServiceSummary {
     id: service.id,
     slug: service.slug,
     origin: service.origin,
+    mode: service.mode,
     displayName: service.manifest.displayName,
     description: service.manifest.description,
     icon: service.icon,
@@ -122,7 +131,8 @@ function operatorViewOf(
   service: RegisteredService,
   read: TolerantRead,
   webhookUrl: string | null,
-  hookFailure: HookFailure | null
+  hookFailure: HookFailure | null,
+  accountLabels: AccountLabels
 ): OperatorServiceView {
   return {
     hookFailure,
@@ -132,7 +142,7 @@ function operatorViewOf(
     serviceSkill: service.serviceSkill,
     webhookUrl,
     serviceConfiguration: {
-      values: masked(service.manifest.serviceForm ?? [], read.values),
+      values: masked(service.manifest.serviceForm ?? [], read.values, accountLabels),
       missing: read.missing,
     },
   };
@@ -144,16 +154,18 @@ function customViewOf(
   webhookUrl: string | null,
   hidesBuiltIn: boolean,
   hookFailure: HookFailure | null,
-  defaultEnvironment: NamedEnvironment | null
+  defaultEnvironment: NamedEnvironment | null,
+  accountLabels: AccountLabels
 ): CustomServiceView {
   return {
     hidesBuiltIn,
-    ...operatorViewOf(service, read, webhookUrl, hookFailure),
+    ...operatorViewOf(service, read, webhookUrl, hookFailure, accountLabels),
     builderChatId: service.home?.builderChatId ?? '',
     published: true,
     disabled: service.home?.disabled ?? false,
     sdkVersion: service.home?.sdkVersion ?? null,
     sdk: sdkStatusOf(service.home?.sdkVersion ?? null),
+    records: recordsSwitchOf(service),
     defaultEnvironment,
   };
 }
@@ -170,7 +182,6 @@ async function namedEnvironment(environmentId: string | null | undefined): Promi
 function uncallableViewOf(
   row: CustomServiceRow,
   development: RegisteredService | null,
-  builtOnSdk1: boolean,
   hidesBuiltIn: boolean,
   defaultEnvironment: NamedEnvironment | null
 ): UncallableCustomServiceView {
@@ -178,6 +189,7 @@ function uncallableViewOf(
     id: row.id,
     slug: row.slug,
     origin: 'custom',
+    mode: row.mode,
     displayName: development?.manifest.displayName ?? row.name,
     description: development?.manifest.description ?? '',
     icon: development?.icon ?? null,
@@ -189,7 +201,6 @@ function uncallableViewOf(
     defaultEnvironment,
     manifest: development?.manifest ?? null,
     serviceSkill: development?.serviceSkill ?? null,
-    builtOnSdk1,
   };
 }
 
@@ -209,7 +220,8 @@ export class ServiceViews implements OnApplicationBootstrap {
     private readonly config: ConfigService,
     private readonly saveHooks: ServiceConfigurationSaveHooks,
     private readonly saves: ConfigurationSaves,
-    private readonly customServices: CustomServiceRepository
+    private readonly customServices: CustomServiceRepository,
+    private readonly sealer: SecretSealer
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -235,12 +247,20 @@ export class ServiceViews implements OnApplicationBootstrap {
     return this.read(this.platformService(id));
   }
 
-  async saveServiceConfiguration(id: string, values: unknown): Promise<SavedOperatorServiceView> {
-    return this.save(this.platformService(id), values);
+  async saveServiceConfiguration(
+    id: string,
+    values: unknown,
+    savedBy: string | null
+  ): Promise<SavedOperatorServiceView> {
+    return this.save(this.platformService(id), values, savedBy);
   }
 
-  async rotateServiceConfiguration(id: string, target: unknown): Promise<SavedOperatorServiceView> {
-    return this.rotate(this.platformService(id), target);
+  async rotateServiceConfiguration(
+    id: string,
+    target: unknown,
+    savedBy: string | null
+  ): Promise<SavedOperatorServiceView> {
+    return this.rotate(this.platformService(id), target, savedBy);
   }
 
   async retryServiceConfigurationHook(id: string): Promise<OperatorServiceView> {
@@ -268,12 +288,28 @@ export class ServiceViews implements OnApplicationBootstrap {
     return this.read(this.configuredCustom(custom));
   }
 
-  saveCustomServiceConfiguration(tenantId: string, id: string, values: unknown): Promise<SavedCustomServiceView> {
-    return this.save(this.customService(tenantId, id), values);
+  async requireTenantService(tenantId: string, id: string, managesCustomServices: boolean): Promise<void> {
+    if ((await this.availableBuiltIns(tenantId)).some((candidate) => candidate.id === id)) return;
+    if (managesCustomServices && (await this.customServices.findInTenant(tenantId, id))) return;
+    throw new NotFoundException(`No External Service ${id}`);
   }
 
-  rotateCustomServiceConfiguration(tenantId: string, id: string, target: unknown): Promise<SavedCustomServiceView> {
-    return this.rotate(this.customService(tenantId, id), target);
+  saveCustomServiceConfiguration(
+    tenantId: string,
+    id: string,
+    values: unknown,
+    savedBy: string | null
+  ): Promise<SavedCustomServiceView> {
+    return this.save(this.customService(tenantId, id), values, savedBy);
+  }
+
+  rotateCustomServiceConfiguration(
+    tenantId: string,
+    id: string,
+    target: unknown,
+    savedBy: string | null
+  ): Promise<SavedCustomServiceView> {
+    return this.rotate(this.customService(tenantId, id), target, savedBy);
   }
 
   retryCustomServiceConfigurationHook(tenantId: string, id: string): Promise<CustomServiceView> {
@@ -284,16 +320,43 @@ export class ServiceViews implements OnApplicationBootstrap {
     return this.discardHook(this.customService(tenantId, id));
   }
 
+  async customOAuthTarget(tenantId: string, id: string): Promise<OAuthTarget> {
+    return {
+      level: 'service',
+      service: (await this.customService(tenantId, id)).service,
+      owner: { tenantId, environment: null },
+    };
+  }
+
+  async developmentOAuthTarget(tenantId: string, id: string): Promise<OAuthTarget> {
+    const { service } = await this.developmentService(tenantId, id);
+    return { level: 'service', service, owner: { tenantId, environment: 'development' } };
+  }
+
+  developmentCopy(tenantId: string, id: string): Promise<RegisteredService> {
+    return this.ownDevelopment(tenantId, id);
+  }
+
   developmentView(tenantId: string, id: string): Promise<DevelopmentServiceView> {
     return this.read(this.developmentService(tenantId, id));
   }
 
-  saveDevelopmentConfiguration(tenantId: string, id: string, values: unknown): Promise<DevelopmentServiceView> {
-    return this.save(this.developmentService(tenantId, id), values);
+  saveDevelopmentConfiguration(
+    tenantId: string,
+    id: string,
+    values: unknown,
+    savedBy: string | null
+  ): Promise<DevelopmentServiceView> {
+    return this.save(this.developmentService(tenantId, id), values, savedBy);
   }
 
-  rotateDevelopmentConfiguration(tenantId: string, id: string, target: unknown): Promise<DevelopmentServiceView> {
-    return this.rotate(this.developmentService(tenantId, id), target);
+  rotateDevelopmentConfiguration(
+    tenantId: string,
+    id: string,
+    target: unknown,
+    savedBy: string | null
+  ): Promise<DevelopmentServiceView> {
+    return this.rotate(this.developmentService(tenantId, id), target, savedBy);
   }
 
   retryDevelopmentConfigurationHook(tenantId: string, id: string): Promise<DevelopmentServiceView> {
@@ -304,18 +367,27 @@ export class ServiceViews implements OnApplicationBootstrap {
     return this.discardHook(this.developmentService(tenantId, id));
   }
 
-  async copyProductionToDevelopment(tenantId: string, id: string): Promise<DevelopmentServiceView> {
+  async copyProductionToDevelopment(
+    tenantId: string,
+    id: string,
+    savedBy: string | null
+  ): Promise<DevelopmentServiceView> {
     const { service, owner, viewOf } = await this.developmentService(tenantId, id);
-    const saved = await this.saves.service(service, owner, async () => {
-      const copied = await this.store.copy(service, callersOwner({ tenantId }), owner);
-      if (!copied) {
-        throw new ConflictException({
-          code: 'nothing-to-copy',
-          message: 'The configuration callers use has not been saved yet, so there is nothing to copy.',
-        });
-      }
-      return copied;
-    });
+    const saved = await this.saves.service(
+      service,
+      owner,
+      async () => {
+        const copied = await this.store.copy(service, callersOwner({ tenantId }), owner);
+        if (!copied) {
+          throw new ConflictException({
+            code: 'nothing-to-copy',
+            message: 'The configuration callers use has not been saved yet, so there is nothing to copy.',
+          });
+        }
+        return copied;
+      },
+      savedBy
+    );
     return viewOf(saved.current, saved.hookFailure);
   }
 
@@ -324,18 +396,28 @@ export class ServiceViews implements OnApplicationBootstrap {
     return viewOf(await this.store.read(service, owner), await this.saveHooks.failureOf(service, owner));
   }
 
-  private async save<View>(lookup: ConfiguredServiceLookup<View>, values: unknown): Promise<WithRevealed<View>> {
+  private async save<View>(
+    lookup: ConfiguredServiceLookup<View>,
+    values: unknown,
+    savedBy: string | null
+  ): Promise<WithRevealed<View>> {
     const configured = await lookup;
     const { service, owner } = configured;
-    return this.savedView(configured, () => this.store.saveAndReport(service, owner, values));
+    return this.savedView(configured, savedBy, () => this.store.saveAndReport(service, owner, values));
   }
 
-  private async rotate<View>(lookup: ConfiguredServiceLookup<View>, target: unknown): Promise<WithRevealed<View>> {
+  private async rotate<View>(
+    lookup: ConfiguredServiceLookup<View>,
+    target: unknown,
+    savedBy: string | null
+  ): Promise<WithRevealed<View>> {
     const configured = await lookup;
     const { service, owner } = configured;
     const current = await this.store.read(service, owner);
     const rotate = rotationTarget(service.manifest.serviceForm ?? [], current.values, target);
-    return this.savedView(configured, () => this.store.saveAndReport(service, owner, current.values, { rotate }));
+    return this.savedView(configured, savedBy, () =>
+      this.store.saveAndReport(service, owner, current.values, { rotate })
+    );
   }
 
   private async retry<View>(lookup: ConfiguredServiceLookup<View>): Promise<View> {
@@ -352,9 +434,10 @@ export class ServiceViews implements OnApplicationBootstrap {
 
   private async savedView<View>(
     { service, owner, viewOf }: ConfiguredService<View>,
+    savedBy: string | null,
     save: () => Promise<ServiceConfigurationSave>
   ): Promise<WithRevealed<View>> {
-    const saved = await this.saves.service(service, owner, save);
+    const saved = await this.saves.service(service, owner, save, savedBy);
     return { ...(await viewOf(saved.current, saved.hookFailure)), revealed: saved.revealed };
   }
 
@@ -363,7 +446,14 @@ export class ServiceViews implements OnApplicationBootstrap {
     return {
       service,
       owner: PLATFORM_OWNER,
-      viewOf: async (read, hookFailure) => operatorViewOf(service, read, this.webhookUrlOf(service), hookFailure),
+      viewOf: async (read, hookFailure) =>
+        operatorViewOf(
+          service,
+          read,
+          this.webhookUrlOf(service),
+          hookFailure,
+          accountLabelsAt(this.sealer, servicePlaceOf(service, PLATFORM_OWNER))
+        ),
     };
   }
 
@@ -384,7 +474,8 @@ export class ServiceViews implements OnApplicationBootstrap {
           this.webhookUrlOf(custom),
           this.isBuiltInSlug(custom.slug),
           hookFailure,
-          await namedEnvironment(custom.home?.environmentId)
+          await namedEnvironment(custom.home?.environmentId),
+          callersAccountLabels(this.sealer, custom)
         ),
     };
   }
@@ -401,7 +492,11 @@ export class ServiceViews implements OnApplicationBootstrap {
           manifest: development.manifest,
           webhookUrl: this.webhookUrlOf(development),
           serviceConfiguration: {
-            values: masked(development.manifest.serviceForm ?? [], read.values),
+            values: masked(
+              development.manifest.serviceForm ?? [],
+              read.values,
+              callersAccountLabels(this.sealer, development)
+            ),
             missing: read.missing,
           },
           saved: stored.includes('development'),
@@ -415,14 +510,10 @@ export class ServiceViews implements OnApplicationBootstrap {
   private async uncallableView(tenantId: string, id: string): Promise<UncallableCustomServiceView> {
     const row = await this.customServices.findInTenant(tenantId, id);
     if (!row) throw new NotFoundException(`No External Service ${id}`);
-    let builtOnSdk1 = false;
-    const development = await servableOrNone(this.registry.development(id), (error) => {
-      builtOnSdk1 = error.builtOnSdk1;
-    });
+    const development = await servableOrNone(this.registry.development(id));
     return uncallableViewOf(
       row,
       development,
-      builtOnSdk1,
       this.isBuiltInSlug(row.slug),
       await namedEnvironment(row.defaultEnvironmentId)
     );

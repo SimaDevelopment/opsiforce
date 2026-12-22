@@ -11,6 +11,7 @@ export const workspaceKeys = {
   members: (id: string) => [...workspaceKeys.all, id, 'members'] as const,
   projects: (id: string) => [...workspaceKeys.all, id, 'projects'] as const,
   folders: (id: string) => [...workspaceKeys.all, id, 'folders'] as const,
+  publicProjects: () => [...workspaceKeys.all, 'public-projects'] as const,
 };
 
 type QueryClient = ReturnType<typeof useQueryClient>;
@@ -28,7 +29,16 @@ export function useWorkspaces(scope: 'member' | 'all' = 'member') {
   }));
 }
 
-export function useWorkspace(workspaceId: () => string | null) {
+export function useWorkspace(workspaceId: () => string | null): () => Workspace | null | undefined {
+  const workspaces = useWorkspaces();
+  return () => {
+    const id = workspaceId();
+    if (id === null) return null;
+    return workspaces.data?.find((w) => w.id === id);
+  };
+}
+
+export function useWorkspaceDetail(workspaceId: () => string | null) {
   return createAppQuery(() => ({
     queryKey: workspaceKeys.detail(workspaceId() ?? ''),
     queryFn: () => api.get<Workspace>(`/workspaces/${workspaceId()}`),
@@ -49,6 +59,14 @@ export function useWorkspaceProjects(workspaceId: () => string | null) {
     queryKey: workspaceKeys.projects(workspaceId() ?? ''),
     queryFn: () => api.get<Project[]>(`/workspaces/${workspaceId()}/projects`),
     enabled: !!workspaceId(),
+  }));
+}
+
+export function usePublicProjectsForAdmin(enabled: () => boolean) {
+  return createAppQuery(() => ({
+    queryKey: workspaceKeys.publicProjects(),
+    queryFn: () => api.get<Project[]>('/workspaces/public-projects'),
+    enabled: enabled(),
   }));
 }
 

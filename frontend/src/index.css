@@ -6,6 +6,7 @@
 @source '../opencode/packages/app/src';
 @source '../opencode/packages/ui/src';
 @source '../opencode/packages/session-ui/src';
+@source '../opencode/packages/gui-plugins/src/debug';
 @import 'tw-animate-css';
 /* The shell design layer: tokens, type, metrics, motion and primitives. The
    shadcn colour names below (bg-muted, text-muted-foreground, border, …) point

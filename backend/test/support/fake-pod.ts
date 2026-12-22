@@ -85,6 +85,7 @@ export interface FakePod {
   addSession: (overrides?: Partial<SessionInfo>) => SessionInfo;
   setMessages: (sessionId: string, page: MessagePage) => void;
   setActive: (sessionIds: string[]) => void;
+  startTurn: (sessionId: string) => void;
   setPendingInput: (pending: { permissions?: string[]; forms?: string[] }) => void;
   setInfo: (info: { status: number; body: JsonValue }) => void;
   serveSkills: (provider: () => string[] | Promise<string[]>) => void;
@@ -241,7 +242,7 @@ export async function startFakePod(): Promise<FakePod> {
   let pendingInput: { permissions: string[]; forms: string[] } = { permissions: [], forms: [] };
   let info: { status: number; body: JsonValue } = {
     status: 200,
-    body: { version: '2.1.2', pid: 1, urls: [], paths: { tmp: '/tmp' } },
+    body: { version: '2.4.4', pid: 1, urls: [], paths: { tmp: '/tmp' } },
   };
   let skillProvider: () => string[] | Promise<string[]> = noSkills;
   let replayed: FakePodEvent[] = [];
@@ -477,6 +478,10 @@ export async function startFakePod(): Promise<FakePod> {
     setMessages: (sessionId, page) => messages.set(sessionId, page),
     setActive: (sessionIds) => {
       active = [...sessionIds];
+    },
+    startTurn: (sessionId) => {
+      inboxes.set(sessionId, (inboxes.get(sessionId) ?? []).slice(1));
+      if (!active.includes(sessionId)) active = [...active, sessionId];
     },
     setPendingInput: ({ permissions = [], forms = [] }) => {
       pendingInput = { permissions: [...permissions], forms: [...forms] };

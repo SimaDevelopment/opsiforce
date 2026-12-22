@@ -5,7 +5,7 @@ import { isSortable } from '@dnd-kit/solid/sortable';
 import { useQueryClient } from '@tanstack/solid-query';
 import { toast } from '~/lib/toast';
 import { type Folder, type Project } from '~/api/client';
-import { limitRefusalMessage } from '~/api/limits';
+import { createRefusalMessage } from '~/api/limits';
 import { usePermissions } from '~/api/permissions';
 import { useAgents } from '~/api/agents';
 import { useAgentStatusStream } from '~/api/agent-status';
@@ -141,8 +141,11 @@ export function ProjectSidebar() {
 
   const isFolded = (id: string) => (id === PUBLIC_ID ? publicFolded() : !!folded()[id]);
 
-  const filters = createProjectFilters();
   const currentUser = useCurrentUser();
+  const filters = createProjectFilters(
+    () => projects.data,
+    () => currentUser.data?.id
+  );
 
   // Scope and activity narrow the list the tree is built from, so a workspace
   // with nothing left in it simply does not render — the tree keeps its shape
@@ -150,7 +153,7 @@ export function ProjectSidebar() {
   const visibleProjects = createMemo(() =>
     filterProjects(
       projects.data,
-      { scope: filters.scope(), recency: filters.recency(), status: filters.status() },
+      { scope: filters.scope(), recency: filters.recency(), status: filters.status(), creator: filters.creator() },
       workspaces.data,
       currentUser.data?.id
     )
@@ -213,7 +216,7 @@ export function ProjectSidebar() {
       toast.success('Project created');
       navigateToProject(project.id);
     } catch (err) {
-      toast.error(limitRefusalMessage(err, 'Failed to create project'));
+      toast.error(createRefusalMessage(err, 'Failed to create project'));
     }
   };
 
@@ -223,7 +226,7 @@ export function ProjectSidebar() {
         toast.success('Project created');
         navigateToProject(project.id);
       },
-      onError: (err) => toast.error(limitRefusalMessage(err, 'Failed to create project')),
+      onError: (err) => toast.error(createRefusalMessage(err, 'Failed to create project')),
     });
 
   const handleWorkspaceReorder = (initialIndex: number, index: number) => {
@@ -339,6 +342,7 @@ export function ProjectSidebar() {
           scope={filters.scope()}
           recency={filters.recency()}
           status={filters.status()}
+          creator={filters.creator()}
           active={filters.active()}
           onReset={filters.reset}
         />

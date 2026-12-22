@@ -17,6 +17,7 @@ import { TenantModule } from './tenant/tenant.module';
 import { TenantGuard } from './tenant/tenant.guard';
 import { HealthController } from './health.controller';
 import { BifrostModule } from './bifrost/bifrost.module';
+import { BudgetsModule } from './budgets/budgets.module';
 import { PermissionModule } from './permission/permission.module';
 import { CleanupModule } from './cleanup/cleanup.module';
 import { GatewayModule } from './gateway/gateway.module';
@@ -48,6 +49,10 @@ import { LinkedAccountsModule } from './linked-accounts/linked-accounts.module';
 import { ModelProvidersModule } from './model-provider/model-provider.module';
 import { PublicApiModule } from './public-api/public-api.module';
 import { SignInProvidersModule } from './sign-in-provider/sign-in-provider.module';
+import { MeterEmailsModule } from './meter/meter-emails.module';
+import { MeterEventCleanupModule } from './meter/meter-event-cleanup.module';
+import { MeterModule } from './meter/meter.module';
+import { WebSearchModule } from './web-search/web-search.module';
 import { CustomDomainModule } from './custom-domain/custom-domain.module';
 
 function parseRedisUrl(url: string) {
@@ -93,6 +98,7 @@ function parseRedisUrl(url: string) {
     FilesModule,
     TranscriptionModule,
     BifrostModule,
+    BudgetsModule,
     PermissionModule,
     CleanupModule,
     GatewayModule,
@@ -119,6 +125,10 @@ function parseRedisUrl(url: string) {
     PublicApiModule,
     SignInProvidersModule,
     CustomDomainModule,
+    MeterModule,
+    MeterEmailsModule,
+    WebSearchModule,
+    MeterEventCleanupModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: TenantGuard }],

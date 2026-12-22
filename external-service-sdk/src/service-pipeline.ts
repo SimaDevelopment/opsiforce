@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
+import { accessPath, createAccessCheck } from './access-check.ts';
 import { callerIdentityHeader, verifyCallerIdentity, type CallerIdentity } from './caller-identity.ts';
 import {
   builtInCounterNames,
@@ -12,18 +13,21 @@ import {
   type DefinedService,
   type DeliveryResult,
   type ProjectConfigurationEntry,
+  type RefreshOptions,
   type Route,
   type RouteContext,
   type DeliveredEvent,
+  type FormName,
   type ServiceHandle,
   type Upstream,
   type UpstreamLookup,
   type WebhookContext,
 } from './define-service.ts';
 import type { Field } from './fields.ts';
-import { createFormHandlers, formHandlerPathOf } from './form-handlers.ts';
-import { fieldNamed, valueFieldsOf, withSecrets, type FormValues } from './form-levels.ts';
+import { createFormHandlers, expectedManifestHeader, formHandlerPathOf } from './form-handlers.ts';
+import { fieldNamed, valueFieldsOf, withSecrets, type FormValues, type ValueLabels } from './form-levels.ts';
 import { BodyTooLarge, InboundBody } from './inbound-body.ts';
+import { serviceModeOf } from './manifest.ts';
 import {
   failureMessages,
   issueVerdict,
@@ -49,18 +53,50 @@ import {
 } from './upstream-forwarding.ts';
 import { describeService, wellKnownPath } from './well-known.ts';
 
+export const withheldAccountReasons = [
+  'not-connected',
+  'needs-attention',
+  'reconnect-required',
+  'owner-not-allowed',
+  'owner-not-member',
+] as const;
+
+export type WithheldAccount = (typeof withheldAccountReasons)[number];
+
+export interface AccountOwner {
+  user: string;
+  name: string;
+}
+
 export interface RequestConfiguration {
   serviceConfiguration: FormValues;
   projectConfiguration: FormValues | null;
-  missing?: { serviceForm?: readonly string[]; projectForm?: readonly string[] };
+  userConfiguration?: FormValues | null;
+  withheld?: WithheldAccount;
+  owner?: AccountOwner | null;
+  accountsLink?: string;
+  missing?: { serviceForm?: readonly string[]; projectForm?: readonly string[]; userForm?: readonly string[] };
   settingsLink?: string;
+  valueLabels?: ValueLabels;
+  keepsRecords?: boolean;
+}
+
+export interface FetchedUserConfiguration {
+  owner: AccountOwner | null;
+  userConfiguration: FormValues | null;
+  withheld?: WithheldAccount;
+  missing?: { userForm?: readonly string[] };
 }
 
 export interface ConfigurationSource {
   forCaller(caller: CallerIdentity, callerIdentity: string): Promise<RequestConfiguration>;
-  service(): Promise<FormValues>;
+  freshForCaller(caller: CallerIdentity, callerIdentity: string): Promise<RequestConfiguration>;
+  refreshedForCaller?(caller: CallerIdentity, callerIdentity: string): Promise<RequestConfiguration>;
+  service(options?: RefreshOptions): Promise<FormValues>;
   projectConfigurations(): Promise<ProjectConfigurationEntry[]>;
-  forget?(caller: CallerIdentity): void;
+  userConfiguration?(userId: string, options?: RefreshOptions): Promise<FetchedUserConfiguration>;
+  forget?(caller: CallerIdentity, form?: FormName): void;
+  keepsRecords?(): boolean | Promise<boolean>;
 }
 
 export const callLogOutcomes = ['proxied', 'handled', 'not supported', 'not allowed', 'failed'] as const;
@@ -74,6 +110,7 @@ export interface CallRow {
   projectId: string | null;
   projectEnvironmentId: string | null;
   environment: string | null;
+  owner?: string | null;
   method: string;
   path: string;
   route: string | null;
@@ -132,6 +169,23 @@ export interface ServicePipeline {
 
 const noRecords: ServiceRecords = { call: () => undefined, count: () => undefined };
 
+function whileKept(records: ServiceRecords, kept: () => boolean | Promise<boolean>): ServiceRecords {
+  const whenKept = (write: () => void) => {
+    const keeps = kept();
+    if (typeof keeps === 'boolean') {
+      if (keeps) write();
+      return;
+    }
+    void keeps.then((answer) => {
+      if (answer) write();
+    });
+  };
+  return {
+    call: (row) => whenKept(() => records.call(row)),
+    count: (entry) => whenKept(() => records.count(entry)),
+  };
+}
+
 const eventsNotAvailable: EventDelivery = {
   deliver: () => Promise.reject(new Error('service.deliver is not available in this runtime yet')),
 };
@@ -142,6 +196,10 @@ export function secretValuesOf(fields: readonly Field[] | undefined, values: unk
   return valueFieldsOf(fields ?? []).flatMap((field) => {
     const value = record[field.key];
     if (field.type === 'secret' && typeof value === 'string' && value !== '') return [value];
+    if (field.type === 'oauth' && typeof value === 'object' && value !== null) {
+      const accessToken = (value as { accessToken?: unknown }).accessToken;
+      if (typeof accessToken === 'string' && accessToken !== '') return [accessToken];
+    }
     if (field.type === 'list' && Array.isArray(value)) return value.flatMap((item) => secretValuesOf(field.item, item));
     return [];
   });
@@ -164,6 +222,21 @@ function sentence(message: string): string {
 function linkToField(settingsLink: string | undefined, key: string): string | null {
   if (settingsLink === undefined || settingsLink === '') return null;
   return `${settingsLink}${settingsLink.includes('?') ? '&' : '?'}field=${encodeURIComponent(key)}`;
+}
+
+function withheldBecause(
+  withheld: WithheldAccount,
+  owner: string,
+  serviceName: string,
+  missingLabel: string | null
+): string {
+  if (withheld === 'owner-not-allowed') return `and ${owner} is no longer allowed to use ${serviceName}`;
+  if (withheld === 'owner-not-member') return `and ${owner} is no longer a member of this Organization`;
+  if (withheld === 'reconnect-required') return 'whose sign-in has expired';
+  if (withheld === 'needs-attention') {
+    return missingLabel === null ? 'which needs attention' : `which is missing "${missingLabel}"`;
+  }
+  return 'which is not connected';
 }
 
 function splitTarget(target: string): { path: string; rawQuery: string } {
@@ -238,6 +311,7 @@ interface CallRecording {
   readonly path: string;
   readonly notes: Record<string, unknown>;
   caller?: CallerIdentity;
+  owner: string | null;
   route: string | null;
   outcome?: CallOutcome;
   reason: string | null;
@@ -305,7 +379,7 @@ function countedStream(
 
 export function createServicePipeline(defined: DefinedService, platform: ServicePlatform): ServicePipeline {
   const { definition, manifest } = defined;
-  const records = platform.records ?? noRecords;
+  const records = whileKept(platform.records ?? noRecords, () => platform.configurations.keepsRecords?.() ?? true);
   const events = platform.events ?? eventsNotAvailable;
   const now = platform.now ?? Date.now;
   const counters = definition.counters ?? {};
@@ -343,7 +417,8 @@ export function createServicePipeline(defined: DefinedService, platform: Service
       return platform.upstreams.send(call);
     };
 
-  const serviceConfiguration = async () => withSecrets(manifest.serviceForm, await platform.configurations.service());
+  const serviceConfiguration = async (options?: RefreshOptions) =>
+    withSecrets(manifest.serviceForm, await platform.configurations.service(options));
 
   const service: ServiceHandle = {
     state: platform.state,
@@ -355,6 +430,13 @@ export function createServicePipeline(defined: DefinedService, platform: Service
         ...entry,
         projectConfiguration: withSecrets(manifest.projectForm, entry.projectConfiguration),
       }));
+    },
+    async userConfiguration(userId, options) {
+      if (!platform.configurations.userConfiguration) {
+        throw new Error('User configurations are not available in this runtime');
+      }
+      const fetched = await platform.configurations.userConfiguration(userId, options);
+      return fetched.userConfiguration === null ? null : withSecrets(manifest.userForm, fetched.userConfiguration);
     },
     async deliver(event, options) {
       const scope = requestScope.getStore();
@@ -401,12 +483,52 @@ export function createServicePipeline(defined: DefinedService, platform: Service
     service,
     lookupFor: (configurations) => lookupFor(configurations),
     containsServiceSecret: (texts, values) => containsSecret(texts, secretValuesOf(manifest.serviceForm, values)),
+    containsUserSecret: (texts, values) => containsSecret(texts, secretValuesOf(manifest.userForm, values)),
+  });
+
+  const accessCheck = createAccessCheck(defined, {
+    configurations: platform.configurations,
+    containsServiceSecret: (texts, values) => containsSecret(texts, secretValuesOf(manifest.serviceForm, values)),
   });
 
   const settingLabel = (key: string): string => {
     const field = fieldNamed(manifest.projectForm, key);
     return field && 'label' in field && field.label ? field.label : key;
   };
+
+  const personal = serviceModeOf(manifest) === 'personal';
+
+  const userSettingLabel = (key: string): string => {
+    const field = fieldNamed(manifest.userForm, key);
+    return field && 'label' in field && field.label ? field.label : key;
+  };
+
+  const accountRefusal = (configuration: RequestConfiguration): Refusal | null => {
+    const missing = configuration.missing?.userForm?.[0];
+    if (!personal || (configuration.userConfiguration && missing === undefined)) return null;
+    const withheld = configuration.withheld ?? (missing === undefined ? 'not-connected' : 'needs-attention');
+    const owner = configuration.owner?.name;
+    const why =
+      owner === undefined
+        ? 'this Project has no owner whose account it can use'
+        : `this Project uses ${owner}’s, ${withheldBecause(withheld, owner, manifest.displayName, missing === undefined ? null : userSettingLabel(missing))}`;
+    const link = configuration.accountsLink ?? null;
+    return refusalOf(
+      'not connected',
+      `Reconnect your ${manifest.displayName} account: ${why}.${link === null ? '' : ` ${link}`}`,
+      { link }
+    );
+  };
+
+  const serviceConnectionKeys = valueFieldsOf(manifest.serviceForm ?? [])
+    .filter((field) => field.type === 'oauth')
+    .map((field) => field.key);
+
+  const connectionsHeld = (before: RequestConfiguration, after: RequestConfiguration): boolean =>
+    accountRefusal(after) === null &&
+    serviceConnectionKeys.every(
+      (key) => before.serviceConfiguration[key] === undefined || after.serviceConfiguration[key] !== undefined
+    );
 
   const notAllowedRefusal = (message: string, setting: string | undefined, settingsLink: string | undefined) => {
     if (setting === undefined) return refusalOf('not allowed', sentence(message));
@@ -460,6 +582,17 @@ export function createServicePipeline(defined: DefinedService, platform: Service
         return await platform.configurations.forCaller(caller, callerIdentity);
       } catch (error) {
         throw new StepFailure(`configuration fetch failed: ${errorText(error)}`);
+      }
+    };
+
+    const refreshedConfiguration = async () => {
+      if (!platform.configurations.refreshedForCaller) {
+        throw new Error('Refreshing connections is not available in this runtime');
+      }
+      try {
+        return await platform.configurations.refreshedForCaller(caller, callerIdentity);
+      } catch (error) {
+        throw new StepFailure(`configuration refresh failed: ${errorText(error)}`);
       }
     };
 
@@ -534,6 +667,33 @@ export function createServicePipeline(defined: DefinedService, platform: Service
         });
       }
 
+      if (path === accessPath && !upgrade) {
+        recording.route = 'access';
+        const answerAccess = async (): Promise<Response> => {
+          if (caller.kind !== 'platform') {
+            return await notSupported('The access question answers only the platform');
+          }
+          if (call.method !== 'POST') {
+            return await notSupported(`${call.method} ${path} is not supported; the access question is a POST`);
+          }
+          const expected = call.headers.get(expectedManifestHeader);
+          if (expected !== null && expected !== defined.manifestHash) {
+            return await failed(
+              new StepFailure(`the platform asked about another version of this service (${expected})`)
+            );
+          }
+          if (caller.user === undefined) {
+            return await failed(new StepFailure('the access question names no person'));
+          }
+          const result = await accessCheck({ body: call.body, caller, callerIdentity }, caller.user);
+          if (result.kind === 'failed') return await failed(new StepFailure(result.reason));
+          if (result.answer.allowed) settle('handled');
+          else settle('not allowed', result.answer.message);
+          return Response.json(result.answer);
+        };
+        return formHandlers.stamped(await answerAccess());
+      }
+
       const handlerPath = path.startsWith(`${wellKnownPath}/`) ? formHandlerPathOf(path) : null;
       if (handlerPath !== null && !upgrade) {
         recording.route = `${handlerPath.kind}.${handlerPath.name}`;
@@ -577,7 +737,8 @@ export function createServicePipeline(defined: DefinedService, platform: Service
         return await notSupported('Service routes answer only calls from a Project');
       }
 
-      const configuration = await readConfiguration();
+      let configuration = await readConfiguration();
+      recording.owner = configuration.owner?.user ?? null;
       if (configuration.projectConfiguration === null) {
         const link = configuration.settingsLink ?? null;
         const message = `This Project is not connected to ${manifest.displayName}.`;
@@ -596,6 +757,8 @@ export function createServicePipeline(defined: DefinedService, platform: Service
           })
         );
       }
+      const withheld = accountRefusal(configuration);
+      if (withheld !== null) return await refuseAndRecord(withheld);
       const segments = decodedSegments(path);
       const matched = segments
         ? definition.routes
@@ -614,12 +777,14 @@ export function createServicePipeline(defined: DefinedService, platform: Service
       const configurations: Configurations = {
         serviceConfiguration: withSecrets(manifest.serviceForm, configuration.serviceConfiguration),
         projectConfiguration: withSecrets(manifest.projectForm, configuration.projectConfiguration),
+        userConfiguration: personal ? withSecrets(manifest.userForm, configuration.userConfiguration ?? {}) : null,
       };
       const ctx: RouteContext = {
         caller,
         params,
         projectConfiguration: configurations.projectConfiguration ?? {},
         serviceConfiguration: configurations.serviceConfiguration,
+        userConfiguration: configurations.userConfiguration ?? {},
         missingServiceFields: [...(configuration.missing?.serviceForm ?? [])],
         state: platform.state,
         service,
@@ -633,6 +798,23 @@ export function createServicePipeline(defined: DefinedService, platform: Service
         },
         note(fields) {
           Object.assign(notes, structuredClone(fields));
+        },
+        async refreshConnections() {
+          const refreshed = await refreshedConfiguration();
+          const before = configuration;
+          configuration = refreshed;
+          configurations.serviceConfiguration = withSecrets(manifest.serviceForm, refreshed.serviceConfiguration);
+          configurations.projectConfiguration = withSecrets(manifest.projectForm, refreshed.projectConfiguration ?? {});
+          configurations.userConfiguration = personal
+            ? withSecrets(manifest.userForm, refreshed.userConfiguration ?? {})
+            : null;
+          Object.assign(ctx, {
+            serviceConfiguration: configurations.serviceConfiguration,
+            projectConfiguration: configurations.projectConfiguration,
+            userConfiguration: configurations.userConfiguration ?? {},
+            missingServiceFields: [...(refreshed.missing?.serviceForm ?? [])],
+          });
+          return connectionsHeld(before, refreshed);
         },
         allow: () => issueVerdict({ verdict: 'allow' }),
         notAllowed: ({ setting, message }) =>
@@ -700,7 +882,11 @@ export function createServicePipeline(defined: DefinedService, platform: Service
         }
         const bytes = new Uint8Array(await answer.arrayBuffer());
         const texts = [new TextDecoder().decode(bytes), ...[...answer.headers].map(([, value]) => value)];
-        if (containsSecret(texts, secretValuesOf(manifest.serviceForm, configuration.serviceConfiguration))) {
+        const secrets = [
+          ...secretValuesOf(manifest.serviceForm, configuration.serviceConfiguration),
+          ...secretValuesOf(manifest.userForm, configuration.userConfiguration),
+        ];
+        if (containsSecret(texts, secrets)) {
           return await failed(new StepFailure('answer contained a secret', 'secretInAnswer'));
         }
         call.body?.cancel().catch(() => undefined);
@@ -802,6 +988,7 @@ export function createServicePipeline(defined: DefinedService, platform: Service
       projectId: caller.projectId ?? null,
       projectEnvironmentId: caller.projectEnvironmentId ?? null,
       environment: caller.environment ?? null,
+      owner: recording.owner,
       method: recording.method,
       path: recording.path,
       route: recording.route,
@@ -826,6 +1013,7 @@ export function createServicePipeline(defined: DefinedService, platform: Service
       method: call.method,
       path: splitTarget(call.target).path,
       notes: {},
+      owner: null,
       route: null,
       reason: null,
     };

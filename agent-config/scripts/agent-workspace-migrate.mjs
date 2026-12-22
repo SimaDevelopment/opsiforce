@@ -26,12 +26,14 @@ const PLATFORM_IGNORES = [
 const GITIGNORE = [...PLATFORM_IGNORES, ""].join("\n")
 const PLATFORM_IGNORES_MARKER = "# platform"
 const PLATFORM_ENTRIES = new Set([".git", ".opencode", ".opsiforce", ".xdg", ".config", ".cache", ".bun"])
+const WORKSPACE_PLUGINS_PREFIX = "/workspace/.opencode/opsiforce-plugins/"
 
 export function createContext(env = process.env) {
   const agentName = env.AGENT_NAME || "app-builder"
   const workspace = env.WORKSPACE || "/workspace"
   const agentsRoot = env.AGENTS_ROOT || "/opt/agents"
   const opencodeRoot = env.OPENCODE_ROOT || "/opt/opencode"
+  const imagePluginsRoot = env.OPENCODE_PLUGINS_ROOT || "/opt/opsiforce/opencode-plugins"
   const agentRoot = path.join(agentsRoot, agentName)
   const agentStateDir = path.join(workspace, ".opsiforce", "agents")
   return {
@@ -40,6 +42,7 @@ export function createContext(env = process.env) {
     workspace,
     agentsRoot,
     opencodeRoot,
+    imagePluginsRoot,
     agentRoot,
     agentStateDir,
     ledgerPath: path.join(agentStateDir, `${agentName}.json`),
@@ -47,11 +50,13 @@ export function createContext(env = process.env) {
     stagingRoot: path.join(workspace, ".opsiforce", "staging"),
     opencodeDir: path.join(workspace, ".opencode"),
     opencodeConfigPath: path.join(workspace, ".opencode", "opencode.json"),
+    workspacePluginsDir: path.join(workspace, ".opencode", "opsiforce-plugins"),
     promptDir: path.join(workspace, ".opencode", "agents"),
     skillsDir: path.join(workspace, ".opencode", "skills"),
     packageSkillsDir: path.join(agentRoot, "skills"),
     packagePromptPath: path.join(agentRoot, "agent.md"),
     packageTemplateDir: path.join(agentRoot, "template"),
+    packageTemplateVariantsDir: path.join(agentRoot, "template-variants"),
     appDir: path.join(workspace, "app"),
     switchedOffSkills: (env.SWITCHED_OFF_SKILLS || "").split(",").filter(Boolean),
   }
@@ -236,13 +241,57 @@ async function writeSkill(context, name) {
   }
 }
 
+export function workspacePluginNames(imageConfig) {
+  const plugins = Array.isArray(imageConfig?.plugins) ? imageConfig.plugins : []
+  return plugins
+    .filter((entry) => typeof entry === "string" && entry.startsWith(WORKSPACE_PLUGINS_PREFIX))
+    .map((entry) => entry.slice(WORKSPACE_PLUGINS_PREFIX.length))
+}
+
+async function syncFiles(source, target) {
+  if (!(await exists(source))) throw new Error(`the image has no opencode plugin at ${source}`)
+  let changed = false
+  const sourceFiles = await listFilesRecursive(source)
+  for (const relative of sourceFiles) {
+    const next = await readFile(path.join(source, relative))
+    const current = await readFile(path.join(target, relative)).catch(() => null)
+    if (current !== null && current.equals(next)) continue
+    await writeTextAtomic(path.join(target, relative), next)
+    changed = true
+  }
+  const keep = new Set(sourceFiles)
+  for (const relative of await listFilesRecursive(target)) {
+    if (keep.has(relative)) continue
+    await rm(path.join(target, relative), { force: true })
+    changed = true
+  }
+  return changed
+}
+
+async function layWorkspacePlugins(context, imageConfig) {
+  const names = workspacePluginNames(imageConfig)
+  let changed = false
+  for (const name of names) {
+    const source = path.join(context.imagePluginsRoot, name)
+    if (await syncFiles(source, path.join(context.workspacePluginsDir, name))) changed = true
+  }
+  for (const name of await listDirs(context.workspacePluginsDir)) {
+    if (names.includes(name)) continue
+    await rm(path.join(context.workspacePluginsDir, name), { recursive: true, force: true })
+    changed = true
+  }
+  return changed
+}
+
 async function applyContent(context, summary, ownedSkills) {
   const registryEntry = await loadRegistryEntry(context)
   const packageShipsPrompt = await exists(context.packagePromptPath)
   const packageAgents = packageShipsPrompt ? [context.agentName] : []
+  const imageConfig = await readJson(path.join(context.opencodeRoot, "opencode.json"), {})
 
+  const pluginsChanged = await layWorkspacePlugins(context, imageConfig)
   const config = buildOpenCodeConfig({
-    imageConfig: await readJson(path.join(context.opencodeRoot, "opencode.json"), {}),
+    imageConfig,
     existingConfig: await readJson(context.opencodeConfigPath, {}),
     packageName: context.agentName,
     packageAgents,
@@ -250,7 +299,7 @@ async function applyContent(context, summary, ownedSkills) {
     modelEnv: context.env.AGENT_MODEL,
     variantEnv: context.env.AGENT_VARIANT,
   })
-  summary.configChanged = await writeJsonIfChanged(context.opencodeConfigPath, config)
+  summary.configChanged = (await writeJsonIfChanged(context.opencodeConfigPath, config)) || pluginsChanged
 
   if (packageShipsPrompt) {
     await mkdir(context.promptDir, { recursive: true })
@@ -272,10 +321,24 @@ async function applyContent(context, summary, ownedSkills) {
   return { ownedSkills: plan.write, packageShipsPrompt, registryEntry }
 }
 
+function templateVariantPath(context) {
+  return path.join(context.workspace, ".opsiforce", "template-variant")
+}
+
+async function templateVariantDir(context) {
+  const named = (await readFile(templateVariantPath(context), "utf8").catch(() => "")).trim()
+  await rm(templateVariantPath(context), { force: true })
+  if (!/^[a-z][a-z0-9-]*$/.test(named)) return null
+  const variantDir = path.join(context.packageTemplateVariantsDir, named)
+  return (await exists(variantDir)) ? variantDir : null
+}
+
 async function layTemplate(context) {
+  const variantDir = await templateVariantDir(context)
   if (await exists(context.appDir)) return false
   if (!(await exists(context.packageTemplateDir))) return false
   await cp(context.packageTemplateDir, context.workspace, { recursive: true })
+  if (variantDir) await cp(variantDir, context.workspace, { recursive: true })
   return true
 }
 
@@ -450,6 +513,14 @@ async function loadMigrations(context) {
   return migrations.sort((a, b) => a.migration.id.localeCompare(b.migration.id))
 }
 
+async function lacksCommandFolder(context, operations) {
+  for (const operation of operations) {
+    if (operation?.type !== "command") continue
+    if (!(await exists(path.join(context.workspace, operation.cwd || ".")))) return true
+  }
+  return false
+}
+
 async function applyWorkspaceMigrations(context, summary, alreadyApplied) {
   for (const item of await loadMigrations(context)) {
     const migration = item.migration
@@ -458,6 +529,10 @@ async function applyWorkspaceMigrations(context, summary, alreadyApplied) {
       continue
     }
     const operations = Array.isArray(migration.operations) ? migration.operations : []
+    if (await lacksCommandFolder(context, operations)) {
+      summary.skippedMigrations.push(migration.id)
+      continue
+    }
     const conflictsBefore = summary.conflicts.length
     try {
       for (const operation of operations) {

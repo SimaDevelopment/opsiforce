@@ -62,9 +62,17 @@ you:
 
 - `serviceConfiguration`, `projectConfiguration` (absent = the Project is *not connected*),
   `projectConfigurations` (what `service.projectConfigurations()` answers), `caller` (overrides of the
-  test caller, `pe_test` by default), `deliveryResults` (`{ <pe>: 'over-cap' | … }` for `deliver()`).
+  test caller, `pe_test` by default), `deliveryResults` (`{ <pe>: 'over-cap' | … }` for `deliver()`), `valueLabels` (the labels stored
+  for values picked from an `options` handler, as `/.well-known/opsiforce` shows them).
   Secrets are plain strings in the test and `Secret`s in your code. Fill every required field of both
   forms with placeholders, or the kit refuses *incomplete* as the platform would.
+- A Personal service's `userConfiguration` is the Project owner's (and the editor's, on form calls);
+  without it every call is refused *not connected* with "Reconnect your … account", as the platform
+  would. `userConfigurations: { <userId>: {…} }` answers `service.userConfiguration(userId)`, and
+  `projectConfigurations` entries take an `owner`. An `oauth` value is a plain object in the test,
+  `{ accessToken: 'test-token', expiresAt: null, scopes: [], accountLabel: null }`.
+- `refreshed: { serviceConfiguration?, userConfiguration? }` is what a `ctx.refreshConnections()` gets
+  back; `userConfiguration: null` is a refresh the provider refused for good.
 - `upstreams: { <name>: (request) => Response }` fakes each upstream by name. Your `credentials` never
   run in tests (the live calls prove them), and **a request that reaches an upstream with no fake
   answers `502` *failed***: a refused test passes no fake, or one that cannot answer, so a wrongly
@@ -83,6 +91,8 @@ What every service's unit tests cover:
 4. One request outside every group: *not supported* (`test/service.test.ts` has it), and each refuse row.
 5. Each form handler, hook and Event type the service has (`references/handlers.md`,
    `references/inbound.md`).
+6. With a User picker, `canAccessProject` for one person allowed and one refused per picker, and the
+   `options` it shares a helper with, asked as each of them (`references/handlers.md`).
 
 Assert what a caller sees: status, the two headers, what the fake received. Leave the upstream's answer
 shapes to the upstream.
@@ -94,26 +104,28 @@ Your pod's own key opens this chat's tooling at `$SERVICE_GATEWAY_URL/_builder`:
 ```sh
 LANE="$SERVICE_GATEWAY_URL/_builder"
 AUTH="Authorization: Bearer $SERVICE_GATEWAY_API_KEY"
-curl -s -H "$AUTH" "$LANE" | jq                                          # the service, Development, the Test Project
+curl -s -H "$AUTH" "$LANE" | jq
 curl -s -H "$AUTH" -H 'content-type: application/json' -d '{}' -X POST "$LANE/test-project"
-curl -s -H "$AUTH" "$LANE/test-project/configuration" | jq               # its saved settings (secrets masked), missing fields
+curl -s -H "$AUTH" "$LANE/test-project/configuration" | jq
 curl -s -H "$AUTH" -H 'content-type: application/json' -X PUT "$LANE/test-project/configuration" \
   -d '{"values":{"boards":[{"boardId":"B9","access":"cards"}]}}'
-curl -s -H "$AUTH" "$LANE/test-project/events?limit=50" | jq             # Events stored for the Test Project
-curl -s -H "$AUTH" -X POST "$LANE/test-project/update"                    # deliver its Service skill again
-curl -s -H "$AUTH" -X POST "$LANE/test-project/reset"                     # a clean round
+curl -s -H "$AUTH" "$LANE/test-project/events?limit=50" | jq
+curl -s -H "$AUTH" -X POST "$LANE/test-project/update"
+curl -s -H "$AUTH" -X POST "$LANE/test-project/reset"
 ```
 
-- `GET` answers `service` (`id`, `slug`, `name`, `published`, `disabled`, `serviceHost`), `development`
-  (`webhookUrl`, `servable` and its `problem`, `serviceConfiguration.saved`, its `values` with secrets
-  masked as `{ "stored": true }`, and `missing`) and
+- `GET` answers `service` (`id`, `slug`, `name`, `mode`, `published`, `disabled`, `serviceHost`),
+  `development` (`tester`, `webhookUrl`, `servable` and its `problem`, `serviceConfiguration.saved`, its
+  `values` with secrets masked as `{ "stored": true }`, and `missing`) and
   `testProject` (`id`, `projectEnvironmentId`, `status`, `gatewayKey`, …, or `null`).
 - **Create** answers `201` with the Test Project, or `409 test-project-exists`. It runs App Builder
   unless the brief names another Agent (`{"agentId": "<id>"}`), and opens beside this chat, where the
   person can watch it.
-- **Configuration** `PUT {values}` saves the Test Project's settings against Development's Project form,
+- **Configuration** `GET` answers the Test Project's saved settings (secrets masked) and its missing
+  fields; `PUT {values}` saves the Test Project's settings against Development's Project form,
   as the person would; a generated secret comes back once in `revealed`. Saving runs your
   `onProjectConfigurationSaved`.
+- **Events** lists the Events stored for the Test Project.
 - **Update** delivers Development's `SKILL.md` to the Test Project; run it after every change to it.
 - **Reset** wipes the Test Project's workspace (and its Events), runs your hooks with `current: null`
   then again with `previous: null`, and deletes Development's `ctx.state`. Its settings and
@@ -133,17 +145,28 @@ HOST=$(curl -s -H "$AUTH" "$LANE" | jq -r .service.serviceHost)
 KEY=$(curl -s -H "$AUTH" "$LANE" | jq -r .testProject.gatewayKey)
 curl -s -H "Authorization: Bearer $KEY" "$HOST/.well-known/opsiforce" | jq
 curl -si -H "Authorization: Bearer $KEY" "$HOST/v1/boards/B9/lists"
-GIT_TERMINAL_PROMPT=0 git -c http.extraHeader="Authorization: Bearer $KEY" ls-remote "$HOST/<a repository the brief names>"   # a git upstream
+GIT_TERMINAL_PROMPT=0 git -c http.extraHeader="Authorization: Bearer $KEY" ls-remote "$HOST/<a repository the brief names>"
 ```
+
+The last line is the form for a git upstream.
 
 - Keep `KEY` in a shell variable: never in a file, a URL, the chat or the report.
 - Use the clients the brief names, set up exactly as the Service skill tells consumers to (a CLI that
   targets an enterprise host by environment variable, git's `http.extraHeader`, an SDK's base URL and
   header), with every prompt switched off. Install a client the pod lacks. A client that works here
   with the Service skill's setup is the proof the skill is right.
-- **Development's Service configuration** holds the upstream credential, and the person fills it in
-  this chat's Development configuration. Until `development.serviceConfiguration.missing` is empty,
-  every request is refused *incomplete* and every live line is not checked.
+- **Development's Service configuration** holds a Shared service's upstream credential (and a Personal
+  service's OAuth client), and the person fills it in this chat's Development configuration. Until
+  `development.serviceConfiguration.missing` is empty, a row that needs a missing field refuses and
+  its live lines are not checked.
+- **A Personal service tests with one person's account**: the Test Project's calls, and the probes,
+  use the Development User configuration of the **Development tester**, `development.tester` in the lane
+  (`null` while no one has saved one). Ask the person to fill **Your Development account** in this
+  chat's Development configuration (give its link): their key, or Connect, which signs in against
+  Development's own OAuth client. Whoever saved or connected theirs last is the tester, and another
+  service manager becomes it with **Test with my account**. Until there is a tester every call is
+  refused *not connected* and every live line is not checked. Development User configurations never
+  appear on Your accounts, and the Test Project stays open to every service manager.
 - **Reads** may go to whatever that credential reaches. **Writes go only to targets the brief names**:
   put only those in the Test Project's settings, so the service refuses every other target. Delete only
   what the same round created. With no named target, write lines are not checked, with that reason.

@@ -4,12 +4,12 @@
 opencode pod. Docker must be running; there is no CI wiring — these tests are local only. The
 narrative version of this lives in [docs/backend/testing.md](../../docs/backend/testing.md).
 
-`setup/global-setup.ts` starts one Testcontainers Postgres for the whole run, applies the Drizzle
-migrations to it, installs the platform model providers an existing deployment gets from its cutover
+`setup/global-setup.ts` starts one Testcontainers Postgres and one Testcontainers Redis for the
+whole run, applies the Drizzle migrations to it, installs the platform model providers an existing deployment gets from its cutover
 (`openai`, `anthropic`, `custom-openai-1`, from `support/cutover-platform-providers.ts`; a fresh
 migration inserts none), and then clones that database once per worker (`CREATE DATABASE …
 TEMPLATE`). `setup/env.ts` picks the clone matching its `VITEST_POOL_ID` and puts that connection
-string in `DATABASE_URL` before any test file imports `db/index.ts`, whose Drizzle client is a module
+string in `DATABASE_URL`, and its own Redis database index in `REDIS_URL`, before any test file imports `db/index.ts`, whose Drizzle client is a module
 singleton created at import time. Test files therefore run in parallel across workers without seeing
 each other's rows. `setup/global-setup.ts` reads Vitest's own resolved `maxWorkers` to decide how many
 clones to create, so the clone count and the worker count cannot drift; `vitest.config.mts` is the one
@@ -18,7 +18,7 @@ place that sets it.
 ## Where things live
 
 Tests are grouped by the area they drive, one directory deep — today `public-api/`, `store/`,
-`delivery/`, `agent-update/`, `model-provider/`, `linked-accounts/`, `external-services/`, `app-auth/`, `app-users/` and `custom-domains/`, with the tests for other areas
+`delivery/`, `agent-update/`, `model-provider/`, `linked-accounts/`, `external-services/`, `app-auth/`, `app-users/`, `custom-domains/` and `budgets/`, with the tests for other areas
 flat at the root until one of them reaches three files. Nothing test-shaped lives under
 `src/`. The rules and the reasoning are [ADR 0037](../../docs/adr/0037-backend-tests-are-grouped-by-area-under-test-never-under-src.md);
 what follows is where to actually put a new file.
@@ -29,7 +29,7 @@ builders and small utilities. There are two of them, and a helper's home is deci
 one area, including transitively — which is why `proxy-identity.ts` lives there even though every
 direct importer is a public-API test: `project-fixtures.ts` imports it, and `agent-session.test.ts`
 imports that. An area's own `support/` (`test/public-api/support/`, `test/model-provider/support/`,
-`test/linked-accounts/support/`, `test/external-services/support/`, `test/app-users/support/`, `test/custom-domains/support/`) is for the rest. So `../support/…` in an import reaches a
+`test/linked-accounts/support/`, `test/external-services/support/`, `test/app-users/support/`, `test/custom-domains/support/`, `test/budgets/support/`) is for the rest. So `../support/…` in an import reaches a
 shared helper and `./support/…` an area-local one; a helper in `test/support/` importing one from an
 area is the direction that would be wrong.
 
@@ -46,7 +46,10 @@ module provides.
 Faked, because they leave the process: Kubernetes (`PodService`, `PodCacheService`,
 `ProjectAuthService`), Redis (`TimeoutService`, `ProjectEventsService`, the BullMQ queues) and the
 HTTP services (`BifrostService`, `ScheduleService`, `ProjectPoolService`). Every fake records what it
-was called with: `harness.fakes.pods.callsTo('createAssignedPod')`. `CustomDomainCluster` stays real and
+was called with: `harness.fakes.pods.callsTo('createAssignedPod')`. `FakeCoalescingQueue` keeps its jobs until
+a test drains them up to a chosen time; a job added with `attempts` and an exponential `backoff` is
+run again after each throw, `backoff · 2^(n-1)` later, until its last attempt, with `job.attemptsMade`
+counting as BullMQ's does. `CustomDomainCluster` stays real and
 reaches Kubernetes only for environments that have Custom domains, so every test that adds one fakes
 the Kubernetes client itself with `vi.mock('../../src/common/k8s-client', …)` over
 `test/custom-domains/support/fake-kube.ts`.
@@ -71,8 +74,8 @@ Two things to know before writing a test:
 ## The public-API app
 
 `createPublicApiTestApp()` boots a Nest Fastify application over `PublicApiModule` with the real
-domain services behind it, the same UUID request ids, global prefix and URI versioning `main.ts`
-sets up, and the two global guards production registers: `TenantGuard` then `PermissionGuard`, with
+domain services behind it, the same UUID request ids, global prefix, URI versioning and multipart
+parser `main.ts` sets up, and the two global guards production registers: `TenantGuard` then `PermissionGuard`, with
 `PublicApiGuard` running after them on the public controllers. Requests go in through
 `app.inject()`, so nothing listens on a socket.
 
@@ -120,6 +123,25 @@ including query parameters the fake does not otherwise act on, so a test can ass
 **It never fakes the pod client.** The backend's own HTTP client, timeouts, SSE parsing and error
 mapping always run for real against this server; that is the point of using a socket instead of a mock.
 
+## The Schedule backend
+
+`startScheduleBackend(queue, app)` (`support/schedule-seam.ts`) boots the observation seam with the real
+`ScheduleService`, the Schedule worker and both Schedule controllers, over a `FakeScheduleQueue` that keeps
+BullMQ's job schedulers as Redis does: one entry per key, an upsert replaces it, a pattern BullMQ cannot
+parse is refused. It also keeps added jobs by id as BullMQ does: a job added under an id that still exists,
+completed included, is not added again, and one with a delay waits for its time. Boot several backends over one queue to stand in for replicas or a restart; each runs
+the clock restore when it starts. `startFakeApp()` is the App behind the pod's app port, which the backend's
+`FakePodService.routePort` points at it; `app.answerNext(502, 503)` scripts its next statuses and
+`pods.refuseConnections(appPort, n)` refuses the next `n` connections. Tests register through the Service
+Gateway route (`register`), run a Schedule from its clock entry (`fireClock`, whose optional slot time
+stands in for a run the queue delivers twice; for a one-time Schedule it runs the delayed job as its time
+comes) or from a job due at once, "Run now" or a late one-time run (`runWaitingJobs`), read through the
+Schedules page's routes (`scheduleNamed`, `runsOf`), and wake a suspended environment with
+`wakeWhenAsked`, which marks the new pod ready and the App serving unless `{ app: false }` is passed. An
+Agent Schedule's Prompts land in the observation seam's fake pod (`seam.pod`). To let time pass, fake only
+`Date` (`vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })` and `vi.setSystemTime`), so the
+database, HTTP and the fake pod keep their real timers.
+
 ## The fake Bifrost
 
 `startFakeBifrost()` serves the Bifrost admin routes the backend calls — the provider list and
@@ -141,7 +163,37 @@ bifrost.loseProvider(name); // the gateway loses a provider, as a wiped Bifrost 
 bifrost.keepProvidersOnDelete(); // DELETE answers 200 but the provider stays, like Bifrost's swallowed failure
 bifrost.requests; // every request, reads included, e.g. to see a delete confirmed with a GET
 bifrost.holdVirtualKeys(ids); // the gateway also holds keys earlier files' fakes created, for a sync across every Organization
+bifrost.setBudget({ virtualKey: id }, { spent: 40, cap: 40, duration: '1M', createdAt }); // one Budget's row; { customer } and { team } too, cap null removes it
+bifrost.setUnflushedSpend(keyId, 40); // a key's spend in Bifrost's memory, ahead of its database copy until setBudget sets spent
+bifrost.logRequests(keyId, at, count); // requests in the request log that rankings/by-dimension counts
+bifrost.failRankings(true); // 500 on rankings/by-dimension until failRankings(false)
+bifrost.rankingsRequests; // the query of every rankings/by-dimension call
+bifrost.limitModelConfigPages(1); // model-configs pages hold at most this many (Bifrost's cap is 100)
 ```
+
+Every customer, team and virtual key Budget is stored as Bifrost returns it, with `current_usage`,
+`created_at` and `last_reset`. A write with the same `reset_duration` keeps the row's spend and
+`created_at`, a new duration starts a fresh row, and `reset_budget_usage: true` zeroes the spend.
+A virtual key read with `?from_memory=true` shows the key's unflushed spend, and
+`POST /v1/audio/transcriptions` answers 402 when the bearer key's spend in memory is at its cap,
+otherwise a fixed transcript.
+`GET /api/governance/budgets` lists every one of them with its owner column (`customer_id`,
+`team_id`, or `model_config_id` for a key), `GET /api/governance/model-configs?scope=virtual_key`
+pages the keys' model configs (25 by default, at most 100), and `rankings/by-dimension` counts the
+logged requests per key since `start_time`, ignoring a `start_time` that isn't RFC 3339 and dropping
+rows past 100 unless `all=true`, as Bifrost does.
+`test/budgets/support/budgets.ts` builds on it: the observation seam with the real `BifrostService`,
+`setBudget(projectId, 'tenant' | 'project' | 'chat' | 'app', …)`, `setUnflushedSpend(projectId, 'chat' | 'app', spent)`,
+`runEnded(project, error?)`, `dictate(project)` (a Dictation through the real transcription route) and
+`runChecksDueWithin(ms)`, which drains the `budget-checks` queue up to that far ahead, so the
+15-second delay needs no real waiting; `hourlyPass()` and `checkEveryProjectOnStart()` run the
+`budget-checks` worker with the hourly-pass and the start-up job.
+`createProject()` makes the Project's member its author, with an email address, and
+`createTestProject()` gives the human creator one. `createBudgetsHarness({ mailgun })` points the
+`Mailer` at a fake Mailgun (with a 500 ms `MAILGUN_TIMEOUT_MS`); without it mail isn't configured.
+`sendEmailsDueWithin(ms)` drains the `budget-emails` queue, retries included, up to that far ahead,
+`failNextEmailQueueing()` makes the next queueing fail, and `queuedEmails()` / `emailOf(userId)` read
+the queued sends and an author's address. Email tests assert on what the fake Mailgun received.
 
 Created providers take keys (`POST /api/providers/{p}/keys`, names unique across providers) and key
 replacements (`PUT /api/providers/{p}/keys/{id}` with the whole key), a standard name is refused with
@@ -166,3 +218,20 @@ token on every refresh, refusing a spent one with `refresh_token_reused`. It cou
 `delayRefreshes(ms)` holds each refresh so concurrent callers overlap. Tests that need the 5 s poll gap
 or the 15-minute expiry fake only `Date` (`vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })`)
 and move it with `vi.setSystemTime`.
+
+## The fake Mailgun
+
+`startFakeMailgun()` (`support/fake-mailgun.ts`) answers Mailgun's `POST /v3/<domain>/messages` on a real
+socket, so the backend's `Mailer` and `mailgun.js` run for real against it. Boot an app with its `env`
+(the three `MAILGUN_*` settings plus `MAILGUN_URL`; add `MAILGUN_TIMEOUT_MS` to make a timeout quick). It
+parses each multipart send into `to`, `from`, `bcc`, `subject`, `text`, `html`, `headers` (`h:`),
+`variables` (`v:`) and `options` (`o:`), and records it in `received`, and in `sent` when it answered 2xx.
+
+```ts
+await mailgun.answer('sent'); // 200 with a fresh id, the default
+await mailgun.answer('rate-limited' | 'rejected' | 'server-error'); // 429, 400, 500
+await mailgun.answer('timeout'); // takes the send and never answers
+await mailgun.answer('refused'); // stops listening, so a send's connection is refused
+await mailgun.answer('sent', { delayMs: 3000 }); // answers after a delay
+await mailgun.reset(); // back to 'sent', both lists emptied
+```

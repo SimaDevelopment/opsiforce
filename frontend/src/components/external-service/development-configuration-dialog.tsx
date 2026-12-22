@@ -3,9 +3,11 @@ import { toast } from '~/lib/toast';
 import { ApiError } from '~/api/client';
 import {
   callDevelopmentServiceForm,
+  startDevelopmentConnection,
   useCopyProductionToDevelopment,
   useDevelopmentService,
   useDiscardDevelopmentConfigurationHook,
+  useForgetDevelopmentConnection,
   useRetryDevelopmentConfigurationHook,
   useRotateDevelopmentConfiguration,
   useSaveDevelopmentConfiguration,
@@ -21,8 +23,10 @@ import type { FormContext } from '~/components/external-service-form/form-contex
 import { CopyButton } from '~/components/external-service-form/copy-button';
 import { ServiceFormFields } from '~/components/external-service-form/form-renderer';
 import { storedOrDefaults } from '~/components/external-service-form/form-values';
+import { signInAtProvider } from '~/components/external-service-form/oauth-return';
 import { HookFailureNotice } from '~/components/external-service-form/save-notices';
 import { Button } from '~/components/ui/button';
+import { DevelopmentAccountSection } from '~/components/external-service/development-account-card';
 import { ConfirmDialog } from '~/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { Spinner } from '~/components/ui/spinner';
@@ -104,8 +108,10 @@ function DevelopmentEditor(props: {
   const rotate = useRotateDevelopmentConfiguration(() => props.serviceId);
   const retry = useRetryDevelopmentConfigurationHook(() => props.serviceId);
   const discard = useDiscardDevelopmentConfigurationHook(() => props.serviceId);
+  const forgetConnection = useForgetDevelopmentConnection(() => props.serviceId);
   const edits = createConfigurationEdits(props.initial, {
     rotate: (target) => rotate.mutateAsync(target),
+    forgetConnection: (fieldKey) => forgetConnection.mutateAsync(fieldKey),
     retry: () => retry.mutateAsync(undefined),
     discard: () => discard.mutateAsync(undefined),
   });
@@ -173,6 +179,9 @@ function DevelopmentEditor(props: {
           />
         )}
       </Show>
+      <Show when={edits.base().mode === 'personal'}>
+        <DevelopmentAccountSection serviceId={props.serviceId} />
+      </Show>
     </div>
   );
 }
@@ -209,6 +218,11 @@ function DevelopmentForm(props: {
       callDevelopmentServiceForm(props.serviceId, route, name, { values: configuration.draftValues(), ...request }),
     revealed: props.edits.revealed,
     rotate: props.edits.rotate,
+    oauth: {
+      connect: (fieldKey) =>
+        signInAtProvider((returnTo) => startDevelopmentConnection(props.serviceId, fieldKey, returnTo)),
+      remove: props.edits.forgetConnection,
+    },
     focusedField: props.focusedField,
   };
 

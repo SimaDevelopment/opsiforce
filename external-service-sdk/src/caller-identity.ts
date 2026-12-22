@@ -8,12 +8,18 @@ export const callerIdentityLifetimeSeconds = 120;
 
 export type CallerKind = 'call' | 'platform';
 
+const calledForms = ['serviceForm', 'projectForm', 'userForm'] as const;
+
+export type CalledForm = (typeof calledForms)[number];
+
 export interface CallerIdentity {
   kind: CallerKind;
   tenantId: string;
   projectId?: string;
   projectEnvironmentId?: string;
   environment?: string;
+  user?: string;
+  form?: CalledForm;
 }
 
 const id = z.string().min(1).max(200);
@@ -25,6 +31,8 @@ const claimsSchema = z
     projectId: id.optional(),
     projectEnvironmentId: id.optional(),
     environment: id.optional(),
+    user: id.optional(),
+    form: z.enum(calledForms).optional(),
     iat: z.number(),
     exp: z.number(),
   })
@@ -33,7 +41,9 @@ const claimsSchema = z
       claims.kind === 'platform' ||
       (claims.projectId !== undefined && claims.projectEnvironmentId !== undefined && claims.environment !== undefined),
     'a call names its Project, ProjectEnvironment and environment'
-  );
+  )
+  .refine((claims) => claims.kind === 'platform' || claims.user === undefined, 'a call never names a person')
+  .refine((claims) => claims.kind === 'platform' || claims.form === undefined, 'a call never names a form');
 
 const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
 
@@ -80,12 +90,14 @@ export function verifyCallerIdentity(
 
   const claims = claimsSchema.safeParse(decodedJson(payload));
   if (!claims.success || claims.data.exp * 1000 <= now) return undefined;
-  const { kind, tenantId, projectId, projectEnvironmentId, environment } = claims.data;
+  const { kind, tenantId, projectId, projectEnvironmentId, environment, user, form } = claims.data;
   return {
     kind,
     tenantId,
     ...(projectId === undefined ? {} : { projectId }),
     ...(projectEnvironmentId === undefined ? {} : { projectEnvironmentId }),
     ...(environment === undefined ? {} : { environment }),
+    ...(user === undefined ? {} : { user }),
+    ...(form === undefined ? {} : { form }),
   };
 }

@@ -16,6 +16,7 @@ import { SkillRepository } from '../../src/store/skill.repository';
 import { SkillService } from '../../src/store/skill.service';
 import { AgentConnectionService } from '../../src/agent-session/agent-connection.service';
 import { AgentSessionGateway } from '../../src/agent-session/agent-session.gateway';
+import { PlatformPromptService } from '../../src/agent-session/platform-prompt.service';
 import { PodOpencodeClient } from '../../src/agent-session/pod-opencode.client';
 import { AgentUpdateK8sService } from '../../src/agent-update/agent-update.k8s.service';
 import { AgentUpdateService } from '../../src/agent-update/agent-update.service';
@@ -54,6 +55,8 @@ import { PROJECT_IMPORT_QUEUE } from '../../src/project/project-import.types';
 import { ProjectEnvironmentService } from '../../src/project-environment/project-environment.service';
 import { EnvironmentVariablesService } from '../../src/project-environment/environment-variables.service';
 import { PublicUrlService } from '../../src/project-environment/public-url.service';
+import { PublishBackups } from '../../src/publish-backup/publish-backups';
+import { DIRECTORY_USAGE_STRATEGY } from '../../src/storage/directory-usage.strategy';
 import { ProjectPoolService } from '../../src/pool/project-pool.service';
 import { PROJECT_POOL_QUEUE, PROJECT_POOL_TEARDOWN_QUEUE } from '../../src/pool/project-pool.types';
 import { ModelProvidersService } from '../../src/model-provider/model-provider.service';
@@ -67,6 +70,10 @@ import { TimeoutService } from '../../src/timeout/timeout.service';
 import { UserService } from '../../src/user/user.service';
 import { WorkspaceService } from '../../src/workspace/workspace.service';
 import { BifrostService } from '../../src/bifrost/bifrost.service';
+import { BudgetChecks } from '../../src/budgets/budget-checks.service';
+import { BUDGET_CHECK_QUEUE, BUDGET_EMAIL_QUEUE } from '../../src/budgets/budgets.types';
+import { METER_EMAIL_QUEUE } from '../../src/meter/meter-email-job';
+import { Mailer } from '../../src/mail/mailer';
 import { EXTERNAL_SERVICE_DOORBELL_QUEUE } from '../../src/external-services/doorbell/doorbell.types';
 import {
   FakeAgentUpdateK8sService,
@@ -102,6 +109,7 @@ const REAL_SERVICES = [
   AppService,
   BuilderChatRepository,
   BuilderChatService,
+  BudgetChecks,
   CustomDomainCluster,
   DefaultsService,
   DeliveryRepository,
@@ -112,8 +120,10 @@ const REAL_SERVICES = [
   ForwardedIdentityService,
   GatewayKeyService,
   GitService,
+  Mailer,
   ModelProvidersService,
   PermissionGuard,
+  PlatformPromptService,
   PodOpencodeClient,
   PodReloadClient,
   ProjectEnvironmentService,
@@ -124,6 +134,7 @@ const REAL_SERVICES = [
   ProjectService,
   ProxyService,
   PublicUrlService,
+  PublishBackups,
   SecretSealer,
   SkillAvailability,
   SkillDeliveryRepository,
@@ -156,17 +167,26 @@ const FAKED_SERVICES: { provide: InjectionToken; useClass: Type }[] = [
   { provide: getQueueToken(PROJECT_POOL_QUEUE), useClass: FakeQueue },
   { provide: getQueueToken(PROJECT_POOL_TEARDOWN_QUEUE), useClass: FakeQueue },
   { provide: getQueueToken(EXTERNAL_SERVICE_DOORBELL_QUEUE), useClass: FakeCoalescingQueue },
+  { provide: getQueueToken(BUDGET_CHECK_QUEUE), useClass: FakeCoalescingQueue },
+  { provide: getQueueToken(BUDGET_EMAIL_QUEUE), useClass: FakeCoalescingQueue },
+  { provide: getQueueToken(METER_EMAIL_QUEUE), useClass: FakeCoalescingQueue },
 ];
 
 export const DOMAIN_TEST_PROVIDERS: Provider[] = [
   ...REAL_SERVICES,
   ...FAKED_SERVICES,
   { provide: AGENT_STATUS_TIMER, useFactory: fakeTimer },
+  { provide: DIRECTORY_USAGE_STRATEGY, useValue: { measure: async () => new Map() } },
 ];
 
 @Global()
 @Module({
   providers: DOMAIN_TEST_PROVIDERS,
-  exports: [...REAL_SERVICES, ...FAKED_SERVICES.map(({ provide }) => provide), AGENT_STATUS_TIMER],
+  exports: [
+    ...REAL_SERVICES,
+    ...FAKED_SERVICES.map(({ provide }) => provide),
+    AGENT_STATUS_TIMER,
+    DIRECTORY_USAGE_STRATEGY,
+  ],
 })
 export class DomainTestModule {}

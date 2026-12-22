@@ -1,6 +1,5 @@
 import { Show, createEffect, createSignal, on, onCleanup, onMount, type Accessor } from 'solid-js';
 import { DialogProvider } from '@opencode/ui/context/dialog';
-import { MarkedProvider } from '@opencode/ui/context/marked';
 import { ChevronLeft, PanelRightOpen } from '~/components/icons';
 import { ResizeHandle } from '~/components/ui/resize-handle';
 import { createElementWidth } from '~/lib/create-element-width';
@@ -160,113 +159,111 @@ export function ProjectPreviewPanel(props: ProjectPreviewPanelProps) {
 
   return (
     <DialogProvider>
-      <MarkedProvider>
-        <span ref={anchor} hidden />
-        <Show when={!open() && !props.mobile}>
-          <button
-            onClick={() => setOpen(true)}
-            class={cn(
-              'shrink-0 w-9 bg-sidebar border-l border-border flex flex-col items-center justify-center gap-2 hover:bg-accent transition-colors',
-              column && 'snap-start'
-            )}
-            title={collapsedLabel()}
-            aria-label={collapsedLabel()}
+      <span ref={anchor} hidden />
+      <Show when={!open() && !props.mobile}>
+        <button
+          onClick={() => setOpen(true)}
+          class={cn(
+            'shrink-0 w-9 bg-sidebar border-l border-border flex flex-col items-center justify-center gap-2 hover:bg-accent transition-colors',
+            column && 'snap-start'
+          )}
+          title={collapsedLabel()}
+          aria-label={collapsedLabel()}
+        >
+          <PanelRightOpen class="w-4 h-4 text-muted-foreground" />
+          <span class="text-xs text-muted-foreground [writing-mode:vertical-rl]">
+            {props.hasApp ? 'App preview' : 'Open panel'}
+          </span>
+        </button>
+      </Show>
+      <Show when={opened()}>
+        <div
+          class={cn(
+            'flex flex-col bg-background',
+            !fitsBesideContent()
+              ? 'absolute inset-0 z-20'
+              : cn('relative shrink-0 border-l border-border', column ? 'snap-start pr-2' : 'pl-2')
+          )}
+          style={{
+            display: open() ? undefined : 'none',
+            width: fitsBesideContent() ? `${panel.width()}px` : undefined,
+          }}
+        >
+          <Show
+            when={fitsBesideContent()}
+            fallback={
+              <Show when={!props.mobile}>
+                <button
+                  type="button"
+                  onClick={() => setOverlaid(false)}
+                  class="flex h-10 shrink-0 items-center gap-1.5 border-b border-border px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <ChevronLeft class="h-4 w-4" />
+                  {props.overlayBackLabel}
+                </button>
+              </Show>
+            }
           >
-            <PanelRightOpen class="w-4 h-4 text-muted-foreground" />
-            <span class="text-xs text-muted-foreground [writing-mode:vertical-rl]">
-              {props.hasApp ? 'App preview' : 'Open panel'}
-            </span>
-          </button>
-        </Show>
-        <Show when={opened()}>
-          <div
-            class={cn(
-              'flex flex-col bg-background',
-              !fitsBesideContent()
-                ? 'absolute inset-0 z-20'
-                : cn('relative shrink-0 border-l border-border', column ? 'snap-start pr-2' : 'pl-2')
-            )}
-            style={{
-              display: open() ? undefined : 'none',
-              width: fitsBesideContent() ? `${panel.width()}px` : undefined,
-            }}
-          >
-            <Show
-              when={fitsBesideContent()}
-              fallback={
-                <Show when={!props.mobile}>
-                  <button
-                    type="button"
-                    onClick={() => setOverlaid(false)}
-                    class="flex h-10 shrink-0 items-center gap-1.5 border-b border-border px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    <ChevronLeft class="h-4 w-4" />
-                    {props.overlayBackLabel}
-                  </button>
-                </Show>
-              }
-            >
-              <ResizeHandle
-                onPointerDown={panel.startResize}
-                resizing={panel.resizing()}
-                position={column ? 'right' : 'left'}
-                panel={panel}
-                label="Resize the preview"
-              />
-            </Show>
+            <ResizeHandle
+              onPointerDown={panel.startResize}
+              resizing={panel.resizing()}
+              position={column ? 'right' : 'left'}
+              panel={panel}
+              label="Resize the preview"
+            />
+          </Show>
 
-            <Show when={props.hasApp}>
-              <div class="flex-1 min-h-0 flex flex-col" style={{ display: current() === 'app' ? 'flex' : 'none' }}>
-                <AppPreviewPane
+          <Show when={props.hasApp}>
+            <div class="flex-1 min-h-0 flex flex-col" style={{ display: current() === 'app' ? 'flex' : 'none' }}>
+              <AppPreviewPane
+                projectId={props.projectId}
+                environmentId={props.environmentId}
+                publicUrl={props.publicUrl}
+                appName={props.appName}
+                switcher={switcher()}
+                onCollapse={onCollapse()}
+                onReloadRef={props.onReloadRef}
+              />
+            </div>
+          </Show>
+
+          <Show when={previewPath()}>
+            {(path) => (
+              <div class="flex-1 min-h-0 flex flex-col" style={{ display: current() === 'file' ? 'flex' : 'none' }}>
+                <FilePreviewPane
                   projectId={props.projectId}
                   environmentId={props.environmentId}
-                  publicUrl={props.publicUrl}
-                  appName={props.appName}
+                  path={path()}
                   switcher={switcher()}
-                  onCollapse={onCollapse()}
-                  onReloadRef={props.onReloadRef}
+                  onClose={props.onClosePreview}
                 />
               </div>
-            </Show>
+            )}
+          </Show>
 
-            <Show when={previewPath()}>
-              {(path) => (
-                <div class="flex-1 min-h-0 flex flex-col" style={{ display: current() === 'file' ? 'flex' : 'none' }}>
-                  <FilePreviewPane
-                    projectId={props.projectId}
-                    environmentId={props.environmentId}
-                    path={path()}
-                    switcher={switcher()}
-                    onClose={props.onClosePreview}
-                  />
-                </div>
-              )}
-            </Show>
-
-            <Show when={desktop()}>
-              {(session) => (
-                <div
-                  class="flex-1 min-h-0 flex flex-col"
-                  style={{ display: current() === 'desktop' ? 'flex' : 'none' }}
-                >
-                  <DesktopPreviewPane
-                    environmentId={props.environmentId}
-                    session={session()}
-                    visible={open() && current() === 'desktop' && !props.mobile && !props.hidden}
-                    windowId={desktopWindow()}
-                    onSelectWindow={setDesktopWindow}
-                    switcher={switcher()}
-                    onCollapse={onCollapse()}
-                    agentWorking={isAgentWorking(props.projectId) && !isAgentWaiting(props.projectId)}
-                    onStopAgent={() => stopAgent(props.environmentId, props.chatSessionId)}
-                    mobile={props.mobile === true}
-                  />
-                </div>
-              )}
-            </Show>
-          </div>
-        </Show>
-      </MarkedProvider>
+          <Show when={desktop()}>
+            {(session) => (
+              <div
+                class="flex-1 min-h-0 flex flex-col"
+                style={{ display: current() === 'desktop' ? 'flex' : 'none' }}
+              >
+                <DesktopPreviewPane
+                  environmentId={props.environmentId}
+                  session={session()}
+                  visible={open() && current() === 'desktop' && !props.mobile && !props.hidden}
+                  windowId={desktopWindow()}
+                  onSelectWindow={setDesktopWindow}
+                  switcher={switcher()}
+                  onCollapse={onCollapse()}
+                  agentWorking={isAgentWorking(props.projectId) && !isAgentWaiting(props.projectId)}
+                  onStopAgent={() => stopAgent(props.environmentId, props.chatSessionId)}
+                  mobile={props.mobile === true}
+                />
+              </div>
+            )}
+          </Show>
+        </div>
+      </Show>
     </DialogProvider>
   );
 }

@@ -7,6 +7,7 @@ import { Wallet, Settings } from '~/components/icons';
 import { Button } from '~/components/ui/button';
 import { SettingsSection } from '~/components/settings/settings-section';
 import { ProjectSettings } from '~/components/project-settings';
+import { WebSearchUsage } from '~/components/web-search/web-search-usage';
 import { DURATION_OPTIONS, durationLabel, type BudgetConfig } from '~/constants/budget';
 import {
   NumberField,
@@ -84,7 +85,11 @@ export function BillingPage() {
 
   return (
     <>
-      <SettingsSection icon={Wallet} title="Billing" description="This organization's spend and budget.">
+      <SettingsSection
+        icon={Wallet}
+        title="Billing"
+        description="This organization's spend, budget and Web search use."
+      >
         <div class="space-y-6">
           <div class="rounded-lg border border-border p-4 space-y-3">
             <div class="flex items-center justify-between">
@@ -187,6 +192,7 @@ export function BillingPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Name</TableHead>
+                      <TableHead>Created by</TableHead>
                       <TableHead class="text-right">Usage</TableHead>
                       <TableHead class="w-10" />
                     </TableRow>
@@ -206,6 +212,8 @@ export function BillingPage() {
               </div>
             </Show>
           </div>
+
+          <WebSearchUsage />
         </div>
       </SettingsSection>
 
@@ -241,6 +249,9 @@ function ProjectRow(props: { project: Project; canSeeSettings: boolean; onSettin
   return (
     <TableRow>
       <TableCell class="text-xs font-medium">{name()}</TableCell>
+      <TableCell label="Created by" class="text-xs text-muted-foreground">
+        {props.project.createdByName ?? '—'}
+      </TableCell>
       <TableCell label="Usage" class="text-right text-xs tabular-nums text-muted-foreground">
         ${currentUsage().toFixed(2)}
         <Show when={hasBudget()}>

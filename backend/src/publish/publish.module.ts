@@ -17,6 +17,10 @@ import { GatewayModule } from '../gateway/gateway.module';
 import { PodModule } from '../pod/pod.module';
 import { ScheduleModule } from '../schedule/schedule.module';
 import { ExternalServicesModule } from '../external-services';
+import { PublishBackupModule } from '../publish-backup/publish-backup.module';
+import { StorageModule } from '../storage/storage.module';
+import { TargetRecords } from './target-records';
+import { RunningPodDeploy } from './running-pod-deploy';
 
 @Module({
   imports: [
@@ -32,9 +36,11 @@ import { ExternalServicesModule } from '../external-services';
     PodModule,
     forwardRef(() => ScheduleModule),
     ExternalServicesModule,
+    PublishBackupModule,
+    StorageModule,
   ],
   controllers: [PublishController],
-  providers: [PublishService, PublishProcessor, PublishCancellations],
+  providers: [PublishService, PublishProcessor, PublishCancellations, RunningPodDeploy, TargetRecords],
   exports: [PublishService],
 })
 export class PublishModule {}

@@ -73,6 +73,9 @@ data:
   {{- if ne (toString .Values.config.externalServiceCallLogRetentionDays) "" }}
   EXTERNAL_SERVICE_CALL_LOG_RETENTION_DAYS: {{ .Values.config.externalServiceCallLogRetentionDays | quote }}
   {{- end }}
+  {{- if ne (toString .Values.config.webSearchPricePer1000Usd) "" }}
+  WEB_SEARCH_PRICE_PER_1000_USD: {{ .Values.config.webSearchPricePer1000Usd | quote }}
+  {{- end }}
   {{- if .Values.config.mailgunDomain }}
   MAILGUN_DOMAIN: {{ .Values.config.mailgunDomain | quote }}
   {{- end }}

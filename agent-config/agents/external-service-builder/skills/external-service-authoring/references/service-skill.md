@@ -15,7 +15,7 @@ Write the skill as the layer on top of these, which are always current:
   it), and how to relay a refusal (what, why, the link, never retry a *not allowed*).
 - **`/.well-known/opsiforce`**, served live from your code: the upstreams with their real addresses and
   mounts, every route with its summary and the settings that govern it, and this Project's settings
-  with their labels.
+  with their labels and, on each, the known label of each value picked from options (`valueLabels`).
 - **A "Reaching it" footer** the platform appends to your skill, naming this service's host and its
   `/.well-known/opsiforce`.
 
@@ -29,15 +29,20 @@ code shows its own "not available" message are already there.
    what the upstream is and when to reach for this skill, in the words a user's task will use ("our task
    board", "move a card", "add a note to a ticket").
 2. **What it is for**: the upstream in one paragraph, the thing a user names (a project, a board, a
-   mailbox), and how this Project's settings decide which of them it reaches and how far.
+   mailbox), and how this Project's settings decide which of them it reaches and how far. When a setting picks
+   what a request must name (the account to send from, a domain, a workspace), say which setting it is
+   and that its `valueLabels` holds the value to use, so the Agent asks the user for it only when no label is there.
+   For a Personal service, say that every request acts as the Project owner's own upstream account, so
+   it reaches what that person's account reaches, and that "Reconnect your … account" is for the owner
+   to fix on Your accounts.
 3. **Setting up a client**, for each tool the brief named, as commands an Agent can paste, each one
    sending the key on the first request and never stopping at a prompt (an Agent's terminal has no one
-   to answer it):
+   to answer it). For `curl`, an SDK or App code, the Service host is the base URL and the key goes in
+   a header; for git, a credential helper reads the key from the environment, so it never lands in a
+   file or a remote URL:
 
    ```sh
-   # curl, an SDK or App code: the Service host as the base URL, the key in a header
    curl -s -H "Authorization: Bearer $SERVICE_GATEWAY_API_KEY" "https://<slug>.$EXTERNAL_SERVICES_HOST/v1/me/boards"
-   # git: a credential helper that reads the key from the environment, so it never lands in a file or a remote URL
    git config --global credential."https://<slug>.$EXTERNAL_SERVICES_HOST".helper \
      '!f() { test "$1" = get && echo username=key && echo "password=$SERVICE_GATEWAY_API_KEY"; }; f'
    export GIT_TERMINAL_PROMPT=0

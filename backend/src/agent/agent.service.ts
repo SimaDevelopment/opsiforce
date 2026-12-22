@@ -397,9 +397,14 @@ export class AgentService {
     const read = await this.bundleReader.read(source, caller.tenantId);
     const bundle = {
       ...read,
-      projectSettings: settingsForCopy(read.projectSettings, dto, await readPresetCatalog(caller.tenantId), grants),
+      projectSettings: settingsForCopy(
+        { ...read.projectSettings, warmPoolSize: 0 },
+        dto,
+        await readPresetCatalog(caller.tenantId),
+        grants
+      ),
     };
-    const { pins, notes } = await this.profiles.pinsWithinGrants(caller.tenantId, bundle.skills, grants);
+    const { pins, notes } = await this.profiles.pinsWithinGrants(caller, bundle.skills, grants);
     const copyId = await this.bundles.write(caller, { displayName, bundle, pins });
     if (bundle.projectSettings.warmPoolSize > 0) await this.reconcilePool(copyId);
     return { agent: await this.findOne(caller, copyId), notes };

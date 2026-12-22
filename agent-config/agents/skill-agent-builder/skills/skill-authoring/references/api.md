@@ -17,8 +17,8 @@ Ids go in the path, filters in the query, the rest in the JSON body.
 | `POST /skills/<id>/duplicate` | `{name, displayName?}` | a private copy under a new name, frontmatter `name` rewritten for you — how an Agent's chat varies a built-in or a Skill it may not write |
 
 Reads reach every Skill the author can see. Writes reach only this chat's own Skill and the Skills
-this chat created; a Duplicate is created by this chat, so it is writable. Writes need *Edit Agents
-and Skills*, which a new chat has on.
+this chat created; a Duplicate is created by this chat, so it is writable. Writes need *Edit Skills
+and Agents*, which a new chat has on.
 
 ## Not on this chat's list
 
@@ -27,22 +27,23 @@ the Store's.
 
 ## Bodies
 
+In order: create a Skill the Agent needs, whose `name` must equal the frontmatter name; mint a new
+Version, the Skill's id in the path and only the files in the body, since the name is already fixed;
+vary a built-in for the Agent you are writing; validate without writing.
+
 ```sh
-# create a Skill the Agent needs — name must equal the frontmatter name
 sh scripts/api.sh POST /skills @scratch/body.json
-# body.json: {"name":"release-notes","displayName":"Release Notes","files":[{"path":"SKILL.md","content":"---\n…"}]}
-
-# a new Version — the Skill's id in the path, the files in the body; the name is already fixed
 sh scripts/api.sh POST "/skills/$ID/versions" @scratch/version.json
-# version.json: {"files":[ … ]}
-
-# vary a built-in for the Agent you are writing
 sh scripts/api.sh POST "/skills/$ID/duplicate" '{"name":"house-release-notes"}'
-
-# validate without writing
 sh scripts/api.sh POST /skills/validate @scratch/validate.json
-# validate.json: {"name":"release-notes","files":[ … ]}
 ```
+
+```json
+{"name":"release-notes","displayName":"Release Notes","files":[{"path":"SKILL.md","content":"---\n…"}]}
+```
+
+That is `body.json`; `version.json` is `{"files":[ … ]}` and `validate.json` is
+`{"name":"release-notes","files":[ … ]}`.
 
 `scripts/pack-skill.mjs --json <dir>` prints the files from a directory. Pass `--name` (and optionally
 `--display-name`) for a **create**; for a **new Version**, leave them off:

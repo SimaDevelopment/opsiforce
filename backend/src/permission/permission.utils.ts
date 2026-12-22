@@ -1,10 +1,12 @@
-import type { Permission } from './permission.constants';
+import { RESTRICTIONS, type Permission, type Restriction } from './permission.constants';
 import { mapGroupsToPermissions } from './sso-group-map';
 
 const ROLE_PREFIX = 'role:opsiforce_';
 const TENANT_PREFIX = 'role:opsiforce_tenant_name_';
 
-export function parsePermissions(groupsHeader: string): string[] {
+const restrictionNames: ReadonlySet<string> = new Set(RESTRICTIONS);
+
+function parseRoles(groupsHeader: string): string[] {
   const mapped = mapGroupsToPermissions(groupsHeader);
   if (mapped) return mapped;
   return groupsHeader
@@ -14,8 +16,16 @@ export function parsePermissions(groupsHeader: string): string[] {
     .map((g) => g.replace(ROLE_PREFIX, ''));
 }
 
+export function parsePermissions(groupsHeader: string): string[] {
+  return parseRoles(groupsHeader).filter((role) => !restrictionNames.has(role));
+}
+
 export function hasPermission(groupsHeader: string, permission: Permission): boolean {
   return parsePermissions(groupsHeader).includes(permission);
+}
+
+export function hasRestriction(groupsHeader: string, restriction: Restriction): boolean {
+  return parseRoles(groupsHeader).includes(restriction);
 }
 
 export function getGroupsHeader(request: { headers: Record<string, string | string[] | undefined> }): string {

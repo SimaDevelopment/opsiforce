@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { Secret } from './secret.ts';
+
 export const fieldKeySchema = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/, 'must start with a letter and use only letters, digits and _ (at most 64)');
@@ -212,6 +214,55 @@ const buttonField = z
   )
   .meta({ id: 'ButtonField' });
 
+export const userSelectionSchema = z
+  .discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('all') }),
+    z.strictObject({ mode: z.literal('selected'), userIds: z.array(z.string().min(1).max(200)).max(1000) }),
+  ])
+  .meta({ id: 'UserSelection' });
+
+const usersField = z
+  .strictObject(
+    {
+      ...shared,
+      type: z.literal('users'),
+      required: z.boolean().optional(),
+      default: userSelectionSchema.optional(),
+    },
+    { error: fieldTypeError }
+  )
+  .meta({ id: 'UsersField' });
+
+export const oauthTokenAuths = ['body', 'basic'] as const;
+
+const oauthScopeSchema = z
+  .string()
+  .regex(/^[\x21\x23-\x5B\x5D-\x7E]{1,200}$/, 'a scope is printable text without spaces, quotes or backslashes');
+
+const jsonPointerSchema = z
+  .string()
+  .max(200)
+  .regex(/^(\/([^~/]|~[01])*)+$/, 'must be a JSON pointer, like /user/email');
+
+const oauthField = z
+  .strictObject(
+    {
+      ...shared,
+      type: z.literal('oauth'),
+      required: z.boolean().optional(),
+      authorizeUrl: fieldKeySchema,
+      tokenUrl: fieldKeySchema,
+      clientId: fieldKeySchema,
+      clientSecret: fieldKeySchema.optional(),
+      scopes: z.array(oauthScopeSchema).max(100).optional(),
+      authorizeParams: z.record(z.string().min(1).max(100), z.string().max(1000)).optional(),
+      tokenAuth: z.enum(oauthTokenAuths).optional(),
+      accountLabel: z.strictObject({ pointer: jsonPointerSchema, userinfoUrl: fieldKeySchema.optional() }).optional(),
+    },
+    { error: fieldTypeError }
+  )
+  .meta({ id: 'OAuthField' });
+
 const leafFields = [
   textField,
   textareaField,
@@ -222,6 +273,7 @@ const leafFields = [
   multiselectField,
   secretField,
   keyValueField,
+  usersField,
   infoField,
   buttonField,
 ] as const;
@@ -271,7 +323,9 @@ const listField = z
   )
   .meta({ id: 'ListField' });
 
-const sectionField = sectionShape(fieldUnion([...leafFields, listField], 'a section (sections do not nest)')).meta({
+const sectionField = sectionShape(
+  fieldUnion([...leafFields, oauthField, listField], 'a section (sections do not nest)')
+).meta({
   id: 'SectionField',
 });
 
@@ -286,17 +340,31 @@ export const fieldTypes = [
   'secret',
   'list',
   'keyValue',
+  'users',
+  'oauth',
   'section',
   'info',
   'button',
 ] as const;
 
-export const fieldSchema = fieldUnion([...leafFields, listField, sectionField], 'a form').meta({ id: 'Field' });
+export const fieldSchema = fieldUnion([...leafFields, oauthField, listField, sectionField], 'a form').meta({
+  id: 'Field',
+});
 
 export const formSchema = z.array(fieldSchema).max(100);
 
 export type Field = z.infer<typeof fieldSchema>;
 export type FieldType = Field['type'];
 export type Form = Field[];
+export type UserSelection = z.infer<typeof userSelectionSchema>;
+export type OAuthField = z.infer<typeof oauthField>;
+export type OAuthTokenAuth = (typeof oauthTokenAuths)[number];
+
+export interface OAuthConnection {
+  accessToken: Secret;
+  expiresAt: string | null;
+  scopes: string[];
+  accountLabel: string | null;
+}
 export type OptionsSource = z.infer<typeof optionsSourceSchema>;
 export type VisibleWhen = z.infer<typeof visibleWhenSchema>;

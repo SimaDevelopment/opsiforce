@@ -23,7 +23,7 @@ import { podErrors, startFakePod, type FakePod } from './support/fake-pod';
 import { disableProject } from './support/project-fixtures';
 import { waitFor } from './support/wait-for';
 
-const runtimeInfo = { version: '2.1.2', pid: 1, urls: [], paths: { tmp: '/tmp' } };
+const runtimeInfo = { version: '2.4.4', pid: 1, urls: [], paths: { tmp: '/tmp' } };
 
 let pod: FakePod;
 let harness: DomainTestHarness;
@@ -179,7 +179,7 @@ describe('connecting to a project environment', () => {
   it('reports the build the ready runtime identifies, and null when it identifies none', async () => {
     const env = await createRunningProject();
 
-    expect((await harness.agentConnections.connect(env)).build).toBe('2.1.2');
+    expect((await harness.agentConnections.connect(env)).build).toBe('2.4.4');
 
     pod.setInfo({ status: 200, body: { pid: 1, urls: [], paths: { tmp: '/tmp' } } });
     expect((await harness.agentConnections.connect(env)).build).toBeNull();

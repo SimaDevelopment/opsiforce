@@ -4,8 +4,9 @@ Source of truth for every event type: OpenAI's [Streaming guide](https://develop
 
 Forward the text deltas to the frontend with Server-Sent Events, and skip every event type you don't use: the gateway adds events of its own.
 
+In the route handler:
+
 ```typescript
-// API route handler
 const stream = await llm.responses.create({
   model: "gpt-6.1-sol",
   input: prompt,

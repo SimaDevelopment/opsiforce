@@ -1,4 +1,5 @@
-import { and, eq, exists, isNotNull, isNull, not, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNotNull, isNull, ne, not, notExists, or, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../../db';
 import {
   agents,
@@ -6,13 +7,14 @@ import {
   projects,
   skills,
   tenantSettings,
+  userTenants,
   users,
   workspaceMembers,
   workspaces,
 } from '../../db/schema';
 import { visibleAgentsWhere } from '../agent/agent-visibility';
-import { hasPermission } from '../permission/permission.utils';
 import { visibleSkillsWhere } from '../store/skill-visibility';
+import { visibilityViewerOf, type VisibilityViewer } from './visibility-viewer';
 import { TEST_PROJECT_KIND } from './project.types';
 
 export interface ProjectVisibilityFilter {
@@ -36,7 +38,26 @@ function notInDisabledPrivateWorkspace(): SQL {
   );
 }
 
-export function visibleProjectsFilter(tenantId: string, userId: string): ProjectVisibilityFilter {
+export async function loadVisibilityViewer(tenantId: string, userId: string): Promise<VisibilityViewer> {
+  const [row] = await db.select({ groups: users.groups }).from(users).where(eq(users.id, userId)).limit(1);
+  return visibilityViewerOf(tenantId, { id: userId, groups: row?.groups ?? null });
+}
+
+function publicProjectsVisibleTo({ userId, publicLimitedToOwnProjects }: VisibilityViewer): SQL | undefined {
+  return publicLimitedToOwnProjects
+    ? and(isNull(projects.workspaceId), eq(projects.createdBy, userId))
+    : isNull(projects.workspaceId);
+}
+
+export function visibleProjectsFilter(viewer: VisibilityViewer): ProjectVisibilityFilter {
+  return visibleProjectsFilterOf(viewer.tenantId, viewer.userId, publicProjectsVisibleTo(viewer));
+}
+
+function visibleProjectsFilterOf(
+  tenantId: string,
+  userId: string | AnyPgColumn,
+  publicProjects: SQL | undefined
+): ProjectVisibilityFilter {
   return {
     workspaceMemberJoin: and(
       eq(workspaceMembers.workspaceId, projects.workspaceId),
@@ -45,10 +66,44 @@ export function visibleProjectsFilter(tenantId: string, userId: string): Project
     where: and(
       eq(projects.tenantId, tenantId),
       isNull(projects.kind),
-      or(isNull(projects.workspaceId), sql`${workspaceMembers.workspaceId} is not null`),
+      or(publicProjects, sql`${workspaceMembers.workspaceId} is not null`),
       notInDisabledPrivateWorkspace()
     ),
   };
+}
+
+export async function countOfOthersWhoSee(tenantId: string, projectId: string, except: string): Promise<number> {
+  const visible = visibleProjectsFilterOf(tenantId, userTenants.userId, isNull(projects.workspaceId));
+  const [project] = await db
+    .select({ workspaceId: projects.workspaceId, createdBy: projects.createdBy })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  if (!project) return 0;
+  const others = await db
+    .select({ id: userTenants.userId, groups: users.groups })
+    .from(userTenants)
+    .innerJoin(users, eq(users.id, userTenants.userId))
+    .where(
+      and(
+        eq(userTenants.tenantId, tenantId),
+        ne(userTenants.userId, except),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(projects)
+            .leftJoin(workspaceMembers, visible.workspaceMemberJoin)
+            .where(and(visible.where, eq(projects.id, projectId)))
+        )
+      )
+    );
+  const isPublic = project.workspaceId === null;
+  return others.filter(
+    (other) =>
+      !isPublic ||
+      project.createdBy === other.id ||
+      !visibilityViewerOf(tenantId, other).publicLimitedToOwnProjects
+  ).length;
 }
 
 function governingChatId(): SQL {
@@ -81,56 +136,48 @@ function governedByExternalService(): SQL {
   );
 }
 
-export interface HiddenProjectReach {
-  managesTenantExternalServices: boolean;
+export async function governedByExternalServiceAmong(projectIds: readonly string[]): Promise<Set<string>> {
+  if (projectIds.length === 0) return new Set();
+  const rows = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(inArray(projects.id, [...projectIds]), isNotNull(projects.kind), governedByExternalService()));
+  return new Set(rows.map((row) => row.id));
 }
 
-export async function hiddenProjectReachOf(userId: string): Promise<HiddenProjectReach> {
-  const [row] = await db.select({ groups: users.groups }).from(users).where(eq(users.id, userId)).limit(1);
-  return { managesTenantExternalServices: hasPermission(row?.groups ?? '', 'can_manage_tenant_external_services') };
-}
-
-export function reachableHiddenProjectsWhere(
-  tenantId: string,
-  userId: string,
-  reach: HiddenProjectReach
-): SQL | undefined {
+export function reachableHiddenProjectsWhere(viewer: VisibilityViewer): SQL | undefined {
+  const { tenantId, userId } = viewer;
   const byCreatorOrSubject = or(eq(projects.createdBy, userId), governingChatSubjectVisibleTo(tenantId, userId));
   return and(
     eq(projects.tenantId, tenantId),
     isNotNull(projects.kind),
-    reach.managesTenantExternalServices
+    viewer.managesTenantExternalServices
       ? or(governedByExternalService(), byCreatorOrSubject)
       : and(not(governedByExternalService()), byCreatorOrSubject)
   );
 }
 
-export function accessibleProjectsFilter(
-  tenantId: string,
-  userId: string,
-  reach: HiddenProjectReach
-): ProjectVisibilityFilter {
-  const visible = visibleProjectsFilter(tenantId, userId);
+export function accessibleProjectsFilter(viewer: VisibilityViewer): ProjectVisibilityFilter {
+  const visible = visibleProjectsFilter(viewer);
   return {
     workspaceMemberJoin: visible.workspaceMemberJoin,
-    where: or(visible.where, reachableHiddenProjectsWhere(tenantId, userId, reach)),
+    where: or(visible.where, reachableHiddenProjectsWhere(viewer)),
   };
 }
 
 /** The one answer to "may this user reach this kind-stamped Project?", asked wherever a row is held. */
-export async function isHiddenProjectReachable(tenantId: string, userId: string, projectId: string): Promise<boolean> {
-  const reach = await hiddenProjectReachOf(userId);
+export async function isHiddenProjectReachable(viewer: VisibilityViewer, projectId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: projects.id })
     .from(projects)
-    .where(and(eq(projects.id, projectId), reachableHiddenProjectsWhere(tenantId, userId, reach)))
+    .where(and(eq(projects.id, projectId), reachableHiddenProjectsWhere(viewer)))
     .limit(1);
 
   return row !== undefined;
 }
 
-export async function isProjectAccessible(tenantId: string, userId: string, projectId: string): Promise<boolean> {
-  const accessible = accessibleProjectsFilter(tenantId, userId, await hiddenProjectReachOf(userId));
+export async function isProjectAccessible(viewer: VisibilityViewer, projectId: string): Promise<boolean> {
+  const accessible = accessibleProjectsFilter(viewer);
   const [row] = await db
     .select({ id: projects.id })
     .from(projects)

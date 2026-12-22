@@ -19,7 +19,7 @@ The one private Workspace a member gets in an Organization, created on first sig
 _Avoid_: Private workspace (the internal type name, not user-facing copy); My workspace, Home
 
 **Public Workspace**:
-The Organization-wide surface for Projects that belong to no Workspace, visible to every member of the Organization. Placing a Project there widens its audience to the whole Organization.
+The Organization-wide surface for Projects that belong to no Workspace, visible to every member of the Organization. Placing a Project there widens its audience to the whole Organization. A member restricted to their own Public Projects sees there only the Projects they created, while their own Projects there stay visible to everyone else.
 _Avoid_: Unassigned (retired label); Default workspace, Shared (a shared Workspace is member-scoped, Public is not)
 
 **Folder**:
@@ -30,8 +30,44 @@ _Avoid_: Group (vague — collides with UI grouping); Directory (filesystem conn
 The most of one kind of thing an Organization may hold at once. An Organization follows the platform's value for a Limit unless it has its own, either may be none, and only the platform sets them.
 _Avoid_: Quota, Cap, Plan limit (non-canonical); Default (a Limit is enforced on every create, not copied into new entities)
 
+**Budget**:
+The most an Organization, a Project, or one side of a Project (its Agent's chat or its App) may spend on model traffic in a recurring period, after which spend starts again from zero. Owners set it; a new one starts from Defaults. A call spends against every Budget above it, so the smallest one left decides.
+_Avoid_: Limit (a Limit counts things held, a Budget counts money spent per period); Quota, Credits, Allowance
+
+**Out of budget**:
+A Project whose model calls fail because a Budget they spend against is used up for the period: its Organization's, its own, or the one for the side making the call. It always names which Budget ran out, because only that Budget's owner can raise it.
+_Avoid_: Exhausted, Over limit, Blocked
+
+**Nearly out of budget**:
+A Project whose spend against one of its Budgets has reached its Warning threshold for the period but has not used it up. Model calls still work; it is the early sign before Out of budget.
+_Avoid_: Low budget (sounds like a small Budget), Budget warning (that is the email, not the state)
+
+**Warning threshold**:
+The share of a Budget, as a whole percent, at which a Project becomes Nearly out of budget. A Project follows the platform's threshold unless it sets its own, and one threshold applies to every Budget the Project spends against.
+_Avoid_: Alert level, Soft limit
+
+**Meter**:
+One capability the platform pays an outside vendor for per use, on behalf of Projects, counted per Project and environment and held back by its **Allowances** and **Rate limits**. **Web search** is the first.
+_Avoid_: Quota, Usage tracker; Budget (a Budget counts money spent on model traffic); Usage (an External Service's own counts)
+
+**Web search**:
+The **Meter** behind an Agent's searches of the web: the platform makes each search for the Agent's Project, with the vendor credentials only the platform holds, or without any when none are configured.
+_Avoid_: Search provider (OpenCode's word for the code that answers a search); the vendor's name
+
+**Allowance**:
+The most uses of one **Meter** an Organization or a Project may make in a calendar month, after which counting starts again from zero. The platform sets the Organization's and its owners may set a smaller one for each Project; a use counts against every Allowance above it, so the smallest one left decides. A use the vendor failed to answer never counts.
+_Avoid_: Quota, Credits; Limit (a Limit counts things held); Budget (a Budget counts money spent on model traffic)
+
+**Rate limit**:
+The most uses of one **Meter** a Project, or the whole platform, may make in a short burst before it has to wait. It shares the vendor fairly between Organizations and stops a runaway Agent quickly; it does not cap the bill, which is the **Allowance**'s job.
+_Avoid_: Throttle, Allowance
+
+**Out of allowance**:
+A Project whose uses of a **Meter** are refused because an **Allowance** they count against is used up for the month. It always names which Allowance ran out and when it resets. **Nearly out of allowance** is the early sign, at 80% of it.
+_Avoid_: Exhausted, Blocked, Out of budget (that is model spend)
+
 **Model provider**:
-One upstream an Organization's Agents and Apps may send model traffic to, switched on or off and weighted within its Base format, separately for Agents and for Apps. Its key, URL and Base format live only in the LLM gateway; the platform keeps the ones new Organizations start with.
+One upstream an Organization's Agents and Apps may send model traffic to, switched on or off and weighted within its Base format, separately for Agents and for Apps. A Project can switch one off for its own Agent or its own App. Its key, URL and Base format live only in the LLM gateway; the platform keeps the ones new Organizations start with.
 _Avoid_: Provider slot, Organization provider setting
 
 **Opsiforce model provider**:
@@ -62,6 +98,10 @@ _Avoid_: Custom URL, Self-hosted provider, OpenAI-compatible provider
 A Model provider whose credential is an account signed in at a Vendor rather than a key, served through the Linked-account Proxy. It takes traffic only while it is connected. The platform's `custom-openai-1` is one, shared by every Organization.
 _Avoid_: ChatGPT account, Subscription provider, Codex login
 
+**Direct AI provider**:
+An AI vendor or endpoint a user asks for by name, which an App or Agent calls itself with that user's own credentials instead of through the LLM gateway. It is not a Model provider: the Organization neither switches nor weights it, and its calls fall outside the gateway's Budgets and usage. Its credentials live in the Environment Variables, entered by the user.
+_Avoid_: Custom model provider (an Organization's upstream behind the gateway), External provider, Own provider, BYO provider
+
 **Vendor**:
 The company whose account a Linked account signs in to, which decides how it signs in, refreshes and forwards requests. ChatGPT is the only one.
 _Avoid_: Provider (a Vendor is not a Model provider)
@@ -78,6 +118,10 @@ The request format a Model provider speaks, which decides which catalog models i
 **Project**:
 The durable shell a user owns — identity, ownership, and cross-environment policy. It holds no running state of its own; it groups one or more ProjectEnvironments, each running its own App.
 _Avoid_: App (a Project is not the thing that gets built — it groups several; see App)
+
+**Project link**:
+The address of a Project's page, handed to colleagues in the same Organization so they can open the Project and work in it. It grants nothing: the Project's Workspace decides who can open it, so a Project in a Personal Workspace opens for its owner alone, and a colleague's Restriction can still keep a Public Project from them. It names the Project's Organization and may name the Environment being viewed. Distinct from the Public URL, which takes a visitor to an App.
+_Avoid_: Project URL (too close to Public URL); Share link (suggests it grants access); Invite link (an App User's password invite)
 
 **Environment**:
 A tenant-scoped, named target a Project can run in and a Custom Agent can publish to (name + description). Every tenant has two protected Environments — **Development** and **Production** — created with the tenant; admins add others (e.g. Staging). A protected Environment cannot be renamed or deleted, and neither can one holding a Custom Agent's Agent Profile or named as its Default environment (Agent). The set of Environments is the list of publish targets offered to every Project and every Custom Agent in the tenant.
@@ -159,12 +203,20 @@ _Avoid_: Deploy, Release, Promote, Redeploy; conflating with Publish (Skill) or 
 A Publish that also replaces the target ProjectEnvironment's App data — the databases and files the App keeps as its state — with Development's, so the target ends holding exactly Development's data and none of its own. Chosen for one Publish at a time; it never carries the platform's own per-environment records, the Environment Variables, or the agent conversation.
 _Avoid_: Copy as-is, Full copy, Clone, Sync (non-canonical); Data migration (a schema change, a different thing); conflating with Duplicate, which copies a whole Project, conversation included, into a new Project
 
+**Publish backup**:
+The saved state a published ProjectEnvironment held just before a Publish update — its App source, Environment Variables, App data, Schedules, switched-off Skills and Project configurations — kept so that state can be brought back after the Publish has succeeded. Asked for one Publish update at a time, and always taken by a Publish with data. A ProjectEnvironment holds at most one: a newer Publish backup replaces it, and otherwise it stays until someone deletes it or its ProjectEnvironment is removed. It never leaves its ProjectEnvironment: Duplicate, Export and Import do not carry it.
+_Avoid_: Snapshot, Version, Checkpoint, Restore point (non-canonical); Rollback (the platform's own undo of a Publish that failed, which needs no Publish backup)
+
+**Restore backup**:
+Returning a published ProjectEnvironment to its Publish backup, so its App runs as it did before that Publish update. Everything the ProjectEnvironment gained since — newer App source and whatever the App stored in the meantime — is given up. The Publish backup stays afterwards and can be restored again.
+_Avoid_: Rollback, Undo, Revert (non-canonical); Restart (environment), which starts the same App again and changes nothing it holds
+
 **Duplicate**:
 Creating a new Project in the same tenant and workspace from an existing one, preserving its working state in full — App source and history, the agent conversation, the App's databases, Environment Variables, settings, Resources, and App Details. The duplicate is independent: it gets its own keys, and its Schedules arrive **paused** so no automation fires twice. Only the Development ProjectEnvironment is duplicated — published environments are re-created by publishing from the duplicate.
 _Avoid_: Copy, Clone, Fork (non-canonical); conflating with Publish (which transports App source, and App data only as a Publish with data, never the conversation or the rest of the working state); Duplicate (Agent) (the Agent sense)
 
 **Export**:
-Producing a Project export from a Project's Development working state, to carry it to a *different* Opsiforce deployment. The cross-deployment sibling of Duplicate — same bundle and carry-rules — but the destination is another instance reached through a file rather than a local copy. Only the Development ProjectEnvironment is exported.
+Producing a Project export from a Project's Development working state, to carry it to a *different* Opsiforce deployment. The cross-deployment sibling of Duplicate — same bundle and carry-rules, except the Model provider switches, which stay behind — but the destination is another instance reached through a file rather than a local copy. Only the Development ProjectEnvironment is exported.
 _Avoid_: Share; Download (the chat file-download is a different feature); conflating with Publish (which moves App source between Environments within one deployment) or Duplicate (same-deployment copy); Export (Agent) (the Agent sense)
 
 **Import**:
@@ -258,7 +310,7 @@ The Environment a Custom Agent's new Projects are created from — their Agent P
 _Avoid_: Default Environment unqualified (the tenant registry's default row is Development, a different concept); Active environment (the workspace's current view)
 
 **Ready Projects**:
-The Projects an Agent keeps already running, so creating one hands back a live environment instead of starting a pod; the UI sets their number as "Keep N ready". A Custom Agent keeps 0 to 3, set beside its Resources and kept only while the Agent can start Projects; a Built-in Agent's number comes from the agent image and is shared by every Organization. Each Ready Project holds a pod at the Agent's Resources and belongs to no Organization until claimed, and an Organization's Custom Agents together stay within its Ready Projects Limit. A copy of the Agent keeps the number unless the person copying changes it. Its technical name is **warm pool** — the `warm_pool` Limit key, the `warm_pool_size` column, the code and the API — which must never surface in user-facing copy.
+The Projects an Agent keeps already running, so creating one hands back a live environment instead of starting a pod; the UI sets their number as "Keep N ready". A Custom Agent keeps 0 to 3, set beside its Resources and kept only while the Agent can start Projects; a Built-in Agent's number comes from the agent image and is shared by every Organization. Each Ready Project holds a pod at the Agent's Resources and belongs to no Organization until claimed, and an Organization's Custom Agents together stay within its Ready Projects Limit. A Duplicate of the Agent starts at 0 and an Import keeps the exported number, unless the person copying changes it. Its technical name is **warm pool** — the `warm_pool` Limit key, the `warm_pool_size` column, the code and the API — which must never surface in user-facing copy.
 _Avoid_: Warm pool, warm pods (internal names only — never user-facing); Pool size; Pre-warmed Projects, Standby Projects
 
 **Disable (Agent)**:
@@ -285,6 +337,10 @@ _Avoid_: Agent bundle (a code name); Agent package (collides with a Built-in Age
 The built-in skill named `platform`, shipped in the agent image and laid into every workspace, carrying the facts every Agent needs about running here — the App contract, that the pod is disposable and the workspace durable, where uploads and generated files live, the gateway and its environment variables, the two read-only databases and how to query them, what must never be installed — so an Agent's own prompt never restates them. Agent Updates refresh it in every existing Project of a Built-in Agent; a Custom Agent's Projects keep the Version pinned in its Agent Profile, written once at create. Its name is reserved, and it cannot be removed from an Agent's Skills.
 _Avoid_: Harness (not a term — the thing is a skill); Base prompt, System preamble (nothing is prepended to an Agent's prompt; the prompt is the author's body alone)
 
+**App Auth Skill**:
+The Built-in Skill named `app-auth`, which teaches an Agent the platform's own sign-in for Apps so it proposes App Auth before building one, reads how its environment's sign-in is set up, and guides the user through the setup it cannot change itself.
+_Avoid_: Auth skill, Sign-in skill
+
 **App contract**:
 The three things the platform needs from an App to run it in any stack: an executable `/workspace/app/startup.sh` the pod runs, restarts and re-runs in a published Environment; a server answering on `$APP_PORT`; and `app/app.meta.json` naming the App. Any HTTP answer on the port is serving, and serving plus the file present is live. App Builder's Template satisfies it out of the box; any other App satisfies it through its own Agent's Template or by writing the files.
 _Avoid_: Start command (startup.sh already is one); Health check route (no route is required); Manifest (the meta file holds a name and description only)
@@ -298,7 +354,7 @@ Whether a chat in a ProjectEnvironment is held on its user — the Agent asked f
 _Avoid_: Blocked, Paused (suggest the run stopped; it is still Working)
 
 **Prompt**:
-The single chat input a user composes and sends to the Agent — one turn's worth of instruction. Sending a Prompt is the canonical act of interacting with a Project's Agent, distinct from merely viewing or navigating the Project. A Prompt sent while the Agent is already working is either _steered_ (folded into the running turn) or _queued_ (starts the next turn once the Agent is idle); a queued Prompt waits until a new turn begins.
+The single chat input a user composes and sends to the Agent — one turn's worth of instruction. Sending a Prompt is the canonical act of interacting with a Project's Agent, distinct from merely viewing or navigating the Project. A Prompt sent while the Agent is already working is either _steered_ (folded into the running turn) or _queued_ (starts the next turn once the Agent is idle); a queued Prompt waits until a new turn begins. An **Agent Schedule** sends the Prompt a user or the Agent stored in it, always queued.
 _Avoid_: Message (ambiguous — also covers the Agent's reply); Query, Command
 
 **Dictation**:
@@ -306,7 +362,7 @@ Speaking into the chat instead of typing — a recording made from the prompt's 
 _Avoid_: Voice message (implies the audio itself is attached or kept); Voice chat, Speech-to-text (the mechanism, not the feature); Transcription (the backend step, not the user-facing act)
 
 **Session**:
-An OpenCode conversation in a ProjectEnvironment — a durable thread of Prompts and Agent replies. Each environment has one primary Session, the thread every surface shares: "prompting a Project" means prompting it, a program connecting through the public API and any channel wired to the Project read and write it, and an untitled Project takes its name from it. The platform resolves and remembers the binding during a Connection; a caller never has to pick it. A user may open more Sessions beside it from the chat, and a native client can create them; they share the environment's workspace, start on the Project's Agent, and nothing the platform sends is routed to them.
+An OpenCode conversation in a ProjectEnvironment — a durable thread of Prompts and Agent replies. Each environment has one primary Session, the thread every surface shares: "prompting a Project" means prompting it, a program connecting through the public API and any channel wired to the Project read and write it, and an untitled Project takes its name from it. The platform resolves and remembers the binding during a Connection; a caller never has to pick it. A user may open more Sessions beside it from the chat, and a native client can create them; they share the environment's workspace and start on the Project's Agent. The only thing the platform sends to them is the Prompt of an **Agent Schedule**, which can also open a new Session for each run.
 _Avoid_: Chat, Conversation, Thread (non-canonical); Run (Trello shorthand for a Project)
 
 **Connection**:
@@ -435,6 +491,10 @@ _Avoid_: Platform service, Core service
 An External Service one Organization authored, run as its own App and live only once published, offered only within that Organization and configured once for that Organization.
 _Avoid_: Tenant service, User service, Private service; Draft (there is no draft state — Development is where the builder works, and a service no Publish has reached is simply not published yet, as for a Custom Agent)
 
+**Service mode**:
+Whether an External Service reaches its outside system through one account its Organization connects for everyone it allows (Shared) or through each person's own account (Personal). Chosen when the service is created and never changed, by any later version or copy.
+_Avoid_: Private service, Public service (private already names the Personal Workspace and private Skills and Agents); Visibility, Access mode
+
 **Service manifest**:
 The one file (`service.json`) that declares what the platform needs about an External Service without running it: its Service form, its Project form and the Event types it may receive. What the service serves is its Service routes, not part of the manifest.
 _Avoid_: Manifest unqualified (an App's `app.meta.json` is not one); Definition, Descriptor, Spec
@@ -444,19 +504,23 @@ The ordered list, in an External Service's own code, of the requests it serves: 
 _Avoid_: Operations, Endpoints, API spec, Route table in user-facing copy
 
 **Form**:
-The fields an External Service declares in its Service manifest for one level of configuration — a Service form and a Project form — which the platform renders and the right person fills in.
+The fields an External Service declares in its Service manifest for one level of configuration — a Service form, a Project form and, for a Personal service, a User form — which the platform renders and the right person fills in.
 _Avoid_: Schema, Fields, Settings; Configurator
 
 **Service configuration**:
 The values filled into an External Service's Service form, one per service and owner: for a Built-in External Service one for the whole platform, set by the platform operator; for a Custom External Service one for its Organization, set by that Organization's admin, plus a second one for its Development that only test calls read, so trying a new version never touches what callers use. WhatsApp's numbers and their tokens are items in it.
 _Avoid_: Settings, Values, Config in prose; Account, Credential, Resource, Channel (none is a concept of its own — each is an item in a Service configuration)
 
+**User configuration**:
+The values one person fills into a Personal External Service's User form — their own account with the outside system — once per service and Organization, reused by every Project they own. Only that person sees or changes it; a Project's calls use its owner's, whoever or whatever started them.
+_Avoid_: Connection (the OpenCode runtime's word), Personal connection, Credential; Account in prose (the screen says "Your account")
+
 **Project configuration**:
 The values filled into an External Service's Project form for one ProjectEnvironment — values only: what they allow is for the service's Service policy to decide. Having one connects that environment to the service: it gives the environment the service's Service skill, and the service refuses a call from an environment that has none. Removing one disconnects the environment. Each ProjectEnvironment carries its own, starting from its Agent's Service settings (Agent) when it has them, or from the Project form's defaults when the service connects every new Project. A Publish carries Development's for the services chosen in its form, which start chosen only where the target has none of its own, so a target's own configuration is replaced only on request.
 _Avoid_: Environment configuration (collides with Environment Variables); Permission (the platform's `can_*` word; enforcing is the Service policy's job); Grant, Scope, Settings
 
 **Disconnect (External Service)**:
-Removing one ProjectEnvironment's Project configuration for an External Service, so the service refuses that environment from its next call while every other Project keeps using it. The brake for one Project whose calls get through when they should not. Connecting again means filling the Project form again.
+Removing one ProjectEnvironment's Project configuration for an External Service, so the service refuses that environment from its next call while every other Project keeps using it. The brake for one Project whose calls get through when they should not. Connecting again means filling the Project form again. Disconnecting a Personal service leaves an Owner-only Project Owner-only.
 _Avoid_: Revoke, Block, Suspend, Disable (the whole service, or a Project)
 
 **Event**:
@@ -484,12 +548,32 @@ The public address, on the platform's own host, that an outside system sends an 
 _Avoid_: Webhook URL, Inbound endpoint, Callback URL
 
 **Caller identity**:
-The platform's short-lived, signed statement of whom a request to an External Service is for, valid only at the copy of the service it was made for: a ProjectEnvironment calling it, the platform acting for one ProjectEnvironment or for the service as a whole, or an inbound delivery with no caller. It is the only thing a service trusts about who is asking; nothing the request says about itself counts, and an App's signed-in end user is never part of it.
+The platform's short-lived, signed statement of whom a request to an External Service is for, valid only at the copy of the service it was made for: a ProjectEnvironment calling it, the platform acting for one ProjectEnvironment or for the service as a whole — naming the user it acts for when a user fills a form, saves a configuration or opens a Project — or an inbound delivery with no caller. A ProjectEnvironment's own calls never name a user. It is the only thing a service trusts about who is asking; nothing the request says about itself counts, and an App's signed-in end user is never part of it.
 _Avoid_: Caller context, Via, Gate key, Caller token
 
 **Service policy**:
 The code in an External Service that decides, for each request, whether and how the calling ProjectEnvironment may proceed, reading its Project configuration — refusing a repository the Project was not given, or a ticket queue it may only read. It answers a refusal the way the caller's client expects, saying what to fix or whom to ask. The platform never sees it.
 _Avoid_: Permission (the platform's `can_*` word), Bounds, Rule, Admission, Access control
+
+**Allowed users**:
+The people of an Organization who may use one External Service at all — all of them, or the ones chosen — set by its service managers, built-in services included, and starting at all. The platform enforces it whatever the service's own code says: someone outside it cannot connect the service to a Project, set it on an Agent, or open a Project that has it connected. Someone who has left the Organization matches nothing, even under all.
+_Avoid_: Allowlist, Access list, Service permissions
+
+**User picker**:
+A field of a Service form that holds people of the Organization — all of them, or the ones chosen — so an External Service can give its own settings to some people only, such as who may write to one environment. A service may have several, also inside list items; only a Service form has them, never a Project form, so the people a Project configures cannot choose who is allowed. What a choice means is for the service alone.
+_Avoid_: User field, People field, Me (a shortcut for choosing yourself, never a stored value)
+
+**canAccessProject**:
+The question an External Service answers for one person and one Project connected to it — may this person open this Project with these settings — reading only its Service configuration and that Project's configurations. It also answers for whoever writes a Project configuration — saving one, Publishing one, setting an Agent's Service settings, or creating a Project from them — about the values written. A service that has none lets everyone its Allowed users let through, and a Built-in External Service that has one answers only for writes, never at the Project's door; a service that cannot answer counts as no.
+_Avoid_: canUserViewProject, Can see project
+
+**Project access check**:
+What decides whether a person may open a Project, beyond seeing it in a Workspace: for every External Service connected in any of its environments, the person is among its Allowed users and its canAccessProject says yes, and an Owner-only Project lets in its creator alone. Failing it leaves the Project in the person's list, opening to the services' reasons and nothing of its content; a service that cannot answer blocks it until it can. It holds wherever the Project's content or agent is reached, for Organization admins too and for an agent acting as its Project's creator. A service's own Builder chat and Test Project are exempt.
+_Avoid_: Disabled (the whole Project, for everyone), Permission denied, Locked
+
+**Owner-only Project**:
+A Project that opens only for the person who created it, in every environment and through every way in, Organization admins included, because it holds what that person's own accounts returned. It becomes one when its creator first connects a Personal External Service to it, or from birth when its Agent's Service settings include one, and stays one until its creator makes it available to its Workspace again; disconnecting, a service being disabled or removed, or the owner's account stopping working never opens it. A Duplicate, Import or Export of it is Owner-only to whoever made the copy. Everyone else sees it in their list but cannot open it.
+_Avoid_: Private Project (private names the Personal Workspace), Personal Project (reads as a Project in the Personal Workspace), Locked Project, Blocked
 
 **Call log**:
 An External Service's own record of every request it receives — from a calling ProjectEnvironment or from the platform — saying who asked, what was asked for, what the service did with it and why, never what was sent or returned. The service writes it and keeps it for a limited time; the platform writes none of it and only shows it to the Organization's service managers and to each Project's people for their own calls.
@@ -530,8 +614,16 @@ _Avoid_: Service bundle, Service package; service.json (the Service manifest alo
 ### Schedules
 
 **Schedule**:
-A recurring cron job an agent registers against an endpoint in the App, owned by **one ProjectEnvironment** — it fires only against that environment's running App. Publishing copies Development's chosen schedules into the target environment, so a same-named schedule can exist and fire **independently** in several environments (the copies are intentional, not duplicates).
-_Avoid_: Cron job (the mechanism, not the domain concept); Job (collides with BullMQ jobs and publish jobs)
+Work an Agent registers to run on a clock, owned by **one ProjectEnvironment** — recurring, or one-time, which runs once and then stays listed as Done. Every Schedule is an **App Schedule** or an **Agent Schedule**. Publishing copies Development's chosen Schedules into the target environment, so a same-named Schedule can exist and run **independently** in several environments (the copies are intentional, not duplicates).
+_Avoid_: Cron job (the mechanism, not the domain concept); Job (collides with BullMQ jobs and publish jobs); Automation (OpenCode's own scheduler, which the platform keeps off); Task, Scheduled task, Routine
+
+**App Schedule**:
+A **Schedule** that calls an endpoint in the App — it runs only against its ProjectEnvironment's running App, and no model takes part.
+_Avoid_: API schedule, Endpoint schedule, Cron schedule
+
+**Agent Schedule**:
+A **Schedule** that sends a stored **Prompt** to its ProjectEnvironment's Agent, either into the same **Session** each run, so the runs share one history, or into a new Session each run. The Prompt names the Schedule as its sender, not a user.
+_Avoid_: Session schedule, Prompt schedule (they name the delivery, not who does the work); Scheduled session, Agent automation
 
 ### Public API
 
@@ -592,6 +684,10 @@ _Avoid_: Marketplace, Catalog, Library (non-canonical — say Store); Skill Stor
 **Platform-scope permission**:
 A permission whose view spans **all Organizations** rather than the one chosen in the selector — the `platform_` segment in its name marks the scope (e.g. `can_view_platform_storage`). Granting one is granting cross-Organization visibility, so it is never part of the default admin bundle; the `opsiforce_platform_admin` Keycloak group bundles all of them, and each also keeps its own group. There is no "super admin" in the code: every route checks individual permissions, and the platform bundle is only a way to grant them together.
 _Avoid_: Super admin, Global admin (role concepts — the system has only flat permissions); Cross-tenant permission (say Platform-scope)
+
+**Restriction**:
+A role assigned to a member, alone or through a group, that narrows what they see instead of granting anything; a member holds none unless one is assigned on purpose, and granting every permission never includes one. The only Restriction is `restrict_public_to_own_projects`: in the Public Workspace its holder sees only the Projects they created. A Restriction never narrows a page governed by an admin permission the member also holds.
+_Avoid_: Negative permission, Deny permission (a Restriction is not a permission and is never granted with them)
 
 **Storage**:
 The Admin view of disk usage on the shared volume — one measured number per ProjectEnvironment directory, rolled up Environment → Project → Organization, plus Unattributed storage, reconciled against the volume's actual usage. Gated by a Platform-scope permission, so it shows all Organizations and ignores the selector. Read-only, current-state snapshot; sizes may lag recent writes.

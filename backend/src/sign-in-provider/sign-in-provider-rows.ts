@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { signInProviders } from '../../db/schema';
 import type { SecretSealer } from '../sealing/secret-sealer';
@@ -27,7 +27,17 @@ export function connectionOf(sealer: SecretSealer, row: SignInProviderRow): Sign
     scope: row.scope,
     requiredClaim: row.requiredClaimName ? { name: row.requiredClaimName, values: row.requiredClaimValues } : undefined,
     groupsClaim: row.groupsClaim ?? undefined,
+    authorizationParams: row.authorizationParams,
+    sessionLifetimeDays: row.sessionLifetimeDays,
   };
+}
+
+export function tenantSignInProviders(tenantId: string): Promise<SignInProviderRow[]> {
+  return db
+    .select()
+    .from(signInProviders)
+    .where(eq(signInProviders.tenantId, tenantId))
+    .orderBy(asc(signInProviders.name));
 }
 
 export async function findTenantSignInProvider(tenantId: string, providerId: string): Promise<SignInProviderRow> {

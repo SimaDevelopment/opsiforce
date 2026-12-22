@@ -136,7 +136,7 @@ describe('the external-service-authoring skill', () => {
   });
 });
 
-describe('the skill against SDK 2 as built', () => {
+describe('the skill against the SDK as built', () => {
   const contexts: { route?: RouteContext; form?: FormHandlerContext; webhook?: WebhookContext } = {};
   let serviceMembers: string[] = [];
 
@@ -170,6 +170,11 @@ describe('the skill against SDK 2 as built', () => {
       gatewayKey,
       configurations: {
         forCaller: async () => ({
+          serviceConfiguration: {},
+          projectConfiguration: {},
+          missing: { serviceForm: [], projectForm: [] },
+        }),
+        freshForCaller: async () => ({
           serviceConfiguration: {},
           projectConfiguration: {},
           missing: { serviceForm: [], projectForm: [] },
@@ -219,7 +224,9 @@ describe('the skill against SDK 2 as built', () => {
 
   it('names only service members the service handle has', () => {
     const named = namedMembers(
-      everything.replaceAll(/service\.(json|ts|types\.ts|test\.ts)\b/g, '').replaceAll('.service.serviceHost', ''),
+      everything
+        .replaceAll(/service\.(json|ts|types\.ts|test\.ts)\b/g, '')
+        .replaceAll(/\.service\.(serviceHost|mode)\b/g, ''),
       /(?<![\w-])service\.([a-zA-Z]+)/g
     );
 

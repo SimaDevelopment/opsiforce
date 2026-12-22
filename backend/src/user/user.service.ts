@@ -3,6 +3,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import crypto from 'crypto';
 import { db } from '../../db';
 import { users, userTenants, userWorkspacePreferences } from '../../db/schema';
+import { visibilityViewerOf, type VisibilityViewer } from '../project/visibility-viewer';
 import { WorkspaceService } from '../workspace/workspace.service';
 import type { UserContext } from './user.decorator';
 
@@ -127,7 +128,16 @@ export class UserService {
   }
 
   async resolveUserId(user: UserContext, tenantId: string): Promise<string> {
-    const record = await this.getOrCreateUser(
+    return (await this.resolveUser(user, tenantId)).id;
+  }
+
+  async resolveVisibilityViewer(user: UserContext, tenantId: string): Promise<VisibilityViewer> {
+    const { id } = await this.resolveUser(user, tenantId);
+    return visibilityViewerOf(tenantId, { id, groups: user.groups });
+  }
+
+  private resolveUser(user: UserContext, tenantId: string): Promise<UserRecord> {
+    return this.getOrCreateUser(
       {
         keycloakId: user.userId,
         email: user.email ?? undefined,
@@ -136,7 +146,6 @@ export class UserService {
       },
       tenantId
     );
-    return record.id;
   }
 
   private async ensureUserTenant(userId: string, tenantId: string): Promise<void> {

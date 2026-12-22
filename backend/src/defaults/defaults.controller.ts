@@ -2,6 +2,12 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Put } from '@nes
 import type { InactivityCleanup } from '../project/inactivity-cleanup';
 import { DefaultsService } from './defaults.service';
 import { RequirePermission } from '../permission/permission.guard';
+import { BudgetChecks } from '../budgets/budget-checks.service';
+import {
+  platformNotificationDefaults,
+  updatePlatformNotificationDefaults,
+  type BudgetNotificationSettings,
+} from '../budgets/notification-settings';
 import { CurrentTenant, type TenantContext } from '../tenant/tenant.decorator';
 import type {
   TimeoutDefaults,
@@ -12,7 +18,10 @@ import type {
 
 @Controller('defaults')
 export class DefaultsController {
-  constructor(private readonly defaultsService: DefaultsService) {}
+  constructor(
+    private readonly defaultsService: DefaultsService,
+    private readonly budgetChecks: BudgetChecks
+  ) {}
 
   @Get('global/timeouts')
   @RequirePermission('can_manage_platform_defaults')
@@ -53,6 +62,18 @@ export class DefaultsController {
   @RequirePermission('can_manage_platform_defaults')
   updateGlobalBudgets(@Body() body: UpdateBudgetDefaultsDto): Promise<BudgetDefaults> {
     return this.defaultsService.updateGlobalBudgets(body);
+  }
+
+  @Get('global/budget-notifications')
+  @RequirePermission('can_manage_platform_defaults')
+  getGlobalBudgetNotifications(): Promise<BudgetNotificationSettings> {
+    return platformNotificationDefaults();
+  }
+
+  @Put('global/budget-notifications')
+  @RequirePermission('can_manage_platform_defaults')
+  updateGlobalBudgetNotifications(@Body() body: unknown): Promise<BudgetNotificationSettings> {
+    return this.budgetChecks.checkAfterSettingsChange('all', () => updatePlatformNotificationDefaults(body));
   }
 
   @Get('tenant/timeouts')

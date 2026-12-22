@@ -72,7 +72,7 @@ Statuses of a ProjectEnvironment.
 | `suspended` | No pod; the workspace is preserved on disk; the next access wakes it |
 | `starting` | A pod should exist; each access checks Kubernetes and answers 503 until Ready |
 | `active` | Pod Ready and serving; both keep-alive timers running |
-| `publishing` | Files are being swapped and the pod rebuilt by a [Publish](../projects/publish.md) |
+| `publishing` | Files are being swapped by a [Publish](../projects/publish.md), and the pod is rebuilt or, for a Custom External Service's update, kept while `startup.sh` runs again |
 | `failed` | The image cannot be pulled, or a replacement pod's runtime refused too; Restart recreates the pod |
 | disabled | Project-level flag: every environment that has or is getting a pod is `suspended` with its pod torn down, a Publish in flight finishes, and auto-wake is blocked until an admin re-enables |
 
@@ -98,4 +98,4 @@ Statuses of a ProjectEnvironment.
 - [Pending project pools](pending-project-pools.md) — how a new Project starts already running.
 - [Pods](pods.md) — the Admin view of running pods and their keep-alive.
 - [Persistence](persistence.md) — what survives a pod replacement.
-- [Publish](../projects/publish.md) — the `publishing` status and the pod rebuild.
+- [Publish](../projects/publish.md) — the `publishing` status, the pod rebuild and the update that keeps the pod.

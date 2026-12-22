@@ -5,11 +5,12 @@ import { ProjectEnvironmentModule } from '../project-environment/project-environ
 import { ProjectModule } from '../project/project.module';
 import { AgentConnectionService } from './agent-connection.service';
 import { AgentSessionGateway } from './agent-session.gateway';
+import { PlatformPromptService } from './platform-prompt.service';
 import { PodOpencodeClient } from './pod-opencode.client';
 
 @Module({
   imports: [PodModule, ProjectEnvironmentModule, forwardRef(() => ProjectModule), forwardRef(() => AgentUpdateModule)],
-  providers: [AgentConnectionService, AgentSessionGateway, PodOpencodeClient],
-  exports: [AgentConnectionService, AgentSessionGateway],
+  providers: [AgentConnectionService, AgentSessionGateway, PlatformPromptService, PodOpencodeClient],
+  exports: [AgentConnectionService, AgentSessionGateway, PlatformPromptService],
 })
 export class AgentSessionModule {}

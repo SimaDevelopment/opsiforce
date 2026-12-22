@@ -4,50 +4,19 @@ Covers form structure, validation, control choice, and the `react-hook-form` + `
 
 ## Field structure: `Label` + control + optional description
 
-Every input needs a `<Label htmlFor>` paired with the control's `id`. Stack with `flex flex-col gap-2`. Stack the form itself with `flex flex-col gap-4` (or larger for sectioned forms).
-
-```tsx
-import { Label } from "@/components/ui/label"
-import { Input } from "@/components/ui/input"
-
-<form className="flex flex-col gap-4">
-  <div className="flex flex-col gap-2">
-    <Label htmlFor="email">Email</Label>
-    <Input id="email" type="email" />
-    <p className="text-muted-foreground text-xs">We'll never share your email.</p>
-  </div>
-  {/* more fields */}
-</form>
-```
+Every input needs a `<Label htmlFor>` paired with the control's `id`. Stack with `flex flex-col gap-2`. Stack the form itself with `flex flex-col gap-4` (or larger for sectioned forms). An optional description goes under the control as `text-muted-foreground text-xs`.
 
 Never use `space-y-*` to stack fields — `gap-*` is the rule (see `styling.md`).
 
 ## Validation states: `aria-invalid` + matching error text
 
-Shipped components (`Input`, `Textarea`, `Select`, `Checkbox`, `Switch`) honor `aria-invalid` — they switch to destructive ring/border when set. Pair with a destructive-toned error message below.
-
-```tsx
-<div className="flex flex-col gap-2">
-  <Label htmlFor="email">Email</Label>
-  <Input id="email" aria-invalid={!!errors.email} {...register("email")} />
-  {errors.email && (
-    <p className="text-destructive text-sm">{errors.email.message}</p>
-  )}
-</div>
-```
+Shipped components (`Input`, `Textarea`, `Select`, `Checkbox`, `Switch`) honor `aria-invalid` — they switch to destructive ring/border when set. Pair with a `text-destructive text-sm` error message below the control.
 
 For `react-hook-form`, derive `aria-invalid` from `formState.errors` — don't manage a separate state.
 
 ## Disabled state
 
-```tsx
-<div className="flex flex-col gap-2">
-  <Label htmlFor="email">Email</Label>
-  <Input id="email" disabled />
-</div>
-```
-
-The shipped `Label` already handles `peer-disabled` styling.
+Set `disabled` on the control. The shipped `Label` already handles `peer-disabled` styling.
 
 ## Choosing a control
 
@@ -62,7 +31,7 @@ The shipped `Label` already handles `peer-disabled` styling.
 | Single choice from few options    | Build wrapper over Radix `RadioGroup`            |
 | Toggle 2–5 options                | Build wrapper over Radix `ToggleGroup`           |
 | OTP / verification code           | Numeric `<Input>` — no `InputOTP` wrapper shipped |
-| Date / date range                 | `react-day-picker` (pre-installed) inside `Popover` |
+| Date / date range                 | `react-day-picker` in a `Popover` — the `dates` skill's references/picker.md |
 
 Don't use a native `<select>` — use the `Select` component for styling consistency.
 
@@ -78,34 +47,15 @@ These attributes change keyboard, autofill, and validation behavior — set them
 - **Never block paste** (`onPaste` + `preventDefault`) — it's hostile to password managers and accessibility.
 - **`autoFocus` sparingly** — see `accessibility.md`.
 
-```tsx
-<Input type="email" name="email" autoComplete="email" />
-<Input type="tel" name="phone" autoComplete="tel" inputMode="tel" />
-<Input type="text" name="otp" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} />
-<Input type="password" name="password" autoComplete="current-password" />
-```
-
 ## Placeholders
 
 - Show an example pattern, not a label. The label is in the `<Label>`, not the placeholder.
-- End with an ellipsis: `"e.g. jane@acme.com…"`, `"Search projects…"`.
+- End with an ellipsis: `"e.g. jane@example.com…"`, `"Search projects…"`.
 
 ## Submit & error focus
 
 - Submit button stays **enabled until the request starts** (don't disable on `formState.isValid` — it hides what's wrong). Disable + show spinner only during the in-flight mutation.
-- On submission error, **focus the first invalid field** so keyboard users can correct it without re-tabbing.
-
-```tsx
-const onSubmit = async (data: FormData) => {
-  try {
-    await mutation.mutateAsync(data)
-  } catch {
-    setFocus(Object.keys(form.formState.errors)[0] as keyof FormData)
-  }
-}
-```
-
-`react-hook-form` exposes `setFocus(name)` from `useForm()`.
+- On submission error, **focus the first invalid field** so keyboard users can correct it without re-tabbing. `react-hook-form` does this for client-side validation by default (`shouldFocusError`); for field errors the server returns, call `setError(name, error, { shouldFocus: true })`.
 
 ## Click target sizing
 
@@ -113,18 +63,7 @@ Checkbox / radio: the **label and control share a single hit target** — clicki
 
 ## Unsaved-changes guard
 
-For long forms, warn before navigation if the form is dirty:
-
-```tsx
-useEffect(() => {
-  if (!form.formState.isDirty) return
-  const handler = (e: BeforeUnloadEvent) => { e.preventDefault() }
-  window.addEventListener("beforeunload", handler)
-  return () => window.removeEventListener("beforeunload", handler)
-}, [form.formState.isDirty])
-```
-
-For in-app navigation, hook into the router's `useBlocker` (react-router) or equivalent.
+For long forms, warn before navigation if the form is dirty: while `formState.isDirty`, register a `beforeunload` handler that calls `preventDefault()`, and remove it when the form is clean. React Router's `useBlocker` covers in-app navigation but only works under a data router (`createBrowserRouter` + `RouterProvider`); under the template's `<BrowserRouter>` it throws, so switch the router first.
 
 ---
 
@@ -132,241 +71,33 @@ For in-app navigation, hook into the router's `useBlocker` (react-router) or equ
 
 ## Basic form
 
-```tsx
-import { useForm } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import { z } from "zod"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+One zod `schema`, `type FormData = z.infer<typeof schema>`, `useForm<FormData>({ resolver: zodResolver(schema), defaultValues })`, `register` on native inputs, and the field structure above for each field.
 
-const schema = z.object({
-  name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email"),
-  age: z.coerce.number().min(0).optional(),
-})
+## Controlled fields (Select, Switch, Checkbox)
 
-type FormData = z.infer<typeof schema>
-
-export function ContactForm({ onSubmit }: { onSubmit: (data: FormData) => void }) {
-  const { register, handleSubmit, formState: { errors, isSubmitting }, reset } = useForm<FormData>({
-    resolver: zodResolver(schema),
-  })
-
-  return (
-    <form onSubmit={handleSubmit((data) => { onSubmit(data); reset() })} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="name">Name</Label>
-        <Input id="name" aria-invalid={!!errors.name} {...register("name")} />
-        {errors.name && <p className="text-destructive text-sm">{errors.name.message}</p>}
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="email">Email</Label>
-        <Input id="email" type="email" aria-invalid={!!errors.email} {...register("email")} />
-        {errors.email && <p className="text-destructive text-sm">{errors.email.message}</p>}
-      </div>
-      <Button type="submit" disabled={isSubmitting}>
-        {isSubmitting ? "Saving..." : "Save"}
-      </Button>
-    </form>
-  )
-}
-```
-
-## Controlled fields (Select, Switch, Checkbox, Date Picker)
-
-Components that don't accept `register()` (anything with `onValueChange` / `onCheckedChange` instead of `onChange`) need `Controller`.
-
-```tsx
-import { Controller } from "react-hook-form"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-
-<Controller
-  control={control}
-  name="priority"
-  render={({ field }) => (
-    <Select value={field.value} onValueChange={field.onChange}>
-      <SelectTrigger id="priority"><SelectValue placeholder="Pick priority" /></SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectItem value="low">Low</SelectItem>
-          <SelectItem value="medium">Medium</SelectItem>
-          <SelectItem value="high">High</SelectItem>
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  )}
-/>
-```
-
-Same pattern for `<Switch>`, `<Checkbox>`, and `react-day-picker` — wrap with `Controller`.
+Components that don't accept `register()` (anything with `onValueChange` / `onCheckedChange` instead of `onChange`) need `Controller`: pass `field.value` and `field.onChange` to the component's `value` / `onValueChange` (or `checked` / `onCheckedChange`). A date picker field: the `dates` skill's react-hook-form integration.
 
 ## Form with mutation + toast (full flow)
 
-```tsx
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
-
-const queryClient = useQueryClient()
-
-const createTask = useMutation({
-  mutationFn: (data: FormData) =>
-    fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    }).then(r => { if (!r.ok) throw new Error("Failed"); return r.json() }),
-  onSuccess: () => {
-    toast.success("Task created")
-    queryClient.invalidateQueries({ queryKey: ["tasks"] })
-    reset()
-  },
-  onError: () => toast.error("Failed to create task"),
-})
-
-<form onSubmit={handleSubmit((data) => createTask.mutate(data))} className="flex flex-col gap-4">
-  {/* fields */}
-  <Button type="submit" disabled={createTask.isPending}>
-    {createTask.isPending && <Loader2 data-icon="inline-start" className="animate-spin" />}
-    {createTask.isPending ? "Creating..." : "Create Task"}
-  </Button>
-</form>
-```
+Submit through a `useMutation`: on success, `toast.success`, invalidate the list query and `reset()`; on error, `toast.error`. The submit button shows the pending state from `mutation.isPending` (`composition.md` §`Button` has no `isPending`). Call `reset()` only in `onSuccess`, never right after `mutate`, or a failed save wipes the user's input.
 
 ## Edit form (pre-fill with existing data)
 
-```tsx
-const form = useForm<FormData>({
-  resolver: zodResolver(schema),
-  defaultValues: {
-    title: existingItem.title,
-    description: existingItem.description ?? "",
-    priority: existingItem.priority,
-  },
-})
-```
-
-For async-loaded data, call `reset()` after the fetch resolves:
-
-```tsx
-useEffect(() => {
-  if (data) reset({ title: data.title, description: data.description ?? "" })
-}, [data, reset])
-```
+Pass the item as `defaultValues` (with `?? ""` for nullable text fields). For async-loaded data, call `reset(values)` in an effect once the data arrives.
 
 ## Dynamic field arrays (`useFieldArray`)
 
-```tsx
-import { useFieldArray } from "react-hook-form"
-import { Plus, X } from "lucide-react"
-
-const schema = z.object({
-  title: z.string().min(1),
-  items: z.array(z.object({
-    name: z.string().min(1, "Required"),
-    quantity: z.coerce.number().min(1),
-  })).min(1, "Add at least one item"),
-})
-
-const { control, register } = useForm({
-  resolver: zodResolver(schema),
-  defaultValues: { items: [{ name: "", quantity: 1 }] },
-})
-const { fields, append, remove } = useFieldArray({ control, name: "items" })
-
-{fields.map((field, index) => (
-  <div key={field.id} className="flex items-start gap-2">
-    <Input {...register(`items.${index}.name`)} placeholder="Item name" />
-    <Input {...register(`items.${index}.quantity`)} type="number" className="w-20" />
-    <Button variant="ghost" size="icon" onClick={() => remove(index)}>
-      <X />
-    </Button>
-  </div>
-))}
-<Button variant="outline" type="button" onClick={() => append({ name: "", quantity: 1 })}>
-  <Plus data-icon="inline-start" /> Add item
-</Button>
-```
+Key each row by `field.id`, never the index, and register inputs as `` `items.${index}.name` ``. Every button inside a form that does not submit it (add row, remove row) needs `type="button"`, or it submits the form.
 
 ## Common zod patterns
 
-```tsx
-z.string().min(1).max(100)                            // required, bounded
-z.string().email()                                    // email
-z.string().url()                                      // URL
-z.coerce.number().positive()                          // number from string input
-z.coerce.number().int().min(0)                        // integer
-z.enum(["active", "inactive"])                        // enum
-z.boolean().default(false)                            // checkbox
-z.array(z.string()).min(1)                            // non-empty array
-z.string().optional()                                 // optional
-z.string().nullable()                                 // nullable
-z.string().regex(/^\d{3}-\d{4}$/, "Invalid format")   // regex
-z.string().transform(v => v.trim())                   // transform
-```
+Numbers from inputs take `z.coerce.number()` (§Common mistakes); optional text from an emptied input arrives as `""`, not `undefined`.
 
 ---
 
 # Multi-step wizards (onboarding, checkout, signup)
 
-Pattern: one accumulated `formData` object, one step index, each step is its own `useForm` with its own zod schema. Only the final step calls the API.
-
-```tsx
-import { useState } from "react"
-import { motion, AnimatePresence } from "motion/react"
-
-type WizardData = { name?: string; email?: string; role?: string }
-type StepProps<T> = { onNext: (data: T) => void; onBack: () => void; data: Partial<WizardData> }
-
-function BasicInfoStep({ onNext, data }: StepProps<{ name: string; email: string }>) {
-  const schema = z.object({ name: z.string().min(1), email: z.string().email() })
-  const { register, handleSubmit, formState: { errors } } = useForm({
-    resolver: zodResolver(schema),
-    defaultValues: { name: data.name ?? "", email: data.email ?? "" },
-  })
-  return (
-    <form onSubmit={handleSubmit(onNext)} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="name">Name</Label>
-        <Input id="name" aria-invalid={!!errors.name} {...register("name")} />
-        {errors.name && <p className="text-destructive text-sm">{errors.name.message}</p>}
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="email">Email</Label>
-        <Input id="email" type="email" aria-invalid={!!errors.email} {...register("email")} />
-        {errors.email && <p className="text-destructive text-sm">{errors.email.message}</p>}
-      </div>
-      <Button type="submit">Next</Button>
-    </form>
-  )
-}
-// ...one component per step, each with its own schema
-
-function Wizard() {
-  const [step, setStep] = useState(0)
-  const [data, setData] = useState<WizardData>({})
-  const steps = [BasicInfoStep, PreferencesStep, ReviewStep]
-  const Step = steps[step]
-
-  function next(stepData: Partial<WizardData>) {
-    const merged = { ...data, ...stepData }
-    setData(merged)
-    if (step === steps.length - 1) submitMutation.mutate(merged)
-    else setStep(s => s + 1)
-  }
-
-  return (
-    <div className="mx-auto max-w-lg">
-      <Progress value={((step + 1) / steps.length) * 100} className="mb-6" />
-      <AnimatePresence mode="wait">
-        <motion.div key={step} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-          <Step onNext={next} onBack={() => setStep(s => Math.max(0, s - 1))} data={data} />
-        </motion.div>
-      </AnimatePresence>
-    </div>
-  )
-}
-```
+Pattern: one accumulated `formData` object, one step index, each step is its own `useForm` with its own zod schema. Only the final step calls the API. Animate step changes with `AnimatePresence mode="wait"` keyed by the step index.
 
 **Wizard rules**:
 - Pass `defaultValues` from accumulated `data` on every step so going back restores prior answers.
@@ -379,14 +110,7 @@ function Wizard() {
 
 ## Buttons inside inputs — use a flex row
 
-We don't ship `InputGroup`. For a search field with an inline action:
-
-```tsx
-<div className="flex items-center gap-2">
-  <Input placeholder="Search..." />
-  <Button size="icon"><SearchIcon /></Button>
-</div>
-```
+We don't ship `InputGroup`. For a search field with an inline action: `<div className="flex items-center gap-2">` holding the `Input` and a `size="icon"` `Button` with an `aria-label`.
 
 ## Don't manually loop `Button` for option sets
 

@@ -37,9 +37,12 @@ Before drafting anything, list what already exists and read the closest match:
 ```sh
 sh /workspace/scripts/api.sh GET '/skills?filter=built_in'
 sh /workspace/scripts/api.sh GET '/skills?q=release'
-sh /workspace/scripts/api.sh GET "/skills/$ID"                          # its latest version number is here
-sh /workspace/scripts/api.sh GET "/skills/$ID/versions/$N/files"        # read that one, or the one an Agent pins — never assume 1
+sh /workspace/scripts/api.sh GET "/skills/$ID"
+sh /workspace/scripts/api.sh GET "/skills/$ID/versions/$N/files"
 ```
+
+`GET "/skills/$ID"` holds the latest Version number; read that Version's files, or the one an Agent
+pins, and never assume 1.
 
 Then decide, and say which you did:
 
@@ -56,21 +59,19 @@ be changed.
 
 ## The authoring loop
 
-Draft, validate offline, publish, read back — in one pass, once the tree validates.
+Draft, validate offline, publish, read back — in one pass, once the tree validates. Draft `SKILL.md`
+and any `references/` under `scratch/<name>/`, then run the same gate the API runs, offline; publish a
+Version onto the Skill, its id in the path and the files packed without `--name`, which a Version
+refuses; read back what landed and say the Version number to the author:
 
 ```sh
-# 1. draft under scratch/<name>/ — SKILL.md plus any references/
-# 2. the same gate the API runs, offline:
 node /workspace/scripts/validate-skill.mjs scratch/release-notes --name release-notes
-# 3. publish a Version onto the Skill — its id in the path, the files without --name, which a Version refuses:
 node /workspace/scripts/pack-skill.mjs --json scratch/release-notes > scratch/body.json
 sh /workspace/scripts/api.sh POST "/skills/$ID/versions" @scratch/body.json
-# only a new Skill an Agent needs is created instead, with its name:
-# node /workspace/scripts/pack-skill.mjs --json scratch/release-notes --name release-notes > scratch/body.json
-# sh /workspace/scripts/api.sh POST /skills @scratch/body.json
-# 4. read back what landed, and say the Version number to the author:
 sh /workspace/scripts/api.sh GET "/skills/$ID/versions/$N/files"
 ```
+
+Only a new Skill an Agent needs is created instead, with its name (`references/api.md` §Bodies).
 
 **Every submission is a whole tree.** A Version is minted from the files you send, and nothing is
 merged with the Version before it. To change one line, send every file again with that line changed —
@@ -81,17 +82,14 @@ fetch the current files first if you did not write them.
 The gate answers two lists, and they mean different things:
 
 - **ERRORS** — the write is refused. Fix every one yourself, before you publish.
-- **LINTS** — advice that never blocks: a body over 500 lines, a description under 20 words, a
-  `references/` link that resolves nowhere, `allowed-tools` (platform-owned, and silently stripped).
-  Fix them anyway unless the author has a reason, because each one names a real way the skill will
+- **LINTS** — advice that never blocks. Fix them anyway unless the author has a reason, because each one names a real way the skill will
   underperform. Tell the author what you fixed rather than pasting the rule ids.
 
 `references/gate-rules.md` has every rule, what triggers it and what to do about it.
 
 ## Frontmatter, description, body, references
 
-`SKILL.md` sits at the root: YAML frontmatter with `name` and `description` (optionally `license` and
-`metadata`; `allowed-tools` is stripped, any other key refused), then the body. The **description is
+`SKILL.md` sits at the root: YAML frontmatter with `name` and `description`, then the body. The **description is
 the trigger** — write it as *when to use this*, in the user's words. The **body** is the decision
 layer; long tables, API surfaces, variants and edge cases go in `references/<topic>.md`.
 

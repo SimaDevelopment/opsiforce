@@ -245,3 +245,13 @@ test('visibleWhen inside list items works per item', () => {
   });
   refuses(fields, { rules: [{ id: 'li_1', match: 'from' }] }, ['rules', 0, 'sender'], /required/);
 });
+
+test('users: all, or chosen user ids; any other shape is refused', () => {
+  const fields = form([{ key: 'admins', type: 'users', required: true }]);
+  accepts(fields, { admins: { mode: 'all' } });
+  accepts(fields, { admins: { mode: 'selected', userIds: ['u1', 'u2'] } });
+  refuses(fields, {}, ['admins'], /is required/);
+  refuses(fields, { admins: { mode: 'me' } }, ['admins', 'mode'], /./);
+  refuses(fields, { admins: { mode: 'selected' } }, ['admins', 'userIds'], /./);
+  refuses(fields, { admins: { mode: 'all', userIds: [] } }, ['admins'], /userIds/);
+});

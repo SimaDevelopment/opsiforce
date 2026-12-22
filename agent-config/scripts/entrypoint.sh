@@ -10,6 +10,8 @@ export DISPLAY=:99
 
 mkdir -p /workspace/app/data /workspace/data/logs
 
+rm -f "${XDG_CONFIG_HOME}"/chromium/Singleton* "${XDG_DATA_HOME}"/agent-browser/profiles/*/Singleton*
+
 guard desktop agent-desktop &
 desktop_ready=""
 for attempt in {1..100}; do
@@ -66,7 +68,7 @@ fi
 guard webapp sh -c 'while [ ! -x /workspace/app/startup.sh ]; do sleep 2; done; exec /workspace/app/startup.sh' &
 
 export OPENCODE_PASSWORD="${OPENCODE_PASSWORD:-${OPSIFORCE_CONTROL_TOKEN:-opencode-pod-local}}"
-guard opencode opencode2 serve --port "${OPENCODE_INTERNAL_PORT:-4106}" --hostname 127.0.0.1 &
+OPENCODE_CONFIG_CONTENT='{"automations":false}' guard opencode opencode2 serve --port "${OPENCODE_INTERNAL_PORT:-4106}" --hostname 127.0.0.1 &
 
 guard vscode code-server \
   --host 0.0.0.0 --port "${VSCODE_PORT}" \

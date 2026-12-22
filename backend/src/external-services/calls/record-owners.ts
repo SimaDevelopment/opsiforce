@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../../db';
-import { environments, projectEnvironments, projects } from '../../../db/schema';
+import { environments, projectEnvironments, projects, users } from '../../../db/schema';
+import { personNameOf } from '../access/owner-only';
 
 export interface KnownEnvironment {
   projectId: string;
@@ -43,4 +44,13 @@ export async function projectTitles(tenantId: string, ids: readonly string[]): P
     .from(projects)
     .where(and(inArray(projects.id, [...ids]), eq(projects.tenantId, tenantId)));
   return new Map(rows.map((row) => [row.id, row.title]));
+}
+
+export async function peopleNamed(ids: readonly string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ id: users.id, displayName: users.displayName, email: users.email })
+    .from(users)
+    .where(inArray(users.id, [...ids]));
+  return new Map(rows.map((row) => [row.id, personNameOf(row)]));
 }

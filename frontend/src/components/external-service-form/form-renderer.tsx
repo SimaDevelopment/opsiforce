@@ -33,7 +33,9 @@ import {
 } from './form-values';
 import { HelpText } from './help-text';
 import { KeyValueField } from './key-value-field';
+import { OAuthField } from './oauth-field';
 import { SecretField } from './secret-field';
+import { UserPicker } from './user-picker';
 
 type KeyedField = Exclude<Field, { type: 'section' }>;
 type SectionFieldDefinition = Extract<Field, { type: 'section' }>;
@@ -127,7 +129,7 @@ function FieldShell(props: {
   hideLabel?: boolean;
 }) {
   return (
-    <div class="flex flex-col gap-1">
+    <div class="flex flex-col gap-1" data-invalid={props.error ? '' : undefined}>
       <Show when={!props.hideLabel}>
         <label for={props.id} class={cn('text-xs text-muted-foreground', props.error && 'text-destructive')}>
           {props.field.label ?? props.field.key}
@@ -201,10 +203,13 @@ function FieldView(props: {
         {(generated) => (
           <FieldShell id={id} field={field} error={error()}>
             <GeneratedField
+              id={id}
               field={generated() as Extract<Field, { type: 'text' | 'secret' }>}
               value={value()}
               path={errorKeyOf(props.ctx.draft.values, path())}
               itemId={itemId()}
+              invalid={!!error()}
+              onChange={set}
               ctx={props.ctx}
             />
           </FieldShell>
@@ -310,6 +315,25 @@ function FieldView(props: {
               ctx={props.ctx}
               invalid={!!error()}
             />
+          </FieldShell>
+        )}
+      </Match>
+      <Match when={field.type === 'users'}>
+        <FieldShell id={id} field={field} error={error()}>
+          <UserPicker
+            id={id}
+            label={field.label ?? field.key}
+            value={value()}
+            onChange={set}
+            readOnly={disabled()}
+            invalid={!!error()}
+          />
+        </FieldShell>
+      </Match>
+      <Match when={field.type === 'oauth' && field}>
+        {(oauth) => (
+          <FieldShell id={id} field={field} error={error()}>
+            <OAuthField id={id} field={oauth() as Extract<Field, { type: 'oauth' }>} value={value()} ctx={props.ctx} />
           </FieldShell>
         )}
       </Match>

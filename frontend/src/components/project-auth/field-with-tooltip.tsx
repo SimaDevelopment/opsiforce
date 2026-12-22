@@ -6,6 +6,7 @@ export interface FieldWithTooltipProps {
   label: string;
   tooltip?: string;
   required?: boolean;
+  for?: string;
   children: JSX.Element;
 }
 
@@ -13,7 +14,7 @@ export function FieldWithTooltip(props: FieldWithTooltipProps) {
   return (
     <div class="space-y-1">
       <div class="flex items-center gap-1">
-        <label class="text-xs font-medium text-foreground">
+        <label for={props.for} class="text-xs font-medium text-foreground">
           {props.label}
           <Show when={props.required}>
             <span class="text-destructive ml-0.5">*</span>
@@ -38,15 +39,17 @@ export function FieldWithTooltip(props: FieldWithTooltipProps) {
 }
 
 export function TextInput(props: {
+  id?: string;
   value: string;
   onInput: (v: string) => void;
   placeholder?: string;
-  type?: 'text' | 'password' | 'url' | 'email';
+  type?: 'text' | 'password' | 'url' | 'email' | 'number';
   disabled?: boolean;
 }) {
   const autoComplete = () => (props.type === 'password' ? 'new-password' : 'off');
   return (
     <input
+      id={props.id}
       type={props.type ?? 'text'}
       value={props.value}
       onInput={(e) => props.onInput(e.currentTarget.value)}

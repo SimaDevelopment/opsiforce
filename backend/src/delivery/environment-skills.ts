@@ -8,7 +8,7 @@ import { CUSTOM_AGENT_PACKAGE, type DeliverySkill } from './delivery.types';
 import { SERVICE_SKILL_PREFIX } from './service-skill-source';
 import { SkillDeliveryRepository } from './skill-delivery.repository';
 import { SkillDeliveryService } from './skill-delivery.service';
-import { SkillSwitchRepository } from './skill-switch.repository';
+import { SkillSwitchRepository, type SwitchedOffSkill } from './skill-switch.repository';
 import { WorkspaceWriter } from './workspace-writer';
 
 export type EnvironmentSkillKind = 'store' | 'package' | 'service' | 'platform';
@@ -153,9 +153,23 @@ export class EnvironmentSkillsService {
 
   async carry(sourceProjectEnvironmentId: string, targetProjectEnvironmentId: string): Promise<SkillsOffCarryLine[]> {
     if (sourceProjectEnvironmentId === targetProjectEnvironmentId) return [];
-    const change = await this.switches.replace(sourceProjectEnvironmentId, targetProjectEnvironmentId);
+    return this.switchedOffSetTo(
+      targetProjectEnvironmentId,
+      await this.switches.switchedOff(sourceProjectEnvironmentId)
+    );
+  }
+
+  switchedOffIn(projectEnvironmentId: string): Promise<SwitchedOffSkill[]> {
+    return this.switches.switchedOff(projectEnvironmentId);
+  }
+
+  async switchedOffSetTo(
+    projectEnvironmentId: string,
+    switchedOff: readonly SwitchedOffSkill[]
+  ): Promise<SkillsOffCarryLine[]> {
+    const change = await this.switches.set(projectEnvironmentId, switchedOff);
     if (change.switchedOff.length === 0 && change.switchedOn.length === 0) return [];
-    await this.skillDeliveries.enqueueEnvironments([targetProjectEnvironmentId]);
+    await this.skillDeliveries.enqueueEnvironments([projectEnvironmentId]);
     return [{ kind: 'skills-off', ...change }];
   }
 

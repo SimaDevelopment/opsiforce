@@ -11,6 +11,7 @@ import { CustomServiceRefusal } from './custom-service-refusal';
 import { ServiceAppSeeder, type ServiceAppSeed } from './service-app-seeder';
 import { CustomServiceRepository, isCustomSlugTaken } from './custom-service.repository';
 import { customServiceSummaryOf, type CustomServiceSummary } from './custom-service-summary';
+import { personalNeedsNewerSdk, requireMode, serviceModeOptions, type ServiceModeOptions } from './service-mode';
 
 export const SERVICE_NAME_MAX_LENGTH = 80;
 
@@ -22,6 +23,7 @@ export interface CustomServiceCreator {
 export interface NewCustomServiceRequest {
   name?: unknown;
   slug?: unknown;
+  mode?: unknown;
 }
 
 function requireName(name: unknown): string {
@@ -68,6 +70,8 @@ export class CustomServices {
     seed: ServiceAppSeed | null = null
   ): Promise<CustomServiceSummary> {
     const name = requireName(request.name);
+    const mode = requireMode(request.mode);
+    if (mode === 'personal' && seed === null && !serviceModeOptions().personal.available) throw personalNeedsNewerSdk();
     const slug = await this.requireFreeSlug(creator.tenantId, request.slug);
 
     const agentId = await this.agents.findBuilderAgentId(EXTERNAL_SERVICE_BUILDER_AGENT_SLUG);
@@ -85,10 +89,12 @@ export class CustomServices {
             id,
             tenantId: creator.tenantId,
             slug,
+            mode,
             builderChatId: chatId,
             createdBy: creator.userId,
           });
           if (seed) await this.seeder.seed(chatId, seed);
+          else if (mode === 'personal') await this.seeder.startFromVariant(chatId, 'personal');
         },
       });
     } catch (error) {
@@ -96,6 +102,10 @@ export class CustomServices {
       throw error;
     }
     return customServiceSummaryOf(await this.requireService(creator.tenantId, id));
+  }
+
+  modeOptions(): ServiceModeOptions {
+    return serviceModeOptions();
   }
 
   async renameSlug(tenantId: string, id: string, requestedSlug: unknown): Promise<CustomServiceSummary> {

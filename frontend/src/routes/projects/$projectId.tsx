@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/solid-router';
 import { useProject } from '~/api/projects';
 import { ConfigureDeepLink } from '~/components/project/external-services/configure-deep-link';
+import { ProjectSettings } from '~/components/project-settings';
 import {
   initialPromptOf,
   initialPromptSearchOf,
@@ -15,6 +16,7 @@ interface ProjectSearch extends InitialPromptSearch {
   configure?: string;
   field?: string;
   environment?: string;
+  settings?: string;
 }
 
 function optionalText(value: unknown): string | undefined {
@@ -27,6 +29,7 @@ export const Route = createFileRoute('/projects/$projectId')({
     configure: optionalText(search.configure),
     field: optionalText(search.field),
     environment: optionalText(search.environment),
+    settings: optionalText(search.settings),
   }),
   component: ProjectPage,
 });
@@ -59,10 +62,19 @@ function ProjectPage() {
       replace: true,
     });
 
+  const closeSettings = () =>
+    navigate({
+      to: '/projects/$projectId',
+      params: { projectId: params().projectId },
+      search: { ...search(), settings: undefined },
+      replace: true,
+    });
+
   return (
     <>
       <ProjectView
         projectId={params().projectId}
+        initialEnvironmentId={search().environment}
         initialPrompt={initialPrompt}
         onInitialPromptAdmitted={consumeInitialPrompt}
         /* The band had no title at all on this route: a project screen that
@@ -75,6 +87,14 @@ function ProjectPage() {
         slug={search().configure}
         field={search().field}
         onClose={closeConfigure}
+      />
+      <ProjectSettings
+        projectId={params().projectId}
+        open={search().settings !== undefined}
+        initialTab={search().settings}
+        onOpenChange={(open) => {
+          if (!open) void closeSettings();
+        }}
       />
     </>
   );

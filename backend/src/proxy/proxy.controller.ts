@@ -13,6 +13,13 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { FastifyRequest } from 'fastify';
 import { legacyAppHost } from '../common/app-host';
+import { ProjectAccess } from '../project/project-access';
+import {
+  ownerOnlyAppRefusal,
+  ownerOnlyRefusal,
+  ProjectAccessBlocked,
+} from '../external-services/access/access-refusal';
+import { ownersOfOwnerOnly } from '../external-services/access/owner-only';
 import { WHO_CHANGES_PUBLIC_API_SETTINGS } from '../external-services/built-ins/public-api-service';
 import { PublicApiSettings } from '../external-services/configuration/public-api-settings';
 import { GatewayKeyService } from '../gateway/gateway-key.service';
@@ -21,6 +28,7 @@ import { gatewayBearerOf } from '../public-api/auth/gateway-bearer';
 import { callingProjectReachOf, isReachedByCallingProject } from '../project/calling-project-reach';
 import { ProjectProvenanceRepository } from '../project/project-provenance.repository';
 import { isHiddenProjectReachable, isProjectAccessible } from '../project/project-visibility';
+import { visibilityViewerOf, type VisibilityViewer } from '../project/visibility-viewer';
 import { ProjectService, type EnsureEnvironmentResult, type ProjectActivityKind } from '../project/project.service';
 import { RequestLogMode } from '../project/project.types';
 import { ProjectEnvironmentService } from '../project-environment/project-environment.service';
@@ -83,7 +91,8 @@ export class ProxyController {
     private readonly identities: ForwardedIdentityService,
     private readonly gatewayKeys: GatewayKeyService,
     private readonly provenance: ProjectProvenanceRepository,
-    private readonly publicApiSettings: PublicApiSettings
+    private readonly publicApiSettings: PublicApiSettings,
+    private readonly projectAccess: ProjectAccess
   ) {
     this.proxyControlToken = this.configService.getOrThrow<string>('proxyControlToken');
     this.appDomains = {
@@ -111,6 +120,9 @@ export class ProxyController {
       throw new NotFoundException(`Project environment ${environmentId} not found`);
     }
 
+    if (surface === 'app') await this.assertOwnerOnlyOpensFor(env, request, false);
+    if (surface === 'vscode' || surface === 'db') await this.assertOwnerOnlyOpensFor(env, request, true);
+
     if (surface === 'agent') {
       if (!env.tenantId) throw new BadRequestException(`Project environment ${environmentId} not yet claimed`);
       await this.assertSurfaceAccess(env.tenantId, env.projectId, request);
@@ -130,7 +142,8 @@ export class ProxyController {
   @Post('apps/ensure')
   async ensureApp(
     @Body() body: AppAddressBody,
-    @Headers('x-proxy-control-token') token: string | undefined
+    @Headers('x-proxy-control-token') token: string | undefined,
+    @Req() request: FastifyRequest
   ): Promise<AppEnsureResponse> {
     this.assertToken(token);
 
@@ -139,6 +152,7 @@ export class ProxyController {
     if (!address || address.env.servesAnExternalService) {
       throw new NotFoundException(`No App answers on ${host}`);
     }
+    await this.assertOwnerOnlyOpensFor(address.env, request, address.previewed);
 
     return this.answerAppAddress(address);
   }
@@ -183,6 +197,28 @@ export class ProxyController {
     return { ...this.toEnsureResponse('app', ensured), action, ...answer };
   }
 
+  private async assertOwnerOnlyOpensFor(
+    env: ProjectEnvironmentContext,
+    request: FastifyRequest,
+    behindPlatformSignIn: boolean
+  ): Promise<void> {
+    const owner = (await ownersOfOwnerOnly([env.projectId])).get(env.projectId);
+    if (!owner) return;
+    if (!behindPlatformSignIn) throw new ProjectAccessBlocked([ownerOnlyAppRefusal(owner.name)]);
+    if (env.tenantId && (await this.signedInPersonOf(request, env.tenantId)) === owner.userId) return;
+    throw new ProjectAccessBlocked([ownerOnlyRefusal(owner.name)]);
+  }
+
+  private async signedInPersonOf(request: FastifyRequest, tenantId: string): Promise<string | null> {
+    const forwarded = this.identities.read(request);
+    if (!forwarded) return null;
+    const tenant = await this.tenantService.getTenantById(tenantId);
+    if (!tenant || !this.tenantService.resolveAccessibleTenantNames(forwarded.groups).includes(tenant.name)) {
+      return null;
+    }
+    return (await this.identities.resolve(forwarded, tenantId)).platformId;
+  }
+
   private toEnsureResponse(surface: ProxySurface, ensured: EnsureEnvironmentResult): EnsureProxyResponse {
     if (ensured.state !== 'ready') {
       return { state: ensured.state };
@@ -217,16 +253,18 @@ export class ProxyController {
     }
 
     const identity = await this.identities.resolve(forwarded, tenantId);
-    await this.assertKindStampedVisibility(tenantId, projectId, identity.platformId);
-    if (!(await isProjectAccessible(tenantId, identity.platformId, projectId))) {
+    const viewer = visibilityViewerOf(tenantId, { id: identity.platformId, groups: identity.groups });
+    await this.assertKindStampedVisibility(viewer, projectId);
+    if (!(await isProjectAccessible(viewer, projectId))) {
       throw new NotFoundException('Project not found');
     }
+    await this.projectAccess.assertCanOpen(viewer, projectId);
   }
 
   /** The third predicate beside tenant membership and project visibility (ADR-0064). */
-  private async assertKindStampedVisibility(tenantId: string, projectId: string, userId: string): Promise<void> {
+  private async assertKindStampedVisibility(viewer: VisibilityViewer, projectId: string): Promise<void> {
     if ((await this.provenance.findKind(projectId)) === null) return;
-    if (await isHiddenProjectReachable(tenantId, userId, projectId)) return;
+    if (await isHiddenProjectReachable(viewer, projectId)) return;
     throw new ForbiddenException("This chat's skill or agent is private to the member who created it");
   }
 
@@ -250,12 +288,14 @@ export class ProxyController {
       throw new NotFoundException(this.publicApiSettings.unreachedProjectDetail());
     }
 
+    const viewer = visibilityViewerOf(tenantId, { id: creatorId, groups: creator.groups });
     if (
-      !(await isProjectAccessible(tenantId, creatorId, projectId)) ||
+      !(await isProjectAccessible(viewer, projectId)) ||
       !(await isReachedByCallingProject(projectId, callingProjectReachOf(caller.projectId, settings)))
     ) {
       throw new NotFoundException(this.publicApiSettings.unreachedProjectDetail());
     }
+    await this.projectAccess.assertCanOpen(viewer, projectId);
   }
 
   private assertToken(token: string | undefined): void {

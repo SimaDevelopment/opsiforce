@@ -91,6 +91,12 @@ export class AgentStatusService implements OnApplicationBootstrap, OnModuleDestr
     this.change(projectId, environmentId, (watched) => watched.pendingRequests.delete(requestId));
   }
 
+  async readAgain(projectId: string, environmentId: string): Promise<void> {
+    const watched = this.watchedEnvironments.get(environmentId) ?? this.watch(projectId, environmentId);
+    watched.cancelReread?.();
+    await this.reread(environmentId, watched);
+  }
+
   clear(projectId: string, environmentId: string): void {
     this.replace(projectId, environmentId, [], []);
   }

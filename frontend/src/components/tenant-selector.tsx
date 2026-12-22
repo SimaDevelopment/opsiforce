@@ -1,5 +1,5 @@
 import { Show, For } from 'solid-js';
-import { api, type Tenant } from '~/api/client';
+import { tenantDisplayName, useTenants } from '~/api/tenants';
 import { createTenantState } from '~/lib/tenant-state';
 import {
   DropdownMenu,
@@ -9,15 +9,11 @@ import {
 } from '~/components/ui/dropdown-menu';
 import { SidebarMenu, SidebarMenuItem } from '~/components/ui/sidebar';
 import { Check, ChevronsUpDown } from '~/components/icons';
-import { createAppQuery } from '~/lib/create-app-query';
 
 export function TenantSelector() {
   const [currentTenant, setTenant] = createTenantState();
 
-  const tenantsQuery = createAppQuery(() => ({
-    queryKey: ['tenants'],
-    queryFn: () => api.get<Tenant[]>('/tenants'),
-  }));
+  const tenantsQuery = useTenants();
 
   const currentDisplayName = () => {
     const tenants = tenantsQuery.data;
@@ -57,41 +53,41 @@ export function TenantSelector() {
                     </div>
                   }
                 >
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    as={(props: Record<string, unknown>) => (
-                      <button
-                        {...props}
-                        class="of-sb-tenant fr-panel group-data-[collapsible=icon]/sidebar:justify-center"
-                      >
-                        <span class="av">{tenantInitial()}</span>
-                        <span class="nm group-data-[collapsible=icon]/sidebar:hidden">{currentDisplayName()}</span>
-                        <ChevronsUpDown
-                          class="w-3.5 h-3.5 shrink-0 group-data-[collapsible=icon]/sidebar:hidden"
-                          style={{ color: 'var(--ink-subtle)' }}
-                        />
-                      </button>
-                    )}
-                  />
-                  <DropdownMenuContent class="min-w-56">
-                    <For each={tenants()}>
-                      {(tenant) => (
-                        <DropdownMenuItem
-                          class={tenant.name === currentTenant() ? 'bg-accent' : ''}
-                          onSelect={() => setTenant(tenant.name)}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      as={(props: Record<string, unknown>) => (
+                        <button
+                          {...props}
+                          class="of-sb-tenant fr-panel group-data-[collapsible=icon]/sidebar:justify-center"
                         >
-                          <span class="of-tenant-avatar">
-                            {(tenant.displayName || tenant.name).trim().charAt(0).toUpperCase()}
-                          </span>
-                          <span class="flex-1 truncate">{tenant.displayName}</span>
-                          <Show when={tenant.name === currentTenant()}>
-                            <Check class="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ink-accent)' }} />
-                          </Show>
-                        </DropdownMenuItem>
+                          <span class="av">{tenantInitial()}</span>
+                          <span class="nm group-data-[collapsible=icon]/sidebar:hidden">{currentDisplayName()}</span>
+                          <ChevronsUpDown
+                            class="w-3.5 h-3.5 shrink-0 group-data-[collapsible=icon]/sidebar:hidden"
+                            style={{ color: 'var(--ink-subtle)' }}
+                          />
+                        </button>
                       )}
-                    </For>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                    />
+                    <DropdownMenuContent class="min-w-56">
+                      <For each={tenants()}>
+                        {(tenant) => (
+                          <DropdownMenuItem
+                            class={tenant.name === currentTenant() ? 'bg-accent' : ''}
+                            onSelect={() => setTenant(tenant.name)}
+                          >
+                            <span class="of-tenant-avatar">
+                              {tenantDisplayName(tenant).trim().charAt(0).toUpperCase()}
+                            </span>
+                            <span class="flex-1 truncate">{tenant.displayName}</span>
+                            <Show when={tenant.name === currentTenant()}>
+                              <Check class="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ink-accent)' }} />
+                            </Show>
+                          </DropdownMenuItem>
+                        )}
+                      </For>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </Show>
               </SidebarMenuItem>
             </SidebarMenu>

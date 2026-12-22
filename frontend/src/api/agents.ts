@@ -144,6 +144,7 @@ export interface CatalogModel {
   id: string;
   name: string;
   efforts: string[];
+  mode: { name: string; of: string } | null;
 }
 
 export interface CatalogProvider {

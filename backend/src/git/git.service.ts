@@ -14,6 +14,7 @@ const EXECUTABLE_BLOB_MODE = '100755';
 const NESTED_REPOSITORY_MODE = '160000';
 const COMMITTED_FILE_MODES = new Set(['100644', EXECUTABLE_BLOB_MODE]);
 const MAX_BLOB_BYTES = 256 * 1024 * 1024;
+const BUNDLED_COMMIT_REF = 'refs/opsiforce/bundled-commit';
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 export interface CommittedFile {
@@ -126,6 +127,19 @@ export class GitService {
 
   async resetHard(dir: string, sha: string): Promise<void> {
     await this.git(dir, ['reset', '--hard', sha]);
+  }
+
+  async bundleCommit(dir: string, sha: string, bundleFile: string): Promise<void> {
+    await this.git(dir, ['update-ref', BUNDLED_COMMIT_REF, sha]);
+    try {
+      await this.git(dir, ['bundle', 'create', bundleFile, BUNDLED_COMMIT_REF]);
+    } finally {
+      await this.git(dir, ['update-ref', '-d', BUNDLED_COMMIT_REF]);
+    }
+  }
+
+  async fetchBundledCommit(dir: string, bundleFile: string): Promise<void> {
+    await this.git(dir, ['fetch', bundleFile, BUNDLED_COMMIT_REF]);
   }
 
   async removeOrigin(dir: string): Promise<void> {

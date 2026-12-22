@@ -1,13 +1,16 @@
 import { Dialog as Kobalte } from '@kobalte/core/dialog';
-import { For, Show, createEffect, createSignal, on, type JSX } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, on, type JSX } from 'solid-js';
 import { ApiError } from '~/api/client';
 import {
   RECORDS_BUSY,
+  RECORDS_SLOW,
   RECORDS_UNREADABLE,
   useCallLogPage,
   type CallLogEntry,
   type CallLogOutcome,
   type CallLogOutcomeFilter,
+  type CallLogOwner,
+  type CallLogProject,
   type CallLogTimeRange,
 } from '~/api/external-service-call-log';
 import { ChartColumn, Copy, RefreshCw, X } from '~/components/icons';
@@ -67,18 +70,31 @@ const PLATFORM_ACTIVITIES: [prefix: string, activity: string][] = [
   ['buttons.', 'Form button'],
   ['hooks.onServiceConfigurationSaved', 'Applying the Service configuration'],
   ['hooks.onProjectConfigurationSaved', 'Applying the Project configuration'],
+  ['access', 'Checking who may use these settings'],
 ];
 
 function platformActivity(call: CallLogEntry): string {
   return PLATFORM_ACTIVITIES.find(([prefix]) => call.route?.startsWith(prefix))?.[1] ?? 'Platform check';
 }
 
+function projectName(project: { title: string | null; deleted: boolean }): string {
+  if (project.deleted) return 'Deleted project';
+  return project.title?.trim() || 'Untitled project';
+}
+
 function callerText(call: CallLogEntry): string {
   if (call.callerKind === 'platform' && !call.projectId) return platformActivity(call);
-  const project = call.projectId ? call.projectTitle?.trim() || 'Deleted project' : 'No Project';
+  const project = call.projectId
+    ? projectName({ title: call.projectTitle, deleted: call.projectDeleted })
+    : 'No Project';
   const place = call.environmentName ?? call.environment;
   const named = place ? `${project} · ${place}` : project;
-  return call.callerKind === 'platform' ? `${named} · ${platformActivity(call)}` : named;
+  const caller = call.callerKind === 'platform' ? `${named} · ${platformActivity(call)}` : named;
+  return call.owner ? `${caller} · ${accountText(call.owner)}` : caller;
+}
+
+function accountText(owner: CallLogOwner): string {
+  return `${owner.name}’s account`;
 }
 
 const ANSWERED_BY: Partial<Record<CallLogOutcome, string>> = {
@@ -131,15 +147,22 @@ export function CallLog(props: { source: string; showProject?: boolean; compact?
     })
   );
   const calls = () => page.data?.calls ?? [];
+  const projects = createMemo<CallLogProject[]>((shown) => {
+    const listed = page.data?.projects ?? [];
+    return listed.length === 0 && projectId() !== 'all' ? shown : listed;
+  }, []);
   const projectFilters = () => [
     { id: 'all', label: 'All Projects' },
-    ...(page.data?.projects ?? []).map((project) => ({
+    ...projects().map((project) => ({
       id: project.projectId,
-      label: project.title?.trim() || 'Deleted project',
+      label: projectName(project),
     })),
   ];
   const filtered = () => outcome() !== 'all' || projectId() !== 'all' || since() !== '30d';
-  const error = () => recordsError(page.error, 'The Calls could not be loaded.');
+  const error = () =>
+    page.error instanceof ApiError && page.error.code === RECORDS_SLOW
+      ? { busy: false, message: 'These calls take too long to find. Pick a shorter time range.' }
+      : recordsError(page.error, 'The Calls could not be loaded.');
 
   return (
     <div class="flex flex-col gap-3">
@@ -343,6 +366,7 @@ function CallSidePanel(props: { call: CallLogEntry | null; onClose: () => void }
                   )}
                 </Show>
                 <Detail label="Caller">{callerText(call())}</Detail>
+                <Show when={call().owner}>{(owner) => <Detail label="Account">{accountText(owner())}</Detail>}</Show>
                 <Show when={ANSWERED_BY[call().outcome]}>
                   {(answeredBy) => <Detail label="Answered by">{answeredBy()}</Detail>}
                 </Show>

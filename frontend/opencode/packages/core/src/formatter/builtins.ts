@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import { ChildProcess } from "effect/process"
+import { isRecord } from "@opencode/util/record"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Npm } from "@opencode/util/npm"
 import { AppProcess } from "@opencode/util/process"
@@ -11,6 +12,36 @@ export interface Info {
   readonly extensions: readonly string[]
   readonly enabled: Effect.Effect<string[] | false>
 }
+
+// Prettier and Biome format the same web languages.
+const WEB_EXTENSIONS = [
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".html",
+  ".htm",
+  ".css",
+  ".scss",
+  ".sass",
+  ".less",
+  ".vue",
+  ".svelte",
+  ".json",
+  ".jsonc",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".xml",
+  ".md",
+  ".mdx",
+  ".graphql",
+  ".gql",
+]
 
 export function make(input: {
   readonly directory: string
@@ -47,34 +78,7 @@ export function make(input: {
   const prettier: Info = {
     name: "prettier",
     environment: { BUN_BE_BUN: "1" },
-    extensions: [
-      ".js",
-      ".jsx",
-      ".mjs",
-      ".cjs",
-      ".ts",
-      ".tsx",
-      ".mts",
-      ".cts",
-      ".html",
-      ".htm",
-      ".css",
-      ".scss",
-      ".sass",
-      ".less",
-      ".vue",
-      ".svelte",
-      ".json",
-      ".jsonc",
-      ".yaml",
-      ".yml",
-      ".toml",
-      ".xml",
-      ".md",
-      ".mdx",
-      ".graphql",
-      ".gql",
-    ],
+    extensions: WEB_EXTENSIONS,
     enabled: Effect.gen(function* () {
       for (const file of yield* findUp("package.json")) {
         if (!hasDependency(yield* input.fs.readJson(file), "prettier")) continue
@@ -102,34 +106,7 @@ export function make(input: {
   const biome: Info = {
     name: "biome",
     environment: { BUN_BE_BUN: "1" },
-    extensions: [
-      ".js",
-      ".jsx",
-      ".mjs",
-      ".cjs",
-      ".ts",
-      ".tsx",
-      ".mts",
-      ".cts",
-      ".html",
-      ".htm",
-      ".css",
-      ".scss",
-      ".sass",
-      ".less",
-      ".vue",
-      ".svelte",
-      ".json",
-      ".jsonc",
-      ".yaml",
-      ".yml",
-      ".toml",
-      ".xml",
-      ".md",
-      ".mdx",
-      ".graphql",
-      ".gql",
-    ],
+    extensions: WEB_EXTENSIONS,
     enabled: Effect.gen(function* () {
       const found = yield* Effect.forEach(["biome.json", "biome.jsonc"], findUp, { concurrency: "unbounded" })
       if (!found.some((items) => items.length > 0)) return disabled
@@ -290,8 +267,4 @@ function hasDependency(input: unknown, dependency: string) {
 function hasRecordKey(input: unknown, field: string, key: string) {
   if (!isRecord(input)) return false
   return isRecord(input[field]) && key in input[field]
-}
-
-function isRecord(input: unknown): input is Record<string, unknown> {
-  return Boolean(input && typeof input === "object" && !Array.isArray(input))
 }

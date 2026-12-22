@@ -32,7 +32,7 @@ import {
 } from '../support/custom-services';
 import { builtInServiceId, memberWithout, tenantAdmin, type PersonFixture } from '../support/external-service-fixtures';
 import { BOARDS_MANIFEST, productionEnvironmentOf } from './support/published-services';
-import { publishReview, publishService } from './support/service-publishing';
+import { publishReview } from './support/service-publishing';
 import { storeServiceConfigurationRaw } from './support/test-lane';
 
 const run = promisify(execFile);
@@ -124,10 +124,13 @@ interface SourceService extends CreatedCustomService {
   workspace: string;
 }
 
-async function sourceService(person: PersonFixture = admin, sdkVersion = '2.0.0'): Promise<SourceService> {
-  const service = await createCustomService(app, person, 'Boards', uniqueSlug('boards'));
+async function sourceService(
+  person: PersonFixture = admin,
+  mode: 'shared' | 'personal' = 'shared'
+): Promise<SourceService> {
+  const service = await createCustomService(app, person, 'Boards', uniqueSlug('boards'), mode);
   const workspace = await developmentDirectory(service.builderChatId);
-  await writeApp(workspace, serviceFiles(sdkVersion));
+  await writeApp(workspace, serviceFiles());
   await writeFile(join(workspace, '.gitignore'), '.cache/\n');
   await git(workspace, ['init', '-q']);
   await git(workspace, ['add', '-A']);
@@ -277,6 +280,7 @@ describe('exporting a custom External Service', () => {
         agentImageVersion: expect.any(String),
         arch: expect.any(String),
         sdkVersion: '2.0.0',
+        mode: 'shared',
       },
       service: { name: 'Boards', slug: source.slug },
     });
@@ -580,26 +584,6 @@ describe('importing a service export', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ code: 'not_a_service_export' });
   });
-
-  it('imports an SDK 1 Export as a Draft with the rebuild warning, and Publish refuses it', async () => {
-    const source = await sourceService(admin, '1.0.0');
-
-    const res = await importRoute(elsewhere, {
-      uploadId: await upload(elsewhere, await exportOf(source)),
-      slug: uniqueSlug('sdk-one'),
-    });
-
-    expect(res.statusCode, res.body).toBe(201);
-    const imported = res.json<{ service: CreatedCustomService; warnings: string[] }>();
-    expect(imported.warnings).toEqual([
-      'Built on SDK 1: rebuild it on SDK 2 or delete it; Publish refuses it until then',
-    ]);
-    const published = await publishService(app, elsewhere, imported.service.id, {
-      environmentId: await productionEnvironmentOf(elsewhere.tenant.tenantId),
-    });
-    expect(published.statusCode).toBe(409);
-    expect(published.json()).toMatchObject({ code: 'built-on-sdk-1' });
-  });
 });
 
 function projectManifest(): Buffer {
@@ -618,6 +602,57 @@ function projectManifest(): Buffer {
     })
   );
 }
+
+describe("a copy's Service mode", () => {
+  it('is kept by a duplicate', async () => {
+    const source = await sourceService(admin, 'personal');
+
+    const res = await duplicateRoute(admin, source.id, {
+      name: 'Boards (copy)',
+      slug: uniqueSlug('copy'),
+      mode: 'shared',
+    });
+
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json().service).toMatchObject({ mode: 'personal' });
+  });
+
+  it('travels in the export stamp and is kept by an import', async () => {
+    const archive = await exportOf(await sourceService(admin, 'personal'));
+    expect(((await manifestOf(archive)).stamp as Record<string, unknown>).mode).toBe('personal');
+
+    const res = await importRoute(elsewhere, {
+      uploadId: await upload(elsewhere, archive),
+      slug: uniqueSlug('imported'),
+      mode: 'shared',
+    });
+
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json().service).toMatchObject({ mode: 'personal' });
+  });
+
+  it('is Shared for an export that carries none', async () => {
+    const archive = await rewriteManifest(await exportOf(await sourceService(admin, 'personal')), (manifest) => {
+      delete (manifest.stamp as Record<string, unknown>).mode;
+    });
+
+    const res = await importRoute(elsewhere, { uploadId: await upload(elsewhere, archive), slug: uniqueSlug('older') });
+
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json().service).toMatchObject({ mode: 'shared' });
+  });
+
+  it('refuses an export whose stamp names an unknown mode', async () => {
+    const archive = await rewriteManifest(await exportOf(await sourceService()), (manifest) => {
+      (manifest.stamp as Record<string, unknown>).mode = 'private';
+    });
+
+    const res = await importRoute(elsewhere, { uploadId: await upload(elsewhere, archive), slug: uniqueSlug('odd') });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: 'not_a_service_export' });
+  });
+});
 
 describe('kind gating', () => {
   it('refuses a Project or an Agent export on the service side', async () => {

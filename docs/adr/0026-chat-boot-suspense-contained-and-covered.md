@@ -14,7 +14,7 @@ Two timing details are load-bearing:
 Inside the embed root:
 
 - `OpencodeOverrides` is a child of `AppInterface`, above opencode's route-level server providers, so `useServerSDK()` is unavailable to it. It resolves the server context through `useGlobal().ensureServerCtx(server)`, read untracked because the whole root is recreated rather than updated when the connection changes.
-- Hooks needing platform context (`useReachableBaseFormats`) are called in `ProjectChatTab` itself and handed into the root as signals — the embed root has no access to the platform app's contexts.
+- Hooks needing platform context (`useProjectReachableModels`) are called in `ProjectChatTab` itself and handed into the root as signals — the embed root has no access to the platform app's contexts.
 
 ## Covering the boot gap
 

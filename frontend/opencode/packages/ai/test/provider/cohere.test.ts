@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { LLM, LLMClient, LLMEvent, Media, Message, SystemPart, isRetryable } from "../../src/index.js"
+import { AI, ai, isRetryable, StreamEvent, Media, Message, SystemPart } from "../../src/effect.js"
 import { Cohere } from "../../src/providers/cohere.js"
 import { compileRequest } from "../../src/route/client.js"
 import { it } from "../lib/effect.js"
 import { fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
+import { generateResponse } from "../lib/response.js"
 
 const cohere = Cohere.configure({ apiKey: "fixture" })
 
@@ -14,14 +15,14 @@ test("Cohere exposes native and compatible endpoints without Core remapping", ()
   expect(cohere.chat("command-a-03-2025").route.endpoint.baseURL).toBe("https://api.cohere.ai/compatibility/v1")
   expect(
     Cohere.model("command-a-03-2025", { apiKey: "fixture", headers: { "X-Test": "yes" }, body: { temperature: 0 } })
-      .route.defaults?.http,
+      .options?.http,
   ).toMatchObject({ body: { temperature: 0 } })
 })
 
 it.effect("Cohere lowers native history, thinking, tools, and sampling", () =>
   Effect.gen(function* () {
     const prepared = yield* compileRequest(
-      LLM.request({
+      ai.request({
         model: cohere.model("command-a-reasoning-08-2025"),
         system: [SystemPart.make("Be concise.\nKeep this newline."), SystemPart.make("Second instructions.")],
         messages: [
@@ -32,7 +33,9 @@ it.effect("Cohere lowers native history, thinking, tools, and sampling", () =>
         tools: [{ name: "lookup", description: "Look up a city", inputSchema: { type: "object", properties: {} } }],
         toolChoice: "required",
         providerOptions: { thinking: { tokenBudget: 128 } },
-        generation: { maxTokens: 2048, topP: 0.9, topK: 10 },
+        maxTokens: 2048,
+        topP: 0.9,
+        topK: 10,
       }),
     )
     expect(prepared.body).toMatchObject({
@@ -65,11 +68,11 @@ it.effect("Cohere lowers native history, thinking, tools, and sampling", () =>
 it.effect("Cohere compatibility omits unsupported OpenAI fields", () =>
   Effect.gen(function* () {
     const prepared = yield* compileRequest(
-      LLM.request({
+      ai.request({
         model: cohere.chat("command-a-reasoning-08-2025"),
         prompt: "Hello",
         providerOptions: { reasoningEffort: "high" },
-        generation: { maxTokens: 64 },
+        maxTokens: 64,
       }),
     )
     expect(prepared.body).toMatchObject({ reasoning_effort: "high", max_tokens: 64, stream: true })
@@ -81,8 +84,8 @@ it.effect("Cohere compatibility omits unsupported OpenAI fields", () =>
 
 it.effect("Cohere maps inclusive usage while retaining distinct billed units", () =>
   Effect.gen(function* () {
-    const response = yield* LLMClient.generate(
-      LLM.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" }),
+    const response = yield* generateResponse(
+      ai.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" }),
     ).pipe(
       Effect.provide(
         fixedResponse(
@@ -120,23 +123,26 @@ it.effect("Cohere maps inclusive usage while retaining distinct billed units", (
       totalTokens: 120,
       providerMetadata: { cohere: { billed_units: { input_tokens: 30, output_tokens: 15 } } },
     })
-    expect(response.events.filter(LLMEvent.is.finish)).toHaveLength(1)
+    expect(response.events.filter((event) => event.type === "finish")).toHaveLength(1)
   }),
 )
 
 it.effect("Cohere rejects incomplete streams", () =>
   Effect.gen(function* () {
-    const error = yield* LLMClient.generate(
-      LLM.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" }),
-    ).pipe(Effect.provide(fixedResponse(sseEvents({ type: "message-start" }))), Effect.flip)
-    expect(error.message).toContain("without message-end")
+    const error = yield* AI.generate(ai.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" })).pipe(
+      Effect.provide(fixedResponse(sseEvents({ type: "message-start" }))),
+      Effect.flip,
+    )
+    expect(error.reason).toMatchObject({ _tag: "InvalidProviderOutput", classification: "incomplete-stream" })
+    expect(error.message).toContain("The provider response ended unexpectedly.")
+    expect(error.isRetryable).toBe(true)
   }),
 )
 
 it.effect("Cohere ignores unknown stream events but rejects malformed known ones", () =>
   Effect.gen(function* () {
     const generate = (...events: ReadonlyArray<unknown>) =>
-      LLMClient.generate(LLM.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" })).pipe(
+      AI.generate(ai.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" })).pipe(
         Effect.provide(fixedResponse(sseEvents(...events))),
       )
     const response = yield* generate(
@@ -146,7 +152,7 @@ it.effect("Cohere ignores unknown stream events but rejects malformed known ones
       { type: "content-end", index: 0 },
       { type: "message-end", delta: { finish_reason: "COMPLETE" } },
     )
-    expect(response.text).toBe("OK")
+    expect(Message.text(response.message)).toBe("OK")
 
     const error = yield* generate(
       { type: "message-start" },
@@ -159,8 +165,8 @@ it.effect("Cohere ignores unknown stream events but rejects malformed known ones
 
 it.effect("Cohere preserves native tool plans in continued history", () =>
   Effect.gen(function* () {
-    const response = yield* LLMClient.generate(
-      LLM.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" }),
+    const response = yield* generateResponse(
+      ai.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" }),
     ).pipe(
       Effect.provide(
         fixedResponse(
@@ -185,7 +191,7 @@ it.effect("Cohere preserves native tool plans in continued history", () =>
     )
     expect(response.toolCalls[0]?.input).toEqual({ city: "Paris" })
     const prepared = yield* compileRequest(
-      LLM.request({
+      ai.request({
         model: cohere.model("command-a-03-2025"),
         messages: [response.message, Message.tool({ id: "lookup-1", name: "lookup", result: { sunny: true } })],
       }),
@@ -200,7 +206,7 @@ it.effect("Cohere preserves native tool plans in continued history", () =>
 it.effect("Cohere rejects unsupported media instead of silently dropping it", () =>
   Effect.gen(function* () {
     const error = yield* compileRequest(
-      LLM.request({
+      ai.request({
         model: cohere.model("command-a-03-2025"),
         messages: [Message.user([{ type: "media", media: Media.base64("Zm9v", "audio/wav") }])],
       }),
@@ -212,8 +218,9 @@ it.effect("Cohere rejects unsupported media instead of silently dropping it", ()
 it.effect("Cohere thinking budgets must be positive integers", () =>
   Effect.gen(function* () {
     const error = yield* compileRequest(
-      LLM.request({
+      ai.request({
         model: cohere.model("command-a-reasoning-08-2025"),
+        prompt: "Hello",
         providerOptions: { thinking: { tokenBudget: 0 } },
       }),
     ).pipe(Effect.flip)
@@ -224,11 +231,11 @@ it.effect("Cohere thinking budgets must be positive integers", () =>
 it.effect("Cohere fits thinking budgets under the output limit", () =>
   Effect.gen(function* () {
     const prepared = yield* compileRequest(
-      LLM.request({
+      ai.request({
         model: cohere.model("command-a-reasoning-08-2025"),
         prompt: "Hi",
         providerOptions: { thinking: { tokenBudget: 31_999 } },
-        generation: { maxTokens: 4096 },
+        maxTokens: 4096,
       }),
     )
     expect(prepared.body.thinking).toEqual({ type: "enabled", token_budget: 2048 })
@@ -274,9 +281,7 @@ const errors = [
 it.effect("Cohere HTTP errors map to AI error reasons", () =>
   Effect.forEach(errors, (item) =>
     Effect.gen(function* () {
-      const error = yield* LLMClient.generate(
-        LLM.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" }),
-      ).pipe(
+      const error = yield* AI.generate(ai.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" })).pipe(
         Effect.provide(
           fixedResponse(JSON.stringify({ id: "fixture", error_type: item.error_type, message: item.message }), {
             status: item.status,

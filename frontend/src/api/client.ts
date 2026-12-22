@@ -72,13 +72,18 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
       window.location.reload();
       throw new Error('Unauthorized');
     }
-    if (res.status === 403 && window.location.pathname !== '/permission-denied') {
+    const text = await res.text().catch(() => '');
+    const refusal = parseApiError(text, res.status, `Error: ${res.status}`);
+    if (
+      res.status === 403 &&
+      !REFUSALS_SHOWN_IN_PLACE.has(refusal.code ?? '') &&
+      window.location.pathname !== '/permission-denied'
+    ) {
       localStorage.removeItem('tenant');
       window.location.href = '/permission-denied';
       throw new Error('Forbidden');
     }
-    const text = await res.text().catch(() => '');
-    throw parseApiError(text, res.status, `Error: ${res.status}`);
+    throw refusal;
   }
   const text = await res.text();
   return text ? JSON.parse(text) : (undefined as T);
@@ -106,6 +111,21 @@ export interface Tenant {
 export type ProjectStatus = 'starting' | 'active' | 'suspended' | 'disabled' | 'failed';
 
 export type AgentStatus = 'working' | 'idle';
+
+export type ProjectAccess = 'blocked' | 'unknown' | { ownerOnly: string };
+
+export const PROJECT_ACCESS_BLOCKED = 'project-access-blocked';
+
+export const CONFIGURATION_NOT_ALLOWED = 'configuration-not-allowed';
+
+export const AGENT_SERVICE_SETTINGS_NOT_ALLOWED = 'agent-service-settings-not-allowed';
+
+const REFUSALS_SHOWN_IN_PLACE = new Set([
+  PROJECT_ACCESS_BLOCKED,
+  CONFIGURATION_NOT_ALLOWED,
+  AGENT_SERVICE_SETTINGS_NOT_ALLOWED,
+  'not-allowed-to-use-service',
+]);
 
 export type RequestLogMode = 'off' | 'metadata' | 'full';
 
@@ -144,6 +164,7 @@ export interface Project {
   id: string;
   tenantId: string;
   kind: ProjectKind | null;
+  ownerOnlyUserId: string | null;
   workspaceId: string | null;
   folderId: string | null;
   agentId: string;
@@ -170,9 +191,12 @@ export interface Project {
   appName: string | null;
   appDescription: string | null;
   environmentIds: string[];
+  createdBy: string | null;
+  createdByName: string | null;
   agentStatus?: AgentStatus;
   /** A chat in this Project is waiting for an answer or a permission. */
   waitingForInput?: boolean;
+  access?: ProjectAccess;
   lastPromptAt: string | null;
   lastActivityAt: string;
   createdAt: string;
@@ -206,6 +230,8 @@ export interface ProjectAuthOidcConfig {
   clientSecret?: string;
   discoveryUrl?: string;
   scope?: string;
+  authorizationParams?: Record<string, string>;
+  sessionLifetimeDays?: number;
 }
 
 export interface ProjectAuthResponse {
@@ -283,18 +309,47 @@ export interface Schedule {
   projectEnvironmentId: string;
   tenantId: string;
   name: string;
-  cronPattern: string;
+  kind: 'app' | 'agent';
+  cronPattern: string | null;
+  runAt: string | null;
+  doneAt: string | null;
+  status: 'active' | 'paused' | 'done';
   timeZone: string;
-  targetPath: string;
-  method: string;
+  targetPath: string | null;
+  method: string | null;
   body: unknown;
   headers: unknown;
+  prompt: string | null;
+  session: 'same' | 'new' | null;
+  sessionId: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  projectTitle?: string | null;
-  environmentName?: string | null;
-  isDefault?: boolean;
+  projectTitle: string | null;
+  environmentName: string | null;
+  isDefault: boolean | null;
+  nextRunAt: string | null;
+  lastRun: ScheduleLastRun | null;
+}
+
+export type ScheduleRunOutcome = 'delivered' | 'skipped' | 'failed';
+
+export interface ScheduleLastRun {
+  firedAt: string;
+  outcome: ScheduleRunOutcome | null;
+  reason: string | null;
+  statusCode: number | null;
+  late: boolean;
+  note: string | null;
+  error: string | null;
+}
+
+export interface ScheduleProject {
+  id: string;
+  title: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  environments: { id: string; name: string; isDefault: boolean }[];
 }
 
 export interface ScheduleExecution {
@@ -302,13 +357,22 @@ export interface ScheduleExecution {
   scheduleId: string;
   trigger: string;
   firedAt: string;
+  late: boolean;
+  outcome: ScheduleRunOutcome | null;
+  reason: string | null;
   statusCode: number | null;
   latencyMs: number | null;
+  sessionId: string | null;
+  messageId: string | null;
+  note: string | null;
   error: string | null;
 }
 
 export interface UpdateScheduleDto {
   cronPattern?: string;
+  runAt?: string;
+  prompt?: string;
+  session?: 'same' | 'new';
   targetPath?: string;
   method?: string;
   body?: unknown;
@@ -329,6 +393,8 @@ export const scheduleApi = {
     const qs = params.toString();
     return api.get<Schedule[]>(qs ? `/schedules?${qs}` : '/schedules');
   },
+  get: (scheduleId: string) => api.get<Schedule>(`/schedules/${scheduleId}`),
+  projects: () => api.get<ScheduleProject[]>('/schedules/projects'),
   update: (projectId: string, scheduleId: string, dto: UpdateScheduleDto) =>
     api.patch<Schedule>(`/projects/${projectId}/schedules/${scheduleId}`, dto),
   remove: (projectId: string, scheduleId: string) => api.delete<void>(`/projects/${projectId}/schedules/${scheduleId}`),
@@ -349,6 +415,22 @@ export interface InactivityCleanup {
   disableAfter: number | null;
   deleteAfter: number | null;
 }
+
+export interface BudgetNotificationSettings {
+  warningEmail: boolean;
+  warningThresholdPercent: number;
+  outOfBudgetEmail: boolean;
+}
+
+export interface BudgetNotificationSetting<T> {
+  value: T;
+  source: 'platform' | 'project';
+  platformDefault: T;
+}
+
+export type ProjectBudgetNotificationSettings = {
+  [K in keyof BudgetNotificationSettings]: BudgetNotificationSetting<BudgetNotificationSettings[K]>;
+};
 
 export interface BudgetDefaults {
   defaultTenantBudget: number;

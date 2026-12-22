@@ -7,6 +7,7 @@ import { ProjectEnvironmentService } from '../project-environment/project-enviro
 import { PublicUrlService } from '../project-environment/public-url.service';
 import { AppService } from './app.service';
 import { AppReadinessService } from './app-readiness.service';
+import { AppSignInSetupService, type AppSignInSetup } from './app-sign-in-setup.service';
 import { ProjectEventsService } from './project-events.service';
 
 interface AppStateDto {
@@ -14,6 +15,7 @@ interface AppStateDto {
   live?: boolean;
   name?: string | null;
   description?: string | null;
+  rerun?: string;
 }
 
 interface AppPublicUrlAnswer {
@@ -31,7 +33,8 @@ export class AppAgentController {
     private readonly projectEventsService: ProjectEventsService,
     private readonly doorbell: Doorbell,
     private readonly projectEnvironmentService: ProjectEnvironmentService,
-    private readonly publicUrls: PublicUrlService
+    private readonly publicUrls: PublicUrlService,
+    private readonly signInSetup: AppSignInSetupService
   ) {}
 
   @Get('public-url')
@@ -41,23 +44,30 @@ export class AppAgentController {
     return { publicUrl: this.publicUrls.publicUrlOnceLive(env), servesAnExternalService: env.servesAnExternalService };
   }
 
+  @Get('sign-in')
+  async signIn(@Req() req: GatewayRequest): Promise<AppSignInSetup> {
+    const { projectId, projectEnvironmentId } = req.gatewayContext;
+    return this.signInSetup.of(await this.projectEnvironmentService.findById(projectEnvironmentId ?? projectId));
+  }
+
   @Post('state')
   async state(@Body() dto: AppStateDto, @Req() req: GatewayRequest): Promise<{ ok: true }> {
     const { projectId, projectEnvironmentId } = req.gatewayContext;
     const key = projectEnvironmentId ?? projectId;
     const serving = dto.serving === true;
     const live = dto.live === true;
+    const rerun = typeof dto.rerun === 'string' ? dto.rerun : undefined;
 
     if (live) {
       const name = typeof dto.name === 'string' ? dto.name : null;
       const description = typeof dto.description === 'string' ? dto.description : null;
       const changed = await this.appService.upsertProjectApp(key, projectId, { name, description });
-      this.appReadiness.markServing(key, projectId);
+      this.appReadiness.markServing(key, projectId, rerun);
       if (changed) {
         await this.projectEventsService.publish(projectId);
       }
     } else if (serving) {
-      this.appReadiness.markServing(key, projectId);
+      this.appReadiness.markServing(key, projectId, rerun);
     } else {
       this.appReadiness.markDown(key);
     }

@@ -9,16 +9,31 @@
     {
       "key": "receivingDomain",
       "type": "text",
-      "label": "Receiving domain",
-      "help": "The Mailgun domain whose catch-all Route forwards every recipient to this service's webhook URL.",
+      "label": "Default domain",
+      "help": "The Mailgun domain every Project's address uses unless its Project picks another one. Its catch-all Route forwards every recipient to this service's webhook URL.",
       "required": true,
       "validate": { "format": "hostname" }
+    },
+    {
+      "key": "additionalDomains",
+      "type": "list",
+      "label": "Additional domains",
+      "help": "More Mailgun domains a Project may pick for its address, each in the same Mailgun account as the default domain and with the same catch-all Route. An address's local part is unique across every domain.",
+      "item": [
+        {
+          "key": "domain",
+          "type": "text",
+          "label": "Domain",
+          "required": true,
+          "validate": { "format": "hostname" }
+        }
+      ]
     },
     {
       "key": "signingKey",
       "type": "secret",
       "label": "Webhook signing key",
-      "help": "The Mailgun account's HTTP webhook signing key.",
+      "help": "The Mailgun account's HTTP webhook signing key. It covers every domain of that account.",
       "required": true
     },
     {
@@ -30,6 +45,20 @@
       "min": 1,
       "max": 25,
       "integer": true
+    },
+    {
+      "key": "reserveRoleNames",
+      "type": "toggle",
+      "label": "Reserve common role names",
+      "help": "No Project may choose abuse, admin, administrator, billing, careers, compliance, contact, finance, help, hello, hostmaster, hr, info, jobs, legal, mailer-daemon, marketing, noreply, office, postmaster, press, privacy, root, sales, security, support, team or webmaster. Turn it off to reserve only the addresses below.",
+      "default": true
+    },
+    {
+      "key": "reservedLocalParts",
+      "type": "textarea",
+      "label": "More reserved addresses",
+      "help": "Further local parts no Project may choose, separated by commas or new lines. Dots, hyphens and underscores are ignored when comparing, so reserving noreply also reserves no-reply. Addresses already in use keep working.",
+      "validate": { "maxLength": 10000 }
     }
   ],
   "projectForm": [
@@ -37,13 +66,22 @@
       "key": "localPart",
       "type": "text",
       "label": "Address",
+      "help": "The part before the @: lowercase letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit. Unique across this deployment. A first save left blank gets a random one, and Rotate makes a new random one.",
+      "validate": { "maxLength": 64 },
       "generate": { "length": 16, "alphabet": "lowercaseAlphanumeric", "unique": true }
+    },
+    {
+      "key": "domain",
+      "type": "select",
+      "label": "Domain",
+      "help": "Blank uses the deployment's default domain.",
+      "options": { "call": "domains" }
     },
     {
       "key": "address",
       "type": "info",
       "label": "Email address",
-      "template": "{{localPart}}@{{serviceConfiguration.receivingDomain}}"
+      "template": "{{localPart}}@{{domain|serviceConfiguration.receivingDomain}}"
     }
   ],
   "events": {

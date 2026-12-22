@@ -4,6 +4,7 @@ import type { Field } from '@opsiforce/external-service-sdk';
 import { failureMessages } from '@opsiforce/external-service-sdk/platform';
 import { formCallResultSchemas } from '@opsiforce/external-service-sdk/server';
 import {
+  callersAccountLabels,
   callersOwner,
   isListItem,
   isPlainValues,
@@ -16,6 +17,12 @@ import { ConfigurationDelivery } from '../configuration/configuration-delivery';
 import { projectPlaceOf } from '../configuration/project-configuration.store';
 import type { ProjectFormCallTarget } from '../configuration/project-service-views';
 import { ServiceConfigurationStore } from '../configuration/service-configuration.store';
+import {
+  userPlaceOf,
+  type UserConfiguration,
+  type UserConfigurationOwner,
+} from '../configuration/user-configuration.store';
+import { SecretSealer } from '../../sealing/secret-sealer';
 import { problem } from '../http/problem-reply';
 import { builtOnSdkOlderThan } from '../publishing/sdk-status';
 import { withFormCallRequester } from './form-call-requester';
@@ -33,6 +40,7 @@ import {
 } from './service-answers';
 import { cappedFormAnswer } from './form-answer-caps';
 import {
+  askedBy,
   platformCallTargetOf,
   ServiceDispatcher,
   type PlatformCallFor,
@@ -47,7 +55,7 @@ export function formCallRouteOf(route: string): FormCallRoute | null {
   return (formCallRoutes as readonly string[]).includes(route) ? (route as FormCallRoute) : null;
 }
 
-type FormName = 'serviceForm' | 'projectForm';
+type FormName = 'serviceForm' | 'projectForm' | 'userForm';
 
 export interface FormCallRequest {
   route: FormCallRoute;
@@ -57,12 +65,19 @@ export interface FormCallRequest {
 
 export interface ServiceFormCallRequest extends FormCallRequest {
   serviceId: string;
+  askedBy: string | null;
   tenantId?: string;
   lane?: ServiceLane;
 }
 
 export interface ProjectFormCallRequest extends FormCallRequest {
   target: ProjectFormCallTarget;
+}
+
+export interface UserFormCallRequest extends FormCallRequest {
+  service: RegisteredService;
+  owner: UserConfigurationOwner;
+  userConfiguration: UserConfiguration;
 }
 
 export interface ProjectlessOptionsCallRequest {
@@ -75,6 +90,7 @@ export interface ProjectlessOptionsCallRequest {
 
 export interface DevelopmentServiceFormCallRequest extends FormCallRequest {
   development: RegisteredService;
+  askedBy: string | null;
 }
 
 interface FormCallBody {
@@ -214,26 +230,31 @@ export class FormCalls {
     private readonly registry: ServiceRegistry,
     private readonly serviceConfigurations: ServiceConfigurationStore,
     private readonly delivery: ConfigurationDelivery,
-    private readonly dispatcher: ServiceDispatcher
+    private readonly dispatcher: ServiceDispatcher,
+    private readonly sealer: SecretSealer
   ) {}
 
   async callServiceForm(request: ServiceFormCallRequest): Promise<GateAnswer> {
     const service = await this.serviceFormOwnedBy(request.tenantId ?? null, request.serviceId, request.lane);
-    return this.serviceFormCall(service, request, (body) => body);
+    return this.serviceFormCall(service, request, request.askedBy, (body) => body);
   }
 
   async callDevelopmentServiceForm(request: DevelopmentServiceFormCallRequest): Promise<GateAnswer> {
     const { development } = request;
     const saved = await this.serviceConfigurations.read(development, callersOwner(development));
-    return this.serviceFormCall(development, request, (body) => ({
+    return this.serviceFormCall(development, request, request.askedBy, (body) => ({
       ...body,
-      values: { ...masked(development.manifest.serviceForm ?? [], saved.values), ...body.values },
+      values: {
+        ...masked(development.manifest.serviceForm ?? [], saved.values, callersAccountLabels(this.sealer, development)),
+        ...body.values,
+      },
     }));
   }
 
   private serviceFormCall(
     service: RegisteredService,
     request: FormCallRequest,
+    user: string | null,
     draftOf: (body: FormCallBody) => FormCallBody
   ): Promise<GateAnswer> {
     const callId = randomUUID();
@@ -247,6 +268,7 @@ export class FormCalls {
         stored: serviceConfiguration.values,
         placeOf: servicePlaceOf(service, callersOwner(service)),
         body,
+        for: askedBy(user),
       });
     });
   }
@@ -263,7 +285,24 @@ export class FormCalls {
         stored: target.projectConfiguration.values,
         placeOf: projectPlaceOf(target.service, target.projectEnvironmentId),
         body,
-        for: platformCallTargetOf(target),
+        for: { ...platformCallTargetOf(target), ...askedBy(target.userId) },
+      });
+    });
+  }
+
+  callUserForm(request: UserFormCallRequest): Promise<GateAnswer> {
+    const { service, owner } = request;
+    const callId = randomUUID();
+    return answeredOrProblem(this.logger, callId, async () => {
+      const body = parsedBody(request.body);
+      checkCalledField(service, 'userForm', request, body);
+      return this.dispatched(callId, request, {
+        service,
+        form: 'userForm',
+        stored: request.userConfiguration.values,
+        placeOf: userPlaceOf(service, owner),
+        body,
+        for: { tenantId: owner.tenantId, ...askedBy(owner.userId) },
       });
     });
   }
@@ -272,20 +311,18 @@ export class FormCalls {
     const { service } = request;
     const call: FormCallRequest = { route: 'options', name: request.name, body: request.body };
     const callId = randomUUID();
-    const answer = await withFormCallRequester(request.askedBy, () =>
-      answeredOrProblem(this.logger, callId, async () => {
-        const body = parsedBody(request.body);
-        checkCalledField(service, 'projectForm', call, body);
-        return this.dispatched(callId, call, {
-          service,
-          form: 'projectForm',
-          stored: {},
-          placeOf: holdsNoSecrets,
-          body,
-          for: { tenantId: request.tenantId },
-        });
-      })
-    );
+    const answer = await answeredOrProblem(this.logger, callId, async () => {
+      const body = parsedBody(request.body);
+      checkCalledField(service, 'projectForm', call, body);
+      return this.dispatched(callId, call, {
+        service,
+        form: 'projectForm',
+        stored: {},
+        placeOf: holdsNoSecrets,
+        body,
+        for: { tenantId: request.tenantId, ...askedBy(request.askedBy) },
+      });
+    });
     if (!isNotSupported(answer) || !builtOnSdkOlderThan(service.home?.sdkVersion ?? null, projectlessOptionsSdk)) {
       return answer;
     }
@@ -324,7 +361,7 @@ export class FormCalls {
         placeOf: call.placeOf,
       })
     );
-    const response = await dispatchedOrRefused(service, () =>
+    const dispatch = () =>
       this.dispatcher.dispatch(service, {
         route: request.route,
         name: request.name,
@@ -334,8 +371,11 @@ export class FormCalls {
           ...(request.route === 'options' ? { query: body.query } : {}),
           ...(body.item === null ? {} : { item: body.item }),
         },
-        ...(call.for ? { for: call.for } : {}),
-      })
+        for: { ...call.for, form },
+      });
+    const user = call.for?.user;
+    const response = await dispatchedOrRefused(service, () =>
+      user ? withFormCallRequester(user, dispatch) : dispatch()
     );
     checkServiceAnswer({ callId, service, response }, this.logger);
     return formCallAnswer(callId, service, request.route, response);

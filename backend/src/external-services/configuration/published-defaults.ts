@@ -6,13 +6,14 @@ import { db } from '../../../db';
 import {
   externalServiceConfigs,
   externalServiceProjectConfigs,
+  externalServiceUserConfigs,
   projectEnvironments,
   projects,
   type JsonValue,
 } from '../../../db/schema';
 import { laneReceivers } from '../inbound/event-receivers';
 import type { RegisteredService } from '../registry/service-registry';
-import { isPlainValues, type ConfigurationValues } from './configuration-values';
+import { callersOwner, isPlainValues, type ConfigurationValues } from './configuration-values';
 import { isGeneratedField } from './generated-values';
 
 export interface WrittenDefault {
@@ -50,6 +51,7 @@ export class PublishedDefaults {
   async writeInto(service: RegisteredService): Promise<void> {
     await this.writeIntoServiceConfigurations(service);
     await this.writeIntoProjectConfigurations(service);
+    await this.writeIntoUserConfigurations(service);
   }
 
   private async writeIntoServiceConfigurations(service: RegisteredService): Promise<void> {
@@ -90,6 +92,29 @@ export class PublishedDefaults {
         .update(externalServiceProjectConfigs)
         .set({ values: sql`${JSON.stringify(asValues(missing))}::jsonb || ${externalServiceProjectConfigs.values}` })
         .where(eq(externalServiceProjectConfigs.id, row.id));
+    }
+  }
+
+  private async writeIntoUserConfigurations(service: RegisteredService): Promise<void> {
+    const environment = callersOwner(service).environment;
+    const rows = await db
+      .select({ id: externalServiceUserConfigs.id, values: externalServiceUserConfigs.values })
+      .from(externalServiceUserConfigs)
+      .where(
+        and(
+          eq(externalServiceUserConfigs.externalServiceId, service.id),
+          environment === null
+            ? isNull(externalServiceUserConfigs.environment)
+            : eq(externalServiceUserConfigs.environment, environment)
+        )
+      );
+    for (const row of rows) {
+      const missing = defaultsMissingFrom(service.manifest.userForm ?? [], isPlainValues(row.values) ? row.values : {});
+      if (missing.length === 0) continue;
+      await db
+        .update(externalServiceUserConfigs)
+        .set({ values: sql`${JSON.stringify(asValues(missing))}::jsonb || ${externalServiceUserConfigs.values}` })
+        .where(eq(externalServiceUserConfigs.id, row.id));
     }
   }
 }

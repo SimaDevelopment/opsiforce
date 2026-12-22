@@ -11,6 +11,7 @@ import {
   type ModelProviderKind,
   type ModelProviderScope,
   type NewProviderAvailability,
+  type ProjectStartingOff,
 } from '~/api/model-providers';
 import { SearchInput } from '~/components/store/store-list';
 import { AlertTriangle, Plus } from '~/components/icons';
@@ -40,6 +41,7 @@ import {
 } from './connection-fields';
 import { TIPS } from './copy';
 import { LinkedAccountSignInStep } from './linked-account-sign-in';
+import { StartsOffStep } from './projects-off';
 import { BASE_FORMAT_LABEL } from './traffic-split';
 
 interface AddProviderPermissions {
@@ -92,6 +94,7 @@ function AddProviderDialog(
   const [result, setResult] = createSignal<TestResult | null>(null);
   const [saveError, setSaveError] = createSignal<string | null>(null);
   const [signingIn, setSigningIn] = createSignal<{ scope: ModelProviderScope; name: string } | null>(null);
+  const [startsOff, setStartsOff] = createSignal<{ name: string; projects: ProjectStartingOff[] } | null>(null);
   const label = () => BASE_FORMAT_LABEL[props.format];
   const nameId = createUniqueId();
   const nameHintId = createUniqueId();
@@ -120,6 +123,7 @@ function AddProviderDialog(
       setResult(null);
       setSaveError(null);
       setSigningIn(null);
+      setStartsOff(null);
     }
   });
 
@@ -157,10 +161,12 @@ function AddProviderDialog(
   function save() {
     const added = `${prefix()}${draft.name}`;
     createProvider().mutate(provider(), {
-      onSuccess: () => {
+      onSuccess: (view) => {
         toast.success(`${added} added`);
+        const projects = 'startsOffIn' in view ? view.startsOffIn : [];
+        if (projects.length > 0) setStartsOff({ name: added, projects });
         if (linking()) setSigningIn({ scope: global() ? 'platform' : 'tenant', name: added });
-        else props.onOpenChange(false);
+        else if (projects.length === 0) props.onOpenChange(false);
       },
       onError: (err) => {
         setResult(null);
@@ -173,185 +179,194 @@ function AddProviderDialog(
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent class="max-w-xl" align="top">
         <Show
-          when={signingIn()}
+          when={!signingIn() && startsOff()}
           fallback={
-            <>
-              <DialogTitle>Add {label()} model provider</DialogTitle>
-              <DialogDescription>
-                <Show
-                  when={!global()}
-                  fallback={reach() === 'chosen' ? TIPS.chosenDescription : TIPS.globalDescription}
-                >
-                  <Show
-                    when={linking()}
-                    fallback={
-                      <>
-                        Only this organization can use it. It starts on for Agents and Apps at weight 1, so it takes a
-                        share of {label()} requests straight away.
-                      </>
-                    }
-                  >
-                    Only this organization can use it. It starts on for Agents at weight 1 and takes a share of their{' '}
-                    {label()} requests once it is signed in. Switch it on for Apps on its card if apps should use it
-                    too.
-                  </Show>
-                </Show>
-              </DialogDescription>
-              <Show when={reaches().length > 1}>
-                <div class="mt-4 space-y-3">
-                  <RadioChoice
-                    label="Who can use it"
-                    options={reaches()}
-                    selected={reach()}
-                    onSelect={chooseReach}
-                    title={(option) => REACH_TITLE[option]}
-                    hint={(option) => REACH_HINT[option]}
-                  />
-                  <Show when={reach() === 'chosen'}>
-                    <TenantPicker selected={chosenTenantIds()} onChange={setChosenTenantIds} />
-                  </Show>
-                </div>
-              </Show>
-              <Show
-                when={!limitReached()}
-                fallback={
-                  <p class="mt-4 text-xs text-destructive">
-                    This organization has reached {customRules.data?.customProviderLimit} Custom model providers. Delete
-                    one to add another.
-                  </p>
-                }
-              >
-                <div class="mt-4 space-y-3">
-                  <KindChoice kinds={kinds()} selected={draft.kind} onSelect={chooseKind} />
-                  <Field label="Name" for={nameId}>
-                    <div class="flex items-center">
-                      <Show when={prefix()}>
-                        <span
-                          translate="no"
-                          class="flex h-8 items-center rounded-l-md border border-r-0 border-input bg-muted px-2 font-mono text-xs text-muted-foreground"
-                        >
-                          {prefix()}
-                        </span>
-                      </Show>
-                      <input
-                        id={nameId}
-                        aria-describedby={nameHintId}
-                        aria-invalid={nameError() !== null}
-                        type="text"
-                        name="name"
-                        autocomplete="off"
-                        spellcheck={false}
-                        class={cn(INPUT_CLASS, 'font-mono placeholder:font-sans', prefix() && 'rounded-l-none')}
-                        placeholder={global() ? 'e.g. capacity' : 'e.g. team-openai'}
-                        value={draft.name}
-                        onInput={(event) => change({ name: event.currentTarget.value })}
-                      />
-                    </div>
-                    <div aria-live="polite">
+            <Show
+              when={signingIn()}
+              fallback={
+                <>
+                  <DialogTitle>Add {label()} model provider</DialogTitle>
+                  <DialogDescription>
+                    <Show
+                      when={!global()}
+                      fallback={reach() === 'chosen' ? TIPS.chosenDescription : TIPS.globalDescription}
+                    >
                       <Show
-                        when={nameError()}
+                        when={linking()}
                         fallback={
-                          <p id={nameHintId} class="text-xs text-muted-foreground">
-                            Lowercase letters, digits and hyphens, up to {nameMaxLength()} characters. It can’t be
-                            changed later.
-                          </p>
+                          <>
+                            Only this organization can use it. It starts on for Agents and Apps at weight 1, so it takes
+                            a share of {label()} requests straight away.
+                          </>
                         }
                       >
-                        <p id={nameHintId} class="text-xs text-destructive">
-                          {nameError()}
-                        </p>
+                        Only this organization can use it. It starts on for Agents at weight 1 and takes a share of
+                        their {label()} requests once it is signed in. Switch it on for Apps on its card if apps should
+                        use it too.
+                      </Show>
+                    </Show>
+                  </DialogDescription>
+                  <Show when={reaches().length > 1}>
+                    <div class="mt-4 space-y-3">
+                      <RadioChoice
+                        label="Who can use it"
+                        options={reaches()}
+                        selected={reach()}
+                        onSelect={chooseReach}
+                        title={(option) => REACH_TITLE[option]}
+                        hint={(option) => REACH_HINT[option]}
+                      />
+                      <Show when={reach() === 'chosen'}>
+                        <TenantPicker selected={chosenTenantIds()} onChange={setChosenTenantIds} />
                       </Show>
                     </div>
-                  </Field>
-                  <Show when={needsBaseUrl()}>
-                    <BaseUrlField
-                      format={props.format}
-                      value={draft.baseUrl}
-                      onInput={(baseUrl) => change({ baseUrl })}
-                    />
-                  </Show>
-                  <Show when={azure()}>
-                    <EndpointField value={draft.endpoint} onInput={(endpoint) => change({ endpoint })} />
                   </Show>
                   <Show
-                    when={!linking()}
+                    when={!limitReached()}
                     fallback={
-                      <LinkedAccountNote
-                        servedBy={
-                          global()
-                            ? 'every organization that switches it on'
-                            : 'the whole organization: every Agent in it'
-                        }
-                      />
+                      <p class="mt-4 text-xs text-destructive">
+                        This organization has reached {customRules.data?.customProviderLimit} Custom model providers.
+                        Delete one to add another.
+                      </p>
                     }
                   >
-                    <KeyField
-                      format={props.format}
-                      value={draft.key}
-                      onInput={(key) => change({ key })}
-                      hint="Stored in the model gateway only; it is never shown again."
-                      placeholder={azure() ? AZURE_KEY_PLACEHOLDER : undefined}
-                    />
-                    <Show when={catalog()}>
-                      {(models) => (
-                        <ModelChoiceField
-                          catalog={azure() ? models() : { [props.format]: models()[props.format] }}
-                          selected={draft.models}
-                          deployments={azure() ? draft.deployments : undefined}
-                          onChange={(chosen, deployments) => change({ models: chosen, deployments })}
+                    <div class="mt-4 space-y-3">
+                      <KindChoice kinds={kinds()} selected={draft.kind} onSelect={chooseKind} />
+                      <Field label="Name" for={nameId}>
+                        <div class="flex items-center">
+                          <Show when={prefix()}>
+                            <span
+                              translate="no"
+                              class="flex h-8 items-center rounded-l-md border border-r-0 border-input bg-muted px-2 font-mono text-xs text-muted-foreground"
+                            >
+                              {prefix()}
+                            </span>
+                          </Show>
+                          <input
+                            id={nameId}
+                            aria-describedby={nameHintId}
+                            aria-invalid={nameError() !== null}
+                            type="text"
+                            name="name"
+                            autocomplete="off"
+                            spellcheck={false}
+                            class={cn(INPUT_CLASS, 'font-mono placeholder:font-sans', prefix() && 'rounded-l-none')}
+                            placeholder={global() ? 'e.g. capacity' : 'e.g. team-openai'}
+                            value={draft.name}
+                            onInput={(event) => change({ name: event.currentTarget.value })}
+                          />
+                        </div>
+                        <div aria-live="polite">
+                          <Show
+                            when={nameError()}
+                            fallback={
+                              <p id={nameHintId} class="text-xs text-muted-foreground">
+                                Lowercase letters, digits and hyphens, up to {nameMaxLength()} characters. It can’t be
+                                changed later.
+                              </p>
+                            }
+                          >
+                            <p id={nameHintId} class="text-xs text-destructive">
+                              {nameError()}
+                            </p>
+                          </Show>
+                        </div>
+                      </Field>
+                      <Show when={needsBaseUrl()}>
+                        <BaseUrlField
+                          format={props.format}
+                          value={draft.baseUrl}
+                          onInput={(baseUrl) => change({ baseUrl })}
                         />
-                      )}
-                    </Show>
-                  </Show>
-                  <Show when={global() && !azure()}>
-                    <div class="of-note of-tone-needs-you gap-2 text-xs">
-                      <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span>{TIPS.notMetered}</span>
-                    </div>
-                  </Show>
-                  <Show when={!linking()}>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!complete()}
-                        loading={testProvider().isPending}
-                        onClick={runTest}
+                      </Show>
+                      <Show when={azure()}>
+                        <EndpointField value={draft.endpoint} onInput={(endpoint) => change({ endpoint })} />
+                      </Show>
+                      <Show
+                        when={!linking()}
+                        fallback={
+                          <LinkedAccountNote
+                            servedBy={
+                              global()
+                                ? 'every organization that switches it on'
+                                : 'the whole organization: every Agent in it'
+                            }
+                          />
+                        }
                       >
-                        Test connection
-                      </Button>
-                      <TestOutcome
-                        result={result()}
-                        idle="Save is available after a test passes."
-                        passed="The key works"
-                      />
+                        <KeyField
+                          format={props.format}
+                          value={draft.key}
+                          onInput={(key) => change({ key })}
+                          hint="Stored in the model gateway only; it is never shown again."
+                          placeholder={azure() ? AZURE_KEY_PLACEHOLDER : undefined}
+                        />
+                        <Show when={catalog()}>
+                          {(models) => (
+                            <ModelChoiceField
+                              catalog={azure() ? models() : { [props.format]: models()[props.format] }}
+                              selected={draft.models}
+                              deployments={azure() ? draft.deployments : undefined}
+                              onChange={(chosen, deployments) => change({ models: chosen, deployments })}
+                            />
+                          )}
+                        </Show>
+                      </Show>
+                      <Show when={global() && !azure()}>
+                        <div class="of-note of-tone-needs-you gap-2 text-xs">
+                          <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>{TIPS.notMetered}</span>
+                        </div>
+                      </Show>
+                      <Show when={!linking()}>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!complete()}
+                            loading={testProvider().isPending}
+                            onClick={runTest}
+                          >
+                            Test connection
+                          </Button>
+                          <TestOutcome
+                            result={result()}
+                            idle="Save is available after a test passes."
+                            passed="The key works"
+                          />
+                        </div>
+                      </Show>
+                      <FormError message={saveError()} />
                     </div>
                   </Show>
-                  <FormError message={saveError()} />
-                </div>
-              </Show>
-              <DialogFooter>
-                <Button size="sm" variant="outline" onClick={() => props.onOpenChange(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={limitReached() || !complete() || (!linking() && result()?.passed !== true)}
-                  loading={createProvider().isPending}
-                  onClick={save}
-                >
-                  {linking() ? 'Add and sign in' : 'Add model provider'}
-                </Button>
-              </DialogFooter>
-            </>
+                  <DialogFooter>
+                    <Button size="sm" variant="outline" onClick={() => props.onOpenChange(false)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={limitReached() || !complete() || (!linking() && result()?.passed !== true)}
+                      loading={createProvider().isPending}
+                      onClick={save}
+                    >
+                      {linking() ? 'Add and sign in' : 'Add model provider'}
+                    </Button>
+                  </DialogFooter>
+                </>
+              }
+            >
+              {(step) => (
+                <LinkedAccountSignInStep
+                  scope={step().scope}
+                  name={step().name}
+                  onClose={() => (startsOff() ? setSigningIn(null) : props.onOpenChange(false))}
+                />
+              )}
+            </Show>
           }
         >
-          {(step) => (
-            <LinkedAccountSignInStep
-              scope={step().scope}
-              name={step().name}
-              onClose={() => props.onOpenChange(false)}
-            />
+          {(note) => (
+            <StartsOffStep name={note().name} projects={note().projects} onClose={() => props.onOpenChange(false)} />
           )}
         </Show>
       </DialogContent>

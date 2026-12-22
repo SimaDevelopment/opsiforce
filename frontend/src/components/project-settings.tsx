@@ -1,13 +1,21 @@
-import { For, Show, createSignal, createEffect, createMemo } from 'solid-js';
+import { For, Show, createSignal, createEffect, createMemo, on } from 'solid-js';
 import { toast } from '~/lib/toast';
 import { useQueryClient } from '@tanstack/solid-query';
 import { projectKeys } from '~/api/projects';
 import { workspaceKeys } from '~/api/workspaces';
 import { createAppQuery } from '~/lib/create-app-query';
-import { api, podClassApi, type InactivityCleanup, type Project, type RequestLogMode } from '~/api/client';
+import {
+  ApiError,
+  api,
+  podClassApi,
+  type InactivityCleanup,
+  type Project,
+  type ProjectBudgetNotificationSettings,
+  type RequestLogMode,
+} from '~/api/client';
 import { usePermissions } from '~/api/permissions';
 import { useRestartProjectEnvironment } from '~/api/environments';
-import { Archive, CircleDollarSign, Clock, Cpu, RotateCcw, ScrollText, Trash2 } from '~/components/icons';
+import { Archive, CircleDollarSign, Clock, Cpu, RotateCcw, ScrollText, Trash2, Waypoints } from '~/components/icons';
 import { SettingsDialog, type SettingsDialogTab } from '~/components/ui/settings-dialog';
 import { Button } from '~/components/ui/button';
 import { ConfirmDialog } from '~/components/ui/confirm-dialog';
@@ -17,7 +25,15 @@ import { RequestLoggingControls } from '~/components/ui/request-logging-controls
 import { ResourcesSelector } from '~/components/resources/resources-selector';
 import { createResourcesDraft } from '~/components/resources/resources-draft';
 import { InactivityCleanupFields, createInactivityCleanupDraft } from '~/components/inactivity-cleanup-fields';
+import { BudgetNotificationFields, createBudgetNotificationDraft } from '~/components/budget-notification-fields';
 import { usePodClassCatalog } from '~/api/pod-classes';
+import { projectMeterKey, setProjectAllowance, useProjectMeterUsage } from '~/api/meters';
+import { WebSearchAllowanceRow, createWebSearchAllowanceDraft } from '~/components/web-search-allowance';
+import {
+  ProjectAgentWarningDialog,
+  ProjectModelProvidersTab,
+  createProjectModelProvidersDraft,
+} from '~/components/project-model-providers-tab';
 import {
   CLEANUP_STEPS,
   capitalized,
@@ -56,6 +72,7 @@ export function ProjectSettings(props: {
   projectId: string;
   activeEnvironmentId?: string;
   open: boolean;
+  initialTab?: string;
   onOpenChange: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
@@ -64,12 +81,29 @@ export function ProjectSettings(props: {
   const canTimeouts = () => hasPermission('can_manage_project_timeout_settings');
   const canPod = () => hasPermission('can_manage_project_pod_settings');
   const canLogging = () => hasPermission('can_manage_project_logging_settings');
+  const canModelProviders = () => hasPermission('can_manage_project_model_providers');
   const canSetCleanup = (step: CleanupStep) => hasPermission(step.permission);
   const canCleanup = () => CLEANUP_STEPS.some(canSetCleanup);
   const defaultTab = createMemo(() =>
-    canBudgets() ? 'budgets' : canTimeouts() ? 'timeouts' : canPod() ? 'resources' : 'logging'
+    canBudgets()
+      ? 'budgets'
+      : canTimeouts()
+        ? 'timeouts'
+        : canPod()
+          ? 'resources'
+          : canLogging()
+            ? 'logging'
+            : 'model-providers'
   );
   const [activeTab, setActiveTab] = createSignal(defaultTab());
+  createEffect(
+    on(
+      () => props.open,
+      (open) => {
+        if (open && props.initialTab) setActiveTab(props.initialTab);
+      }
+    )
+  );
   const [budgetDrafts, setBudgetDrafts] = createSignal<Record<string, BudgetDraft>>({});
   const [projectBudgetDraft, setProjectBudgetDraft] = createSignal('');
   const [projectDurationDraft, setProjectDurationDraft] = createSignal('1M');
@@ -81,6 +115,28 @@ export function ProjectSettings(props: {
   const [loggingBodyLimitKb, setLoggingBodyLimitKb] = createSignal('');
   const podDraft = createResourcesDraft();
   const cleanupDraft = createInactivityCleanupDraft();
+  const notificationDraft = createBudgetNotificationDraft();
+  const project = createAppQuery(() => ({
+    queryKey: ['projects', props.projectId],
+    queryFn: () => api.get<Project>(`/projects/${props.projectId}`),
+    enabled: props.open,
+  }));
+
+  const hasModelProvidersTab = () => canModelProviders() && project.data?.kind === null;
+  const modelProvidersDraft = createProjectModelProvidersDraft(
+    () => props.projectId,
+    () => props.open && hasModelProvidersTab()
+  );
+  createEffect(
+    on(
+      () => props.open,
+      (open) => {
+        if (!open) modelProvidersDraft.discard();
+      },
+      { defer: true }
+    )
+  );
+  const allowanceDraft = createWebSearchAllowanceDraft();
   const [budgetsDirty, setBudgetsDirty] = createSignal(false);
   const [timeoutsDirty, setTimeoutsDirty] = createSignal(false);
   const [loggingDirty, setLoggingDirty] = createSignal(false);
@@ -92,12 +148,6 @@ export function ProjectSettings(props: {
   const restartTargetEnvId = () => props.activeEnvironmentId ?? props.projectId;
 
   const podClasses = usePodClassCatalog(() => props.open && canPod());
-
-  const project = createAppQuery(() => ({
-    queryKey: ['projects', props.projectId],
-    queryFn: () => api.get<Project>(`/projects/${props.projectId}`),
-    enabled: props.open,
-  }));
 
   const budgets = createAppQuery(() => ({
     queryKey: ['projects', props.projectId, 'budgets'],
@@ -130,6 +180,27 @@ export function ProjectSettings(props: {
       setProjectBudgetDraft(projectBudget.data.maxBudget != null ? String(projectBudget.data.maxBudget) : '');
       setProjectDurationDraft(projectBudget.data.budgetDuration ?? '1M');
     }
+  });
+
+  const budgetNotifications = createAppQuery(() => ({
+    queryKey: ['projects', props.projectId, 'budget-notifications'],
+    queryFn: () =>
+      api.get<ProjectBudgetNotificationSettings>(`/usage/projects/${props.projectId}/budget-notifications`),
+    enabled: props.open,
+  }));
+
+  createEffect(() => {
+    if (budgetNotifications.data) notificationDraft.loadProject(budgetNotifications.data);
+  });
+
+  const webSearchUsage = useProjectMeterUsage(
+    () => props.projectId,
+    'websearch',
+    () => props.open && canBudgets()
+  );
+
+  createEffect(() => {
+    if (webSearchUsage.data) allowanceDraft.load(webSearchUsage.data);
   });
 
   createEffect(() => {
@@ -169,14 +240,16 @@ export function ProjectSettings(props: {
 
   const isDirty = () =>
     currentTab() === 'budgets'
-      ? budgetsDirty()
+      ? budgetsDirty() || notificationDraft.dirty() || allowanceDraft.dirty()
       : currentTab() === 'timeouts'
         ? timeoutsDirty()
         : currentTab() === 'logging'
           ? loggingDirty()
           : currentTab() === 'cleanup'
             ? cleanupDraft.dirty()
-            : podDraft.dirty();
+            : currentTab() === 'model-providers'
+              ? modelProvidersDraft.dirty()
+              : podDraft.dirty();
 
   const cleanupDueOnSave = () => {
     const data = project.data;
@@ -192,13 +265,13 @@ export function ProjectSettings(props: {
     void save();
   }
 
-  async function save() {
+  async function save(acknowledgeAgentWarning = false) {
     setSaving(true);
     try {
       if (currentTab() === 'budgets') {
         const updates: Promise<unknown>[] = [];
         const projectBudgetValue = parseFloat(projectBudgetDraft());
-        if (!isNaN(projectBudgetValue)) {
+        if (budgetsDirty() && !isNaN(projectBudgetValue)) {
           updates.push(
             api.put(`/usage/projects/${props.projectId}/budget`, {
               maxBudget: projectBudgetValue,
@@ -206,7 +279,7 @@ export function ProjectSettings(props: {
             })
           );
         }
-        for (const [keyType, draft] of Object.entries(budgetDrafts())) {
+        for (const [keyType, draft] of budgetsDirty() ? Object.entries(budgetDrafts()) : []) {
           updates.push(
             api.put(`/usage/projects/${props.projectId}/budgets`, {
               keyType,
@@ -215,10 +288,27 @@ export function ProjectSettings(props: {
             })
           );
         }
+        if (notificationDraft.dirty()) {
+          updates.push(
+            api
+              .put<ProjectBudgetNotificationSettings>(
+                `/usage/projects/${props.projectId}/budget-notifications`,
+                notificationDraft.toOverrides()
+              )
+              .then(notificationDraft.loadProject)
+          );
+        }
+        if (allowanceDraft.dirty()) {
+          updates.push(
+            setProjectAllowance(props.projectId, 'websearch', allowanceDraft.toValue()).then(allowanceDraft.load)
+          );
+        }
         await Promise.all(updates);
         await Promise.all([
           qc.invalidateQueries({ queryKey: ['projects', props.projectId, 'budgets'] }),
           qc.invalidateQueries({ queryKey: ['projects', props.projectId, 'budget'] }),
+          qc.invalidateQueries({ queryKey: ['projects', props.projectId, 'budget-notifications'] }),
+          qc.invalidateQueries({ queryKey: projectMeterKey(props.projectId, 'websearch') }),
         ]);
         toast.success('Budgets updated');
       } else if (currentTab() === 'timeouts') {
@@ -255,14 +345,19 @@ export function ProjectSettings(props: {
         });
         await qc.invalidateQueries({ queryKey: ['projects', props.projectId] });
         toast.success('Request logging updated');
+      } else if (currentTab() === 'model-providers') {
+        const saved = await modelProvidersDraft.save(acknowledgeAgentWarning);
+        if (!saved) return;
+        for (const warning of saved.warnings) toast.warning(warning);
+        if (saved.warnings.length === 0) toast.success('Model providers updated');
       } else {
         await podClassApi.update(props.projectId, podDraft.toDto());
         await qc.invalidateQueries({ queryKey: ['projects', props.projectId] });
         setPodNeedsRestart(true);
         toast.success('Resources updated');
       }
-    } catch {
-      toast.error('Failed to save settings');
+    } catch (error) {
+      toast.error(error instanceof ApiError && error.status === 422 ? error.message : 'Failed to save settings');
     } finally {
       setSaving(false);
     }
@@ -289,6 +384,16 @@ export function ProjectSettings(props: {
     ...(canPod() ? [{ value: 'resources', label: 'Resources', icon: Cpu, content: resourcesTab }] : []),
     ...(canLogging() ? [{ value: 'logging', label: 'Logging', icon: ScrollText, content: loggingTab }] : []),
     ...(canCleanup() ? [{ value: 'cleanup', label: 'Cleanup', icon: Archive, content: cleanupTab }] : []),
+    ...(hasModelProvidersTab()
+      ? [
+          {
+            value: 'model-providers',
+            label: 'Model providers',
+            icon: Waypoints,
+            content: () => <ProjectModelProvidersTab draft={modelProvidersDraft} disabled={saving()} />,
+          },
+        ]
+      : []),
   ]);
 
   const currentTab = () =>
@@ -340,6 +445,14 @@ export function ProjectSettings(props: {
             )}
           </For>
         </Show>
+        <WebSearchAllowanceRow draft={allowanceDraft} disabled={saving()} />
+        <div class="space-y-0.5 pt-3">
+          <h3 class="text-xs font-medium text-foreground">Budget notifications</h3>
+          <p class="text-xs text-muted-foreground text-pretty">
+            One setting covers the Project, chat and App Budgets. The Organization budget never emails.
+          </p>
+        </div>
+        <BudgetNotificationFields draft={notificationDraft} author="the Project’s author" disabled={saving()} />
       </div>
     );
   }
@@ -450,16 +563,18 @@ export function ProjectSettings(props: {
   }
 
   const tabInvalid = () =>
-    currentTab() === 'resources'
-      ? Boolean(podDraft.limitError())
-      : currentTab() === 'cleanup' && cleanupDraft.invalid();
+    currentTab() === 'budgets'
+      ? notificationDraft.invalid() || allowanceDraft.invalid()
+      : currentTab() === 'resources'
+        ? Boolean(podDraft.limitError())
+        : currentTab() === 'cleanup' && cleanupDraft.invalid();
 
   return (
     <>
       <SettingsDialog
         title="Project Settings"
-        description="Configure budgets, timeouts, resources, request logging, and inactivity cleanup for this project."
-        open={props.open}
+        description="Configure budgets, timeouts, resources, request logging, inactivity cleanup, and model providers for this project."
+        open={props.open && tabs().length > 0}
         onOpenChange={handleOpenChange}
         tabs={tabs()}
         activeTab={currentTab()}
@@ -468,6 +583,7 @@ export function ProjectSettings(props: {
         saving={saving()}
         onSave={handleSave}
       />
+      <ProjectAgentWarningDialog draft={modelProvidersDraft} onSaveAnyway={() => void save(true)} />
       <Show when={project.data && cleanupDueOnSave()}>
         {(due) => (
           <ConfirmDialog

@@ -1,0 +1,2 @@
+ALTER TABLE "external_services" ADD COLUMN "mode" text DEFAULT 'shared' NOT NULL;--> statement-breakpoint
+ALTER TABLE "external_services" ADD CONSTRAINT "external_services_mode_check" CHECK ("external_services"."mode" in ('shared', 'personal'));

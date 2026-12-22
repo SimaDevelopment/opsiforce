@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { assert, describe, expect, it } from 'vitest';
 import {
   assertModelSelection,
+  catalogOfModels,
   effortValues,
   loadModelCatalog,
   modelCatalogResponse,
@@ -21,20 +22,19 @@ describe('the model catalog the Store UI picks from', () => {
     for (const provider of providers) expect(provider.name.length).toBeGreaterThan(0);
   });
 
-  it('identifies a model by the `provider/model` pair the profile route takes', () => {
+  it('identifies each model once, by the `provider/model` pair the profile route takes', () => {
+    const ids = providers.flatMap((provider) => provider.models.map((model) => model.id));
     for (const provider of providers) {
-      for (const model of provider.models) {
-        expect(model.id.startsWith(`${provider.id}/`)).toBe(true);
-        expect(catalog[provider.id].models?.[model.id.slice(provider.id.length + 1)]).toBeDefined();
-      }
+      for (const model of provider.models) expect(model.id.startsWith(`${provider.id}/`)).toBe(true);
     }
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('offers exactly the efforts the model declares, and none where it declares no reasoning options', () => {
+  it('offers exactly the efforts a declared model declares, and none where it declares no reasoning options', () => {
     for (const provider of providers) {
       for (const model of provider.models) {
-        const entry = catalog[provider.id].models?.[model.id.slice(provider.id.length + 1)] ?? {};
-        expect(model.efforts).toEqual(effortValues(entry));
+        const declared = catalog[provider.id].models?.[model.id.slice(provider.id.length + 1)];
+        if (declared) expect(model.efforts).toEqual(effortValues(declared));
       }
     }
     const withoutEfforts = providers
@@ -65,15 +65,90 @@ describe('the model catalog the Store UI picks from', () => {
       bare: { models: { plain: {} } },
     });
     expect(named).toEqual([
-      { id: 'acme', name: 'Acme', models: [{ id: 'acme/rocket-1', name: 'Rocket One', efforts: [] }] },
-      { id: 'bare', name: 'bare', models: [{ id: 'bare/plain', name: 'plain', efforts: [] }] },
+      { id: 'acme', name: 'Acme', models: [{ id: 'acme/rocket-1', name: 'Rocket One', efforts: [], mode: null }] },
+      { id: 'bare', name: 'bare', models: [{ id: 'bare/plain', name: 'plain', efforts: [], mode: null }] },
     ]);
+  });
+
+  it('offers each mode of a model as its own model, named, with the efforts of the model it runs on and that model named', () => {
+    const offered = modelCatalogResponse({
+      example: {
+        name: 'Example',
+        models: {
+          swift: {
+            name: 'Swift',
+            reasoning_options: [{ type: 'effort', values: ['low', 'high'] }],
+            experimental: { modes: { fast: {}, ultrafast: {} } },
+          },
+        },
+      },
+    });
+    expect(offered[0]?.models).toEqual([
+      { id: 'example/swift', name: 'Swift', efforts: ['low', 'high'], mode: null },
+      {
+        id: 'example/swift-fast',
+        name: 'Swift Fast',
+        efforts: ['low', 'high'],
+        mode: { name: 'Fast', of: 'example/swift' },
+      },
+      {
+        id: 'example/swift-ultrafast',
+        name: 'Swift Ultrafast',
+        efforts: ['low', 'high'],
+        mode: { name: 'Ultrafast', of: 'example/swift' },
+      },
+    ]);
+  });
+
+  it('offers the shipped fast and ultrafast models with the efforts of the model they run on', () => {
+    const offered = providers.flatMap((provider) => provider.models);
+    const efforts = (id: string) => offered.find((model) => model.id === id)?.efforts;
+    expect(offered.filter((model) => model.id.startsWith('openai/gpt-6.2-'))).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'openai/gpt-6.2-sol-fast',
+          name: 'GPT-6.2 Sol Fast',
+          efforts: efforts('openai/gpt-6.2-sol'),
+        }),
+        expect.objectContaining({
+          id: 'openai/gpt-6.2-sol-ultrafast',
+          name: 'GPT-6.2 Sol Ultrafast',
+          efforts: efforts('openai/gpt-6.2-sol'),
+        }),
+        expect.objectContaining({
+          id: 'openai/gpt-6.2-astra-ultrafast',
+          name: 'GPT-6.2 Astra Ultrafast',
+          efforts: efforts('openai/gpt-6.2-astra'),
+        }),
+      ])
+    );
+  });
+
+  it('offers a reachable mode model once, and no mode model the Organization cannot reach', () => {
+    expect(offeredIdsOf(['openai/gpt-6.2-sol', 'openai/gpt-6.2-sol-fast'])).toEqual([
+      'openai/gpt-6.2-sol',
+      'openai/gpt-6.2-sol-fast',
+    ]);
+    expect(offeredIdsOf(['openai/gpt-6.2-sol-ultrafast'])).toEqual(['openai/gpt-6.2-sol-ultrafast']);
+  });
+
+  it('names the model a reachable mode model runs on, even when that model is unreachable', () => {
+    const [offered] = modelCatalogResponse(catalogOfModels(['openai/gpt-6.2-sol-ultrafast'])).flatMap(
+      (provider) => provider.models
+    );
+    expect(offered?.mode).toEqual({ name: 'Ultrafast', of: 'openai/gpt-6.2-sol' });
   });
 
   it('drops a provider that ships no models', () => {
     expect(modelCatalogResponse({ empty: { name: 'Empty' } })).toEqual([]);
   });
 });
+
+function offeredIdsOf(reachable: string[]): string[] {
+  return modelCatalogResponse(catalogOfModels(reachable)).flatMap((provider) =>
+    provider.models.map((model) => model.id)
+  );
+}
 
 function catalogFixture(contents: string): string {
   const path = join(mkdtempSync(join(tmpdir(), 'opsiforce-models-')), 'models.json');

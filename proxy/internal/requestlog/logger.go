@@ -10,11 +10,13 @@ import (
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
-	idleTTL = 5 * time.Minute
+	idleTTL   = 5 * time.Minute
+	busyPause = time.Minute
 )
 
 type Entry struct {
@@ -41,6 +43,11 @@ type Logger struct {
 type task struct {
 	directory string
 	entry     Entry
+}
+
+type pause struct {
+	until time.Time
+	file  os.FileInfo
 }
 
 type cachedDB struct {
@@ -102,6 +109,7 @@ func (l *Logger) run() {
 
 	cache := make(map[string]*cachedDB)
 	lastFailure := make(map[string]string)
+	paused := make(map[string]pause)
 
 	for {
 		select {
@@ -111,7 +119,19 @@ func (l *Logger) run() {
 				return
 			}
 
-			reportFailure(lastFailure, task.directory, l.handleTask(cache, task))
+			path := databasePath(l.rootPath, task.directory)
+			if p, ok := paused[task.directory]; ok && p.holds(path) {
+				continue
+			}
+			delete(paused, task.directory)
+
+			err := l.handleTask(cache, task)
+			if isBusy(err) {
+				if file, statErr := os.Stat(path); statErr == nil {
+					paused[task.directory] = pause{until: time.Now().Add(busyPause), file: file}
+				}
+			}
+			reportFailure(lastFailure, task.directory, err)
 		case <-ticker.C:
 			closeIdle(cache)
 		}
@@ -147,6 +167,15 @@ func (l *Logger) handleTask(cache map[string]*cachedDB, task task) error {
 		return err
 	}
 	return nil
+}
+
+func (p pause) holds(path string) bool {
+	current, err := os.Stat(path)
+	return time.Now().Before(p.until) && err == nil && os.SameFile(p.file, current)
+}
+
+func databasePath(rootPath, directory string) string {
+	return filepath.Join(rootPath, directory, "data", "database.db")
 }
 
 func (c *cachedDB) stillAtPath() bool {
@@ -185,7 +214,7 @@ func getOrOpen(rootPath string, cache map[string]*cachedDB, directory string) (*
 		return existing, nil
 	}
 
-	dbPath := filepath.Join(rootPath, directory, "data", "database.db")
+	dbPath := databasePath(rootPath, directory)
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil, err
 	}
@@ -200,6 +229,7 @@ func getOrOpen(rootPath string, cache map[string]*cachedDB, directory string) (*
 
 	for _, statement := range []string{
 		"PRAGMA busy_timeout = 5000",
+		"PRAGMA auto_vacuum = INCREMENTAL",
 		"PRAGMA journal_mode = TRUNCATE",
 		"PRAGMA synchronous = NORMAL",
 		`CREATE TABLE IF NOT EXISTS app_requests (
@@ -281,6 +311,11 @@ func nullIfEmpty(value string) any {
 	}
 
 	return value
+}
+
+func isBusy(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY
 }
 
 func IsClosed(err error) bool {

@@ -1,5 +1,5 @@
-export type { Field, FieldType, Form, OptionsSource, VisibleWhen } from './fields.ts';
-export type { ServiceManifest } from './manifest.ts';
+export type { Field, FieldType, Form, OptionsSource, UserSelection, VisibleWhen } from './fields.ts';
+export type { ServiceManifest, ServiceMode } from './manifest.ts';
 export { formValuesSchema, secretStandIn, visibleFieldKeys } from './form-values.ts';
 export {
   isTargetField,

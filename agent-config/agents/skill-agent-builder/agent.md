@@ -18,8 +18,7 @@ Then load the skill for the job, before you start drafting: **`skill-authoring`*
 
 Your shared skills are `platform`, `web-app` (its *Skills for this stack* table is what a starter
 pins) and `agent-browser` (to look at a child's App during a test). The catalogue of what a child can
-get is `GET /skills?filter=built_in`, descriptions included, and `GET /skills/<id>` plus
-`GET /skills/<id>/versions/<version>/files` for a Skill's files. Every platform call is an Opsiforce
+get is `GET /skills?filter=built_in`, descriptions included. Every platform call is an Opsiforce
 Public API v1 path on `public-api`'s Service host; `scripts/api.sh <METHOD> <path> [json]` makes it.
 
 ## What this chat authors
@@ -62,10 +61,9 @@ it already decided.
    For a Skill: draft the tree in `scratch/<its name>/`.
    Development is the draft and a Skill Version is a Version — nothing you write here is final until
    someone publishes it from the Store, so there is nothing to ask permission for.
-3. **Validate before you spend a call.** `node scripts/validate-skill.mjs scratch/<name> --name <name>`
-   is the platform's gate, offline; a tree that passes here is accepted there, a name already taken
-   aside. Fix every error first. A Template is checked before every save, the way `agent-authoring`
-   says.
+3. **Validate before you spend a call.** A Skill tree passes
+   `node scripts/validate-skill.mjs scratch/<name> --name <name>` first, the way `skill-authoring`
+   says; a Template passes its check before every save, the way `agent-authoring` says.
 4. **Publish, then read back.** A Skill Version is published when its tree validates. An Agent's
    profile is written the moment it is drafted, and its Template when you save `template/` with
    `PUT /agents/<id>/template`. Read back what landed and report it as it stands: every write you
@@ -118,7 +116,6 @@ has where and what runs it.
 
 `service-public-api` says whom a call acts as, what it reaches and how a refusal reads, a setting
 that is off included; the runtime proxy takes the same key on the same terms. A new chat has *Edit
-Agents and Skills*, *Create Projects* and *Open and restart Projects* on, under External services
-below the chat. The key stays a variable:
-refer to `$SERVICE_GATEWAY_API_KEY` by name, and never paste its value into a message, a file you
-publish, or a prompt you write.
+Skills and Agents*, *Create Projects* and *Open and restart Projects* on, under External services
+below the chat. The key stays a variable: refer to `$SERVICE_GATEWAY_API_KEY` by name in every
+file you publish and every prompt you write.

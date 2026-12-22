@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { CacheHint, LLM } from "../../src/index.js"
+import { AI, ai, CacheHint } from "../../src/effect.js"
 import { compileRequest } from "../../src/route/client.js"
 import { DigitalOcean } from "../../src/providers/digitalocean.js"
 import { it } from "../lib/effect.js"
 import { fixedResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
-import { LLMClient } from "../../src/route.js"
 
 describe("DigitalOcean", () => {
   test("preserves package entrypoint headers and body overrides", () => {
@@ -15,9 +14,8 @@ describe("DigitalOcean", () => {
       headers: { "X-Test": "fixture" },
       body: { temperature: 0 },
     })
-    expect(model.route.defaults?.http).toMatchObject({
-      headers: { "X-Test": "fixture" },
-      body: { temperature: 0 },
+    expect(model.options).toMatchObject({
+      http: { headers: { "X-Test": "fixture" }, body: { temperature: 0 } },
     })
   })
 
@@ -32,7 +30,7 @@ describe("DigitalOcean", () => {
       })
       expect(model.route.endpoint.baseURL).toBe("https://inference.do-ai.run/v1")
 
-      const prepared = yield* compileRequest(LLM.request({ model, prompt: "Say hello.", cache: "none" }))
+      const prepared = yield* compileRequest(ai.request({ model, prompt: "Say hello.", cache: "none" }))
 
       expect(prepared.route).toBe("digitalocean")
       expect(prepared.body).toMatchObject({
@@ -46,10 +44,10 @@ describe("DigitalOcean", () => {
   it.effect("lowers the native cache policy to DigitalOcean cache_control markers", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model: DigitalOcean.configure({ apiKey: "test-key" }).model("anthropic-claude-fable-5.1"),
           system: [
-            { type: "text", text: "Base agent", cache: new CacheHint({ type: "ephemeral", ttlSeconds: 3_600 }) },
+            { type: "text", text: "Base agent", cache: new CacheHint({ type: "ephemeral", ttl: "1h" }) },
             { type: "text", text: "Project instructions" },
           ],
           tools: [{ name: "lookup", description: "Lookup", inputSchema: { type: "object", properties: {} } }],
@@ -80,7 +78,7 @@ describe("DigitalOcean", () => {
   it.effect("parses DigitalOcean cache usage fields into AI.Usage", () =>
     Effect.gen(function* () {
       const model = DigitalOcean.configure({ apiKey: "test-key" }).model("anthropic-claude-fable-5.1")
-      const response = yield* LLMClient.generate(LLM.request({ model, prompt: "Say OK" })).pipe(
+      const response = yield* AI.generate(ai.request({ model, prompt: "Say OK" })).pipe(
         Effect.provide(
           fixedResponse(
             sseEvents(

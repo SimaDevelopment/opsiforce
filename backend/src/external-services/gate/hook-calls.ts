@@ -5,15 +5,15 @@ import type { RegisteredService } from '../registry/service-registry';
 import { checkServiceAnswer } from './answer-checks';
 import { GateRefusal } from './gate-refusals';
 import { answeredProblem, dispatchedOrRefused, openedOrRefused, platformFailed } from './service-answers';
-import { ServiceDispatcher, type PlatformCallTarget } from './service-dispatcher';
+import { ServiceDispatcher, type PlatformCallFor } from './service-dispatcher';
 
-export type HookName = 'onServiceConfigurationSaved' | 'onProjectConfigurationSaved';
+export type HookName = 'onServiceConfigurationSaved' | 'onProjectConfigurationSaved' | 'onUserConfigurationSaved';
 
 export interface HookCall {
   service: RegisteredService;
   hook: HookName;
   deliver: () => DeliveredHook;
-  for?: PlatformCallTarget;
+  for?: PlatformCallFor;
 }
 
 export interface HookFailure {

@@ -237,6 +237,13 @@ func (s *Server) handleAgent(w http.ResponseWriter, r *http.Request) {
 		defer release()
 	}
 
+	if isPromptRequest(r, upstreamPath) {
+		if err := stampPromptSender(w, r); err != nil {
+			writeJSONStatus(w, http.StatusRequestEntityTooLarge, []byte(promptTooLargeResponse))
+			return
+		}
+	}
+
 	s.serveReverseProxy(w, r, projectID, targetURL, reverseProxyOptions{stripUserIdentity: true})
 }
 
@@ -401,7 +408,7 @@ func (s *Server) handleSubdomain(w http.ResponseWriter, r *http.Request, surface
 		return
 	}
 
-	ensured, err := s.resolve(r.Context(), projectID, surface, r.Header, "")
+	ensured, err := s.resolve(r.Context(), projectID, surface, r.Header, authSignature(r.Header))
 	if err != nil {
 		s.writeEnsureError(w, r, err)
 		return
@@ -456,7 +463,7 @@ func (s *Server) resolveApp(ctx context.Context, host string, headers http.Heade
 		return s.backend.EnsureApp(ctx, host, headers)
 	}
 
-	cacheKey := fmt.Sprintf("%s|%s", host, backend.SurfaceApp)
+	cacheKey := fmt.Sprintf("%s|%s|%s", host, backend.SurfaceApp, authSignature(headers))
 
 	return s.cache.GetOrLoad(ctx, cacheKey, s.cacheTTL, func(ctx context.Context) (backend.EnsureResponse, error) {
 		return s.backend.EnsureApp(ctx, host, headers)

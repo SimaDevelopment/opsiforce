@@ -6,6 +6,8 @@ export interface SignInProviderConnection {
   scope: string;
   requiredClaim?: RequiredClaim;
   groupsClaim?: string;
+  authorizationParams: Record<string, string>;
+  sessionLifetimeDays: number;
 }
 
 export interface RequiredClaim {
@@ -22,6 +24,8 @@ export interface SignInProviderView {
   requiredClaimName: string | null;
   requiredClaimValues: string[];
   groupsClaim: string | null;
+  authorizationParams: Record<string, string>;
+  sessionLifetimeDays: number;
   redirectUri: string;
   environmentCount: number;
   createdAt: Date;
@@ -42,4 +46,6 @@ export interface SaveSignInProviderDto {
   requiredClaimName?: string | null;
   requiredClaimValues?: string[];
   groupsClaim?: string | null;
+  authorizationParams?: Record<string, string>;
+  sessionLifetimeDays?: number;
 }

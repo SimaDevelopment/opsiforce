@@ -8,7 +8,8 @@ import type { BifrostProviderSummary } from '../bifrost/bifrost.types';
 import { BASE_FORMATS, BASE_FORMAT_IDS } from './base-formats';
 import { servedModelsOf } from './bifrost-provider-shape';
 import { isHelmPlaceholder } from './key-model-formats';
-import { ModelProvidersService, baseFormatOf } from './model-provider.service';
+import { ModelProvidersService } from './model-provider.service';
+import { baseFormatOf } from './provider-rows';
 
 const EVERY_MODEL = ['*'];
 

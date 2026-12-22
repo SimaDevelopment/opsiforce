@@ -3,9 +3,9 @@ import { and, asc, eq, isNotNull, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../../db';
 import { errorMessage } from '../../common/error-message';
-import { externalServices, projectEnvironments, projects } from '../../../db/schema';
+import { externalServices, projectEnvironments, projects, type ExternalServiceModeValue } from '../../../db/schema';
 import { TEST_PROJECT_KIND } from '../../project/project.types';
-import { PublishedServiceFilesReader, Sdk1ServiceFiles, UnservableServiceFiles } from './published-service-files';
+import { PublishedServiceFilesReader, UnservableServiceFiles } from './published-service-files';
 import type { RegisteredService } from './service-registry';
 
 export type ServiceLane = 'default' | 'development';
@@ -15,6 +15,7 @@ export interface ServiceHome {
   environmentId: string;
   projectEnvironmentId: string;
   disabled: boolean;
+  recordsPaused: boolean;
   sdkVersion: string | null;
   lane: ServiceLane;
 }
@@ -30,8 +31,7 @@ export class UnservableCustomService extends Error {
   constructor(
     readonly slug: string,
     reason: string,
-    readonly disabled: boolean,
-    readonly builtOnSdk1: boolean
+    readonly disabled: boolean
   ) {
     super(reason);
   }
@@ -54,24 +54,28 @@ const publishedColumns = {
   id: externalServices.id,
   tenantId: externalServices.tenantId,
   slug: externalServices.slug,
+  mode: externalServices.mode,
   builderChatId: externalServices.builderChatId,
   environmentId: externalServices.defaultEnvironmentId,
   defaultEnvironmentId: externalServices.defaultEnvironmentId,
   projectEnvironmentId: projectEnvironments.id,
   directory: projectEnvironments.directory,
   disabled: projects.disabled,
+  recordsPaused: externalServices.recordsPaused,
 };
 
 type HomeRow = {
   id: string;
   tenantId: string | null;
   slug: string;
+  mode: ExternalServiceModeValue;
   builderChatId: string | null;
   environmentId: string | null;
   defaultEnvironmentId: string | null;
   projectEnvironmentId: string;
   directory: string;
   disabled: boolean;
+  recordsPaused: boolean;
 };
 
 function isCallersEnvironment(row: HomeRow, lane: ServiceLane): boolean {
@@ -198,7 +202,7 @@ export class CustomServiceCatalog {
       read = await this.files.read(row.directory);
     } catch (error) {
       if (error instanceof UnservableServiceFiles) {
-        throw new UnservableCustomService(row.slug, error.message, row.disabled, error instanceof Sdk1ServiceFiles);
+        throw new UnservableCustomService(row.slug, error.message, row.disabled);
       }
       throw error;
     }
@@ -207,6 +211,7 @@ export class CustomServiceCatalog {
       id: row.id,
       slug: row.slug,
       origin: 'custom',
+      mode: row.mode,
       tenantId: row.tenantId,
       manifest: files.manifest,
       manifestHash: files.manifestHash,
@@ -218,6 +223,7 @@ export class CustomServiceCatalog {
         environmentId: row.environmentId ?? '',
         projectEnvironmentId: row.projectEnvironmentId,
         disabled: row.disabled,
+        recordsPaused: row.recordsPaused,
         sdkVersion: files.sdkVersion,
         lane,
       },

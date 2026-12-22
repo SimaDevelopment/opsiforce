@@ -152,7 +152,6 @@ export interface PublishReview {
   impact: ConfigurationImpact | null;
   testReport: TestReport;
   serviceConfiguration: ServiceConfigurationReview | null;
-  builtOnSdk1: boolean;
   testWarnings: TestWarning[];
   publishNote: string | null;
   formChanges: FormChanges | null;

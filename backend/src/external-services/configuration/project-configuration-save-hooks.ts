@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { GateCallers, type GateCaller } from '../gate/gate-caller';
 import { HookCalls, type HookFailure, type HookOutcome } from '../gate/hook-calls';
-import { platformCallTargetOf } from '../gate/service-dispatcher';
+import { askedBy, platformCallTargetOf } from '../gate/service-dispatcher';
 import type { RegisteredService } from '../registry/service-registry';
 import { ConfigurationDelivery } from './configuration-delivery';
 import type { ConfigurationValues } from './configuration-values';
@@ -37,19 +37,20 @@ export class ProjectConfigurationSaveHooks {
   async saved(
     service: RegisteredService,
     projectEnvironmentId: string,
-    change: ProjectConfigurationChange
+    change: ProjectConfigurationChange,
+    savedBy: string | null = null
   ): Promise<HookFailure | null> {
     const configId = await this.store.rowIdOf(service, projectEnvironmentId);
     if (!configId) return null;
     const caller = await this.callers.ofProjectEnvironment(projectEnvironmentId);
     if (!caller) return null;
-    const pending = await this.pending.of({ projectConfigId: configId });
+    const pending = await this.pending.of({ level: 'project', configId });
     const previous = pending
       ? applied(pending.previous && projectConfigurationFromStored(service, pending.previous))
       : applied(change.previous);
-    const outcome = await this.send(service, caller, previous, stored(change.current));
+    const outcome = await this.send(service, caller, previous, stored(change.current), savedBy);
     return this.pending.settle(
-      { projectConfigId: configId },
+      { level: 'project', configId },
       outcome,
       previous,
       projectPlaceOf(service, projectEnvironmentId)
@@ -74,25 +75,26 @@ export class ProjectConfigurationSaveHooks {
 
   async discard(service: RegisteredService, projectEnvironmentId: string): Promise<void> {
     const configId = await this.store.rowIdOf(service, projectEnvironmentId);
-    if (configId) await this.pending.clear({ projectConfigId: configId });
+    if (configId) await this.pending.clear({ level: 'project', configId });
   }
 
   async failureOf(service: RegisteredService, projectEnvironmentId: string): Promise<HookFailure | null> {
     const configId = await this.store.rowIdOf(service, projectEnvironmentId);
-    return configId ? ((await this.pending.of({ projectConfigId: configId }))?.failure ?? null) : null;
+    return configId ? ((await this.pending.of({ level: 'project', configId }))?.failure ?? null) : null;
   }
 
   private send(
     service: RegisteredService,
     caller: GateCaller,
     previous: ConfigurationValues | null,
-    current: ConfigurationValues | null
+    current: ConfigurationValues | null,
+    savedBy: string | null = null
   ): Promise<HookOutcome> {
     const projectEnvironmentId = caller.projectEnvironmentId;
     return this.hooks.call({
       service,
       hook: HOOK,
-      for: platformCallTargetOf(caller),
+      for: { ...platformCallTargetOf(caller), ...askedBy(savedBy) },
       deliver: () => this.delivery.forProjectHook({ service, projectEnvironmentId, previous, current }),
     });
   }

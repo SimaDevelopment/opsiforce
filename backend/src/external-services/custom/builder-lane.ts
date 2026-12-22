@@ -1,14 +1,17 @@
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
+import type { ServiceMode } from '@opsiforce/external-service-sdk';
 import { ConfigService } from '@nestjs/config';
 import { and, asc, eq } from 'drizzle-orm';
 import { db } from '../../../db';
 import { externalServices, projectEnvironments, projects } from '../../../db/schema';
 import { GatewayKeyService } from '../../gateway/gateway-key.service';
+import { SecretSealer } from '../../sealing/secret-sealer';
 import { ProjectService } from '../../project/project.service';
 import { TEST_PROJECT_KIND } from '../../project/project.types';
-import { masked, type ConfigurationValues } from '../configuration/configuration-values';
+import { callersAccountLabels, masked, type ConfigurationValues } from '../configuration/configuration-values';
 import { ConfigurationSaves } from '../configuration/configuration-saves';
+import { developmentTesterOf } from '../configuration/development-testers';
 import type { RevealedSecret } from '../configuration/generated-values';
 import { ProjectConfigurationStore, type ProjectConfiguration } from '../configuration/project-configuration.store';
 import type { ProjectFormCallTarget } from '../configuration/project-service-views';
@@ -31,6 +34,7 @@ export interface BuilderChat {
   tenantId: string;
   chatId: string;
   createdBy: string | null;
+  mode: ServiceMode;
   published: boolean;
   disabled: boolean;
 }
@@ -49,11 +53,13 @@ export interface BuilderLaneView {
     id: string;
     slug: string;
     name: string;
+    mode: ServiceMode;
     published: boolean;
     disabled: boolean;
     serviceHost: string | null;
   };
   development: {
+    tester: { name: string } | null;
     webhookUrl: string | null;
     configurationLink: string;
     servable: boolean;
@@ -85,7 +91,8 @@ export class BuilderLane {
     private readonly callers: GateCallers,
     private readonly store: ExternalServiceStore,
     private readonly projectService: ProjectService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly sealer: SecretSealer
   ) {
     this.storageMountPath = config.getOrThrow<string>('storageMountPath');
   }
@@ -98,6 +105,7 @@ export class BuilderLane {
         serviceId: externalServices.id,
         slug: externalServices.slug,
         tenantId: externalServices.tenantId,
+        mode: externalServices.mode,
         defaultEnvironmentId: externalServices.defaultEnvironmentId,
         chatId: projects.id,
         title: projects.title,
@@ -122,6 +130,7 @@ export class BuilderLane {
       tenantId: row.tenantId,
       chatId: row.chatId,
       createdBy: row.createdBy,
+      mode: row.mode,
       published: row.defaultEnvironmentId !== null,
       disabled: row.disabled,
     };
@@ -137,16 +146,19 @@ export class BuilderLane {
       }));
     const stored = development.service ? await this.serviceConfigurations.storedEnvironments(development.service) : [];
     const testProject = await this.testProjectOf(chat);
+    const tester = chat.mode === 'personal' ? await developmentTesterOf(chat.serviceId) : null;
     return {
       service: {
         id: chat.serviceId,
         slug: chat.slug,
         name: chat.name,
+        mode: chat.mode,
         published: chat.published,
         disabled: chat.disabled,
         serviceHost: this.serviceHostOf(chat.slug),
       },
       development: {
+        tester: tester && { name: tester.name },
         webhookUrl: serviceWebhookUrl(this.config, {
           id: chat.serviceId,
           slug: chat.slug,
@@ -159,7 +171,13 @@ export class BuilderLane {
         serviceConfiguration: {
           saved: stored.includes('development'),
           values:
-            read && development.service ? masked(development.service.manifest.serviceForm ?? [], read.values) : {},
+            read && development.service
+              ? masked(
+                  development.service.manifest.serviceForm ?? [],
+                  read.values,
+                  callersAccountLabels(this.sealer, development.service)
+                )
+              : {},
           missing: read ? read.missing : [],
         },
       },
@@ -219,8 +237,11 @@ export class BuilderLane {
 
   async saveConfiguration(chat: BuilderChat, values: unknown): Promise<SavedTestProjectConfigurationView> {
     const { testProject, development } = await this.testLane(chat);
-    const saved = await this.saves.project(development, testProject.projectEnvironmentId, () =>
-      this.projectConfigurationStore.saveAndReport(development, testProject.projectEnvironmentId, values)
+    const saved = await this.saves.project(
+      development,
+      testProject.projectEnvironmentId,
+      () => this.projectConfigurationStore.saveAndReport(development, testProject.projectEnvironmentId, values),
+      null
     );
     return { ...this.configurationView(development, saved.current), revealed: saved.revealed };
   }
@@ -240,7 +261,7 @@ export class BuilderLane {
       projectTitle: caller.projectTitle,
       projectEnvironmentId: caller.projectEnvironmentId,
       environment: caller.environment,
-      userId: null,
+      userId: development.mode === 'personal' ? ((await developmentTesterOf(development.id))?.userId ?? null) : null,
     };
   }
 

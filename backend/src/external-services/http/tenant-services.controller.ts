@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   NotFoundException,
@@ -10,15 +11,18 @@ import {
   Query,
   Req,
   Res,
+  UnauthorizedException,
   UseFilters,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { RequireAnyPermission, RequirePermission } from '../../permission/permission.guard';
 import { getGroupsHeader, hasPermission } from '../../permission/permission.utils';
 import { CurrentTenant, type TenantContext } from '../../tenant/tenant.decorator';
+import { CurrentUser, type UserContext } from '../../user/user.decorator';
 import { parseCallLogQuery, ServiceCallLog, type CallLogPage } from '../calls/service-call-log';
 import { parseServiceCopy } from '../calls/service-records-file';
 import { InvalidConfigurationFilter } from '../configuration/invalid-configuration.error';
+import { userIdOf } from '../configuration/user-ids';
 import {
   ServiceViews,
   type CustomServiceView,
@@ -32,12 +36,18 @@ import { customServiceSummaryOf, type CustomServiceSummary } from '../custom/cus
 import { FormCalls, formCallRouteOf } from '../gate/form-calls';
 import { sendGateAnswer } from '../gate/service-answers';
 import type { ServiceLane } from '../registry/custom-service-catalog';
+import { returnAddress } from '../oauth/oauth-callback';
+import { OAuthConnections, type OAuthStart } from '../oauth/oauth-connections';
 import { ServiceRegistry } from '../registry/service-registry';
 import { parseUsageMonth, ServiceUsage, type ServiceUsageView } from '../usage/service-usage';
 
 export type TenantServiceEntry = TenantServiceView | CustomServiceSummary;
 
-function managesCustomServices(req: FastifyRequest): boolean {
+function serviceReturn(id: string): string {
+  return `/store/external-services/${encodeURIComponent(id)}`;
+}
+
+export function managesCustomServices(req: FastifyRequest): boolean {
   return hasPermission(getGroupsHeader(req), 'can_manage_tenant_external_services');
 }
 
@@ -51,7 +61,8 @@ export class TenantServicesController {
     private readonly registry: ServiceRegistry,
     private readonly callLog: ServiceCallLog,
     private readonly usage: ServiceUsage,
-    private readonly formCalls: FormCalls
+    private readonly formCalls: FormCalls,
+    private readonly oauth: OAuthConnections
   ) {}
 
   @Get()
@@ -87,23 +98,25 @@ export class TenantServicesController {
 
   @Put(':id/configuration')
   @RequirePermission('can_manage_tenant_external_services')
-  saveServiceConfiguration(
+  async saveServiceConfiguration(
     @Param('id') id: string,
     @Body() body: { values?: unknown } | undefined,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<SavedCustomServiceView> {
-    return this.views.saveCustomServiceConfiguration(tenant.tenantId, id, body?.values);
+    return this.views.saveCustomServiceConfiguration(tenant.tenantId, id, body?.values, await userIdOf(user.userId));
   }
 
   @Post(':id/configuration/rotate')
   @HttpCode(200)
   @RequirePermission('can_manage_tenant_external_services')
-  rotateServiceConfiguration(
+  async rotateServiceConfiguration(
     @Param('id') id: string,
     @Body() body: unknown,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<SavedCustomServiceView> {
-    return this.views.rotateCustomServiceConfiguration(tenant.tenantId, id, body);
+    return this.views.rotateCustomServiceConfiguration(tenant.tenantId, id, body, await userIdOf(user.userId));
   }
 
   @Post(':id/configuration/hook/retry')
@@ -134,23 +147,25 @@ export class TenantServicesController {
 
   @Put(':id/development/configuration')
   @RequirePermission('can_manage_tenant_external_services')
-  saveDevelopmentConfiguration(
+  async saveDevelopmentConfiguration(
     @Param('id') id: string,
     @Body() body: { values?: unknown } | undefined,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<DevelopmentServiceView> {
-    return this.views.saveDevelopmentConfiguration(tenant.tenantId, id, body?.values);
+    return this.views.saveDevelopmentConfiguration(tenant.tenantId, id, body?.values, await userIdOf(user.userId));
   }
 
   @Post(':id/development/configuration/rotate')
   @HttpCode(200)
   @RequirePermission('can_manage_tenant_external_services')
-  rotateDevelopmentConfiguration(
+  async rotateDevelopmentConfiguration(
     @Param('id') id: string,
     @Body() body: unknown,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<DevelopmentServiceView> {
-    return this.views.rotateDevelopmentConfiguration(tenant.tenantId, id, body);
+    return this.views.rotateDevelopmentConfiguration(tenant.tenantId, id, body, await userIdOf(user.userId));
   }
 
   @Post(':id/development/configuration/hook/retry')
@@ -176,11 +191,77 @@ export class TenantServicesController {
   @Post(':id/development/configuration/copy-from-production')
   @HttpCode(200)
   @RequirePermission('can_manage_tenant_external_services')
-  copyProductionToDevelopment(
+  async copyProductionToDevelopment(
     @Param('id') id: string,
-    @CurrentTenant() tenant: TenantContext
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
   ): Promise<DevelopmentServiceView> {
-    return this.views.copyProductionToDevelopment(tenant.tenantId, id);
+    return this.views.copyProductionToDevelopment(tenant.tenantId, id, await userIdOf(user.userId));
+  }
+
+  @Post(':id/configuration/oauth/:field/start')
+  @HttpCode(200)
+  @RequirePermission('can_manage_tenant_external_services')
+  async startServiceConnection(
+    @Param('id') id: string,
+    @Param('field') field: string,
+    @Body() body: { returnTo?: unknown } | undefined,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ): Promise<OAuthStart> {
+    return this.oauth.start(
+      await this.views.customOAuthTarget(tenant.tenantId, id),
+      field,
+      await this.signedIn(user),
+      returnAddress(body?.returnTo, serviceReturn(id))
+    );
+  }
+
+  @Delete(':id/configuration/oauth/:field')
+  @RequirePermission('can_manage_tenant_external_services')
+  async forgetServiceConnection(
+    @Param('id') id: string,
+    @Param('field') field: string,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext,
+    @Req() req: FastifyRequest
+  ): Promise<TenantServiceView | CustomServiceView | UncallableCustomServiceView> {
+    await this.oauth.forget(await this.views.customOAuthTarget(tenant.tenantId, id), field, await this.signedIn(user));
+    return this.views.tenantView(tenant.tenantId, id, managesCustomServices(req));
+  }
+
+  @Post(':id/development/configuration/oauth/:field/start')
+  @HttpCode(200)
+  @RequirePermission('can_manage_tenant_external_services')
+  async startDevelopmentConnection(
+    @Param('id') id: string,
+    @Param('field') field: string,
+    @Body() body: { returnTo?: unknown } | undefined,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ): Promise<OAuthStart> {
+    return this.oauth.start(
+      await this.views.developmentOAuthTarget(tenant.tenantId, id),
+      field,
+      await this.signedIn(user),
+      returnAddress(body?.returnTo, serviceReturn(id))
+    );
+  }
+
+  @Delete(':id/development/configuration/oauth/:field')
+  @RequirePermission('can_manage_tenant_external_services')
+  async forgetDevelopmentConnection(
+    @Param('id') id: string,
+    @Param('field') field: string,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ): Promise<DevelopmentServiceView> {
+    await this.oauth.forget(
+      await this.views.developmentOAuthTarget(tenant.tenantId, id),
+      field,
+      await this.signedIn(user)
+    );
+    return this.views.developmentView(tenant.tenantId, id);
   }
 
   @Post(':id/development/:route/:name')
@@ -191,9 +272,10 @@ export class TenantServicesController {
     @Param('name') name: string,
     @Body() body: unknown,
     @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext,
     @Res() reply: FastifyReply
   ): Promise<void> {
-    await this.sendServiceFormCall(reply, { id, route, name, body, tenant, lane: 'development' });
+    await this.sendServiceFormCall(reply, { id, route, name, body, tenant, user, lane: 'development' });
   }
 
   @Post(':id/:route/:name')
@@ -204,9 +286,16 @@ export class TenantServicesController {
     @Param('name') name: string,
     @Body() body: unknown,
     @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext,
     @Res() reply: FastifyReply
   ): Promise<void> {
-    await this.sendServiceFormCall(reply, { id, route, name, body, tenant, lane: 'default' });
+    await this.sendServiceFormCall(reply, { id, route, name, body, tenant, user, lane: 'default' });
+  }
+
+  private async signedIn(user: UserContext): Promise<string> {
+    const userId = await userIdOf(user.userId);
+    if (!userId) throw new UnauthorizedException('No signed-in person');
+    return userId;
   }
 
   private async sendServiceFormCall(
@@ -217,6 +306,7 @@ export class TenantServicesController {
       name: string;
       body: unknown;
       tenant: TenantContext;
+      user: UserContext;
       lane: ServiceLane;
     }
   ): Promise<void> {
@@ -231,6 +321,7 @@ export class TenantServicesController {
         name: call.name,
         body: call.body,
         lane: call.lane,
+        askedBy: await userIdOf(call.user.userId),
       })
     );
   }

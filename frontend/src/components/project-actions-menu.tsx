@@ -1,24 +1,26 @@
-import { For, Show, createMemo, createSignal, type JSX } from 'solid-js';
+import { Show, createSignal, type JSX } from 'solid-js';
 import { createMutation, useQueryClient } from '@tanstack/solid-query';
 import { toast } from '~/lib/toast';
 import { usePermissions } from '~/api/permissions';
 import { api, type Project } from '~/api/client';
-import { limitRefusalMessage } from '~/api/limits';
+import { createRefusalMessage, limitRefusalMessage } from '~/api/limits';
 import { startProjectExport, type ExportJob } from '~/api/export';
 import { startProjectDuplicate } from '~/api/duplicate';
 import { useJobDock } from '~/components/project/jobs/job-dock-context';
 import { useRestartProjectEnvironment } from '~/api/environments';
-import { PUBLIC_LABEL, useMoveProject, useWorkspaces } from '~/api/workspaces';
-import { projectMoveBlockReason } from '~/lib/project-move';
+import { scheduleKeys } from '~/api/schedules';
+import { formatDate, formatDateTime } from '~/lib/format-date';
 import { projectTitleOf } from '~/lib/project-title';
+import { copyProjectLink, useProjectLinkAudience } from '~/lib/project-link';
+import { useWorkspace } from '~/api/workspaces';
 import {
   ArrowRightLeft,
   Ban,
+  Calendar,
   ChevronRight,
   CirclePlay,
   Copy,
-  FolderKanban,
-  Globe,
+  Link2,
   Package,
   Pencil,
   RotateCcw,
@@ -34,12 +36,9 @@ import {
 import { ActionsMenu, ActionsMenuItem } from './actions-menu';
 import { ProjectSettings } from './project-settings';
 import { ConfirmDialog } from './ui/confirm-dialog';
+import { CreationFact, CreatorLabel } from './project/creation-fact';
+import { ProjectMoveConfirm, ProjectMoveTargets, useProjectMove } from './project/project-move';
 import { CLEANUP_STEPS } from '~/lib/inactivity-cleanup';
-
-interface PendingMove {
-  toWorkspaceId: string | null;
-  toName: string;
-}
 
 export function ProjectActionsMenu(props: {
   projectId: string;
@@ -66,71 +65,44 @@ export function ProjectActionsMenu(props: {
     hasPermission('can_manage_project_timeout_settings') ||
     hasPermission('can_manage_project_logging_settings') ||
     hasPermission('can_manage_project_pod_settings') ||
+    (hasPermission('can_manage_project_model_providers') && kind() === null) ||
     CLEANUP_STEPS.some((step) => hasPermission(step.permission));
   const canDisable = () => hasPermission('can_disable_project');
   const canRestart = () => hasPermission('can_restart_project');
   const canDuplicate = () => hasPermission('can_duplicate_project');
   const canDelete = () => hasPermission('can_delete_project');
   const canExport = () => hasPermission('can_export_project');
-  const canManageWorkspaces = () => hasPermission('can_manage_workspaces');
   const isDisabled = () => props.status === 'disabled';
 
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [confirmAction, setConfirmAction] = createSignal<
     'delete' | 'duplicate' | 'export' | 'disable' | 'restart' | null
   >(null);
-  const [pendingMove, setPendingMove] = createSignal<PendingMove | null>(null);
 
-  const workspaces = useWorkspaces();
-  const move = useMoveProject();
-
-  const moveTargets = createMemo(() => (workspaces.data ?? []).filter((w) => w.id !== props.workspaceId));
-
-  const currentWorkspaceName = createMemo(() => {
-    if (props.workspaceId === null) return PUBLIC_LABEL;
-    return (workspaces.data ?? []).find((w) => w.id === props.workspaceId)?.name ?? 'workspace';
-  });
+  const move = useProjectMove(props);
 
   const kind = () => props.project?.kind;
   const kindKnown = () => kind() !== undefined;
   const isBuilderChat = () =>
     kind() === 'skill_builder_chat' || kind() === 'agent_builder_chat' || kind() === 'external_service_builder_chat';
-  const showMove = () =>
-    kind() === null && (moveTargets().length > 0 || (canManageWorkspaces() && props.workspaceId !== null));
   const showDuplicate = () => canDuplicate() && kind() === null;
   const showExport = () => canExport() && kind() === null;
 
   const projectTitle = () => projectTitleOf(props.project);
 
-  const requestMove = (move: PendingMove) => {
-    const blockReason = projectMoveBlockReason({
-      workspaces: workspaces.data ?? [],
-      fromWorkspaceId: props.workspaceId,
-      toWorkspaceId: move.toWorkspaceId,
-    });
-    if (blockReason) {
-      toast.error(blockReason);
-      return;
-    }
-    setPendingMove(move);
-  };
+  const audience = useProjectLinkAudience(useWorkspace(() => props.workspaceId));
 
-  const confirmMove = () => {
-    const target = pendingMove();
-    if (!target) return;
-    move.mutate({
-      projectId: props.projectId,
-      fromWorkspaceId: props.workspaceId,
-      toWorkspaceId: target.toWorkspaceId,
-      fromName: currentWorkspaceName(),
-      toName: target.toName,
-    });
+  const copyLink = async () => {
+    if (await copyProjectLink(props.projectId, props.activeEnvironmentId)) {
+      toast.success('Project link copied', { description: audience() });
+    }
   };
 
   const deleteProject = createMutation(() => ({
     mutationFn: () => api.delete<void>(`/projects/${props.projectId}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['projects'] });
+      qc.invalidateQueries({ queryKey: scheduleKeys.all });
       props.onDeleted?.();
     },
   }));
@@ -141,7 +113,7 @@ export function ProjectActionsMenu(props: {
       qc.invalidateQueries({ queryKey: ['projects'] });
       jobDock.trackDuplicate({ projectId: p.id, title: p.title?.trim() || projectTitle() });
     },
-    onError: (err) => toast.error(limitRefusalMessage(err, 'Failed to duplicate project')),
+    onError: (err) => toast.error(createRefusalMessage(err, 'Failed to duplicate project')),
   }));
 
   const exportProject = createMutation(() => ({
@@ -194,6 +166,11 @@ export function ProjectActionsMenu(props: {
             Rename
           </ActionsMenuItem>
         </Show>
+        <Show when={kind() === null}>
+          <ActionsMenuItem icon={Link2} onSelect={() => void copyLink()}>
+            Copy project link
+          </ActionsMenuItem>
+        </Show>
         <Show when={showDuplicate()}>
           <ActionsMenuItem icon={Copy} onSelect={() => setConfirmAction('duplicate')}>
             Duplicate
@@ -234,7 +211,7 @@ export function ProjectActionsMenu(props: {
             Settings
           </ActionsMenuItem>
         </Show>
-        <Show when={showMove()}>
+        <Show when={move.available()}>
           <DropdownMenuSeparator />
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
@@ -243,27 +220,7 @@ export function ProjectActionsMenu(props: {
               <ChevronRight class="ml-auto w-3.5 h-3.5 text-muted-foreground" />
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
-              <For each={moveTargets()}>
-                {(ws) => (
-                  <ActionsMenuItem
-                    icon={FolderKanban}
-                    onSelect={() => requestMove({ toWorkspaceId: ws.id, toName: ws.name })}
-                  >
-                    {ws.name}
-                  </ActionsMenuItem>
-                )}
-              </For>
-              <Show when={canManageWorkspaces() && props.workspaceId !== null}>
-                <Show when={moveTargets().length > 0}>
-                  <DropdownMenuSeparator />
-                </Show>
-                <ActionsMenuItem
-                  icon={Globe}
-                  onSelect={() => requestMove({ toWorkspaceId: null, toName: PUBLIC_LABEL })}
-                >
-                  {PUBLIC_LABEL}
-                </ActionsMenuItem>
-              </Show>
+              <ProjectMoveTargets move={move} />
             </DropdownMenuSubContent>
           </DropdownMenuSub>
         </Show>
@@ -273,6 +230,7 @@ export function ProjectActionsMenu(props: {
             Delete
           </ActionsMenuItem>
         </Show>
+        <Show when={kind() === null && props.project}>{(project) => <ProjectCreator project={project()} />}</Show>
       </ActionsMenu>
 
       <Show when={!props.onSettings}>
@@ -284,18 +242,7 @@ export function ProjectActionsMenu(props: {
         />
       </Show>
 
-      <ConfirmDialog
-        open={pendingMove() !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingMove(null);
-        }}
-        title="Move project"
-        description={
-          pendingMove() ? `Move "${projectTitle()}" from ${currentWorkspaceName()} to ${pendingMove()?.toName}?` : ''
-        }
-        confirmLabel="Move"
-        onConfirm={confirmMove}
-      />
+      <ProjectMoveConfirm move={move} />
 
       <ConfirmDialog
         open={confirmAction() === 'delete'}
@@ -360,5 +307,25 @@ export function ProjectActionsMenu(props: {
         onConfirm={handleRestart}
       />
     </>
+  );
+}
+
+function ProjectCreator(props: { project: Project }) {
+  return (
+    <Show when={props.project.createdByName}>
+      {(name) => (
+        <div class="-mx-1 flex max-w-56 flex-col gap-1.5 border-border px-3 py-2 text-xs text-muted-foreground [&:not(:first-child)]:mt-1 [&:not(:first-child)]:border-t">
+          <CreatorLabel name={name()} class="gap-2" placement="right" />
+          <CreationFact
+            icon={Calendar}
+            description={`Created on ${formatDateTime(props.project.createdAt)}`}
+            class="gap-2"
+            placement="right"
+          >
+            {formatDate(props.project.createdAt)}
+          </CreationFact>
+        </div>
+      )}
+    </Show>
   );
 }

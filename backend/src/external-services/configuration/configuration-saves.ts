@@ -39,18 +39,41 @@ export class ConfigurationSaves {
   async service(
     service: RegisteredService,
     owner: ConfigurationOwner,
-    save: () => Promise<ServiceConfigurationSave>
+    save: () => Promise<ServiceConfigurationSave>,
+    savedBy: string | null
+  ): Promise<SavedServiceConfiguration> {
+    const wasAvailable = owner.environment === null && (await this.availability.isAvailable(service));
+    return this.announced(service, owner, await save(), savedBy, wasAvailable);
+  }
+
+  serviceConnection(
+    service: RegisteredService,
+    owner: ConfigurationOwner,
+    saved: ServiceConfigurationSave,
+    savedBy: string | null
+  ): Promise<SavedServiceConfiguration> {
+    const wasAvailable =
+      owner.environment === null && !service.home?.disabled && isAvailable(saved.previous ?? undefined);
+    return this.announced(service, owner, saved, savedBy, wasAvailable);
+  }
+
+  private async announced(
+    service: RegisteredService,
+    owner: ConfigurationOwner,
+    saved: ServiceConfigurationSave,
+    savedBy: string | null,
+    wasAvailable: boolean
   ): Promise<SavedServiceConfiguration> {
     const reachesCallers = owner.environment === null;
-    const wasAvailable = reachesCallers && (await this.availability.isAvailable(service));
-    const saved = await save();
     if (reachesCallers && isAvailable(saved.current) !== wasAvailable) {
       await this.serviceSkillReach.reachEnvironmentsOf(service);
     }
-    const hookFailure = await this.serviceHooks.saved(service, owner, {
-      previous: saved.previous?.values ?? null,
-      current: saved.current.values,
-    });
+    const hookFailure = await this.serviceHooks.saved(
+      service,
+      owner,
+      { previous: saved.previous?.values ?? null, current: saved.current.values },
+      savedBy
+    );
     for (const cascaded of saved.cascaded) {
       this.logger.log(
         `Removed deleted ${service.slug} list items from the Project configuration of ${cascaded.projectEnvironmentId}`
@@ -63,11 +86,12 @@ export class ConfigurationSaves {
   async project(
     service: RegisteredService,
     projectEnvironmentId: string,
-    save: () => Promise<ProjectConfigurationSave>
+    save: () => Promise<ProjectConfigurationSave>,
+    savedBy: string | null
   ): Promise<SavedProjectConfiguration> {
     const saved = await save();
     await this.deliverOnFirstSave(projectEnvironmentId, saved.previous);
-    const hookFailure = await this.projectHooks.saved(service, projectEnvironmentId, saved);
+    const hookFailure = await this.projectHooks.saved(service, projectEnvironmentId, saved, savedBy);
     return { ...saved, hookFailure };
   }
 
@@ -82,6 +106,23 @@ export class ConfigurationSaves {
     await this.deliverOnFirstSave(targetEnvironmentId, carried.target.previous);
     await this.announceCarry(service, targetEnvironmentId, carried.target);
     return carried;
+  }
+
+  async putBack(
+    service: RegisteredService,
+    projectEnvironmentId: string,
+    putBack: () => Promise<ProjectConfigurationChange>
+  ): Promise<{ serviceNotified: boolean }> {
+    const change = await putBack();
+    await this.deliverOnFirstSave(projectEnvironmentId, change.previous);
+    try {
+      return { serviceNotified: (await this.projectHooks.saved(service, projectEnvironmentId, change)) === null };
+    } catch (err) {
+      this.logger.warn(
+        `The ${service.slug} save hook for ${projectEnvironmentId} failed after a Restore backup: ${errorMessage(err)}`
+      );
+      return { serviceNotified: false };
+    }
   }
 
   private async deliverOnFirstSave(projectEnvironmentId: string, previous: ProjectConfiguration | null): Promise<void> {

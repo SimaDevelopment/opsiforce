@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AgentConnectionService } from '../../agent-session/agent-connection.service';
 import type { ChatRow } from '../../builder/builder-chat.repository';
 import { BuilderChatService } from '../../builder/builder-chat.service';
+import { ProjectAccess } from '../../project/project-access';
 import {
   CREATED_PROJECT_AGENTS,
   CREATED_PROJECTS_WORKSPACE,
@@ -47,6 +48,7 @@ export class PublicProjectsService {
     private readonly provenance: ProjectProvenanceRepository,
     private readonly publicApiSettings: PublicApiSettings,
     private readonly publicUrls: PublicUrlService,
+    private readonly projectAccess: ProjectAccess,
     config: ConfigService
   ) {
     this.runtimeProxyUrl = config.get<string>('runtimeProxyUrl', '').replace(/\/+$/, '');
@@ -206,14 +208,18 @@ export class PublicProjectsService {
 
   async requireVisible(caller: Caller, projectId: string): Promise<ProjectRow> {
     const project = await this.findReachable(caller, projectId);
-    if (project) return project;
+    if (project) {
+      const access = await this.projectAccess.check(caller.viewer, projectId);
+      if (access.state === 'blocked') throw Errors.projectAccessBlocked(access.reasons);
+      return project;
+    }
     throw Errors.projectNotFound(
       caller.projectId === undefined ? undefined : this.publicApiSettings.unreachedProjectDetail()
     );
   }
 
   private async scopeOf(caller: Caller): Promise<ProjectScope> {
-    const scope = { tenantId: caller.tenant.id, userId: caller.user.platformId };
+    const scope = { viewer: caller.viewer };
     if (caller.projectId === undefined) return scope;
     const settings = caller.projectEnvironmentId ? await this.publicApiSettings.of(caller.projectEnvironmentId) : null;
     return { ...scope, callingProject: callingProjectReachOf(caller.projectId, settings) };

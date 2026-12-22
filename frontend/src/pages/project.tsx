@@ -1,10 +1,11 @@
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, untrack, type JSX } from 'solid-js';
+import { useQueryClient } from '@tanstack/solid-query';
 import { useNavigate } from '@tanstack/solid-router';
 import { usePermissions } from '~/api/permissions';
-import { onAppServing, onEnvironmentIdle } from '~/api/agent-status';
+import { markProjectBlocked, onAppServing, onEnvironmentIdle, ownerOnlyNameOf } from '~/api/agent-status';
 import { createDesktopSessions } from '~/api/desktops';
 import { ApiError } from '~/api/client';
-import { useProjectStatus } from '~/api/projects';
+import { accessRefusalsOf, ownerOnlyRefusalOf, projectKeys, useProject, useProjectStatus } from '~/api/projects';
 import { useProjectEnvironments } from '~/api/environments';
 import { deletionCoversPath } from '~/api/files';
 import {
@@ -14,6 +15,7 @@ import {
   type ProjectTab,
 } from '~/components/project/project-header';
 import { ProjectChatTab } from '~/components/project/project-chat-tab';
+import { useOpencodeStylesheet } from '~/components/project/use-opencode-stylesheet';
 import { ProjectCodeTab } from '~/components/project/project-code-tab';
 import { ProjectDbTab } from '~/components/project/project-db-tab';
 import { ProjectFilesTab } from '~/components/project/files';
@@ -22,12 +24,14 @@ import { ProjectTabsContext } from '~/components/project/project-tabs-context';
 import { ProjectUsersTab } from '~/components/project/users/project-users-tab';
 import { ProjectPreviewPanel, type FilePreviewRequest } from '~/components/project/preview';
 import {
+  ProjectBlocked,
   ProjectConnecting,
   ProjectConnectionProblem,
   ProjectDisabled,
   ProjectFailed,
 } from '~/components/project/project-states';
 import { EnvProdBanner } from '~/components/project/environments/env-prod-banner';
+import { OutOfBudgetBanner } from '~/components/project/out-of-budget-banner';
 import { useJobDock } from '~/components/project/jobs/job-dock-context';
 import { useOpenCodeConnection, type InitialPrompt } from '~/components/project/use-opencode-connection';
 import { usePaneStripSlot } from '~/components/ui/pane-strip';
@@ -39,17 +43,63 @@ import { cn } from '~/lib/cn';
 
 export interface ProjectViewProps extends ProjectSurfaceSlots {
   projectId: string;
+  initialEnvironmentId?: string;
   initialPrompt: () => InitialPrompt | undefined;
   onInitialPromptAdmitted: () => void;
   onGone?: () => void;
   footer?: JSX.Element;
   onStatusEvent?: () => void;
   onPreviewVisible?: () => void;
-  showSkillsAndServices?: boolean;
   servesApp?: boolean;
 }
 
 export function ProjectView(props: ProjectViewProps) {
+  useOpencodeStylesheet();
+  const qc = useQueryClient();
+  const project = useProject(() => props.projectId);
+  const refusals = () => accessRefusalsOf(project.error);
+
+  createEffect(
+    on(refusals, (blocked) => {
+      if (!blocked) return;
+      const ownerOnly = ownerOnlyRefusalOf(blocked);
+      if (ownerOnly) markProjectBlocked(props.projectId, { ownerOnly: ownerOnly.ownerName });
+      else if (blocked.some((reason) => reason.kind !== 'unavailable')) markProjectBlocked(props.projectId);
+      const detail = projectKeys.detail(props.projectId);
+      qc.removeQueries({
+        queryKey: detail,
+        predicate: (query) => query.queryKey.length > detail.length,
+      });
+    })
+  );
+
+  createEffect(
+    on(
+      () => ownerOnlyNameOf(props.projectId),
+      (ownerName, previous) => {
+        if (previous && !ownerName && ownerOnlyRefusalOf(refusals() ?? [])) void project.refetch();
+      },
+      { defer: true }
+    )
+  );
+
+  return (
+    <Show
+      when={refusals()}
+      fallback={
+        <Show when={project.data || project.error} fallback={<ProjectConnecting starting={false} />}>
+          <OpenProjectView {...props} />
+        </Show>
+      }
+    >
+      {(reasons) => (
+        <ProjectBlocked reasons={reasons()} retrying={project.isFetching} onRetry={() => void project.refetch()} />
+      )}
+    </Show>
+  );
+}
+
+function OpenProjectView(props: ProjectViewProps) {
   const navigate = useNavigate();
   const jobDock = useJobDock();
   const { hasPermission } = usePermissions();
@@ -62,7 +112,9 @@ export function ProjectView(props: ProjectViewProps) {
 
   const [activeTab, setActiveTab] = createSignal<ProjectTab>('chat');
   const [visitedTabs, setVisitedTabs] = createSignal<Set<ProjectTab>>(new Set<ProjectTab>(['chat']));
-  const [activeEnvironmentId, setActiveEnvironmentId] = createSignal(props.projectId);
+  const [activeEnvironmentId, setActiveEnvironmentId] = createSignal(
+    untrack(() => props.initialEnvironmentId ?? props.projectId)
+  );
   const [previewRequest, setPreviewRequest] = createSignal<FilePreviewRequest | null>(null);
 
   const previewFile = (path: string) => setPreviewRequest({ path });
@@ -111,7 +163,7 @@ export function ProjectView(props: ProjectViewProps) {
 
   createEffect(() => {
     if (props.projectId) {
-      untrack(() => setActiveEnvironmentId(props.projectId));
+      untrack(() => setActiveEnvironmentId(props.initialEnvironmentId ?? props.projectId));
     }
   });
 
@@ -160,7 +212,8 @@ export function ProjectView(props: ProjectViewProps) {
     onInitialPromptAdmitted: () => props.onInitialPromptAdmitted(),
   });
   const app = () => (props.servesApp === false ? undefined : statusQuery.data?.app);
-  const desktop = createDesktopSessions(activeEnvironmentId, () => connectionStatus() === 'active');
+  const desktopEnabled = createMemo(() => connectionStatus() === 'active');
+  const desktop = createDesktopSessions(activeEnvironmentId, () => desktopEnabled());
   const previewVisible = () =>
     app()?.exists === true || previewRequest() !== null || desktop.session()?.visible === true;
   const fullWidthTab = () => activeTab() === 'users';
@@ -243,6 +296,8 @@ export function ProjectView(props: ProjectViewProps) {
             )}
           </Show>
 
+          <OutOfBudgetBanner projectId={props.projectId} />
+
           <Show when={!isDevelopmentActive()}>
             <EnvProdBanner
               environmentName={activeEnvironment()?.name ?? 'this'}
@@ -294,7 +349,6 @@ export function ProjectView(props: ProjectViewProps) {
                         projectId={props.projectId}
                         environmentId={activeEnvironmentId()}
                         environmentName={activeEnvironment()?.name ?? 'Development'}
-                        showSkillsAndServices={props.showSkillsAndServices ?? true}
                         router={router()}
                         onPreviewFile={previewFile}
                       />

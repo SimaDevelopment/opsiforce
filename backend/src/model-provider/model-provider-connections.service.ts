@@ -33,7 +33,7 @@ import {
 import { testConnection } from './connection-test';
 import { TRANSCRIPTION_MODEL_ID, TRANSCRIPTION_PROVIDER } from '../transcription/transcription.constants';
 import { isHelmPlaceholder } from './key-model-formats';
-import { baseFormatOf } from './model-provider.service';
+import { baseFormatOf } from './provider-rows';
 import { BIFROST_UNREACHABLE_MESSAGE } from './model-provider.types';
 import { field } from './request-fields';
 

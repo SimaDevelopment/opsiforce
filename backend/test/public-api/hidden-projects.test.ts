@@ -8,6 +8,7 @@ import { db } from '../../db';
 import { projects } from '../../db/schema';
 import { BuilderChatRepository } from '../../src/builder/builder-chat.repository';
 import { ProjectService } from '../../src/project/project.service';
+import { loadVisibilityViewer } from '../../src/project/project-visibility';
 import { CHAT_KINDS, PROJECT_KINDS, type ProjectKind } from '../../src/project/project.types';
 import { WorkspaceService } from '../../src/workspace/workspace.service';
 import { createPublicApiTestApp, type PublicApiTestApp } from './support/app';
@@ -69,10 +70,7 @@ describe('kind-stamped Projects are invisible everywhere a member can look', () 
   });
 
   it('leaves them out of findAllForUser', async () => {
-    const rows = await projectService.findAllForUser({
-      tenantId: tenant.tenantId,
-      userId: otherMember.userId,
-    });
+    const rows = await projectService.findAllForUser(await loadVisibilityViewer(tenant.tenantId, otherMember.userId));
     expect(idsOf(rows)).toEqual([ordinaryId]);
   });
 
@@ -139,15 +137,15 @@ describe('kind-stamped Projects are invisible everywhere a member can look', () 
   it('hands the internal by-id reads of a shared chat to another member', async () => {
     const chatId = hiddenIds.get('skill_builder_chat');
     if (chatId === undefined) throw new Error('no chat-kind Project');
-    const forOther = { projectId: chatId, tenantId: tenant.tenantId, userId: otherMember.userId };
+    const other = await loadVisibilityViewer(tenant.tenantId, otherMember.userId);
 
-    await expect(projectService.findOneForUser(forOther)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(projectService.getState(forOther)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(projectService.findOneForUser(chatId, other)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(projectService.getState(chatId, other)).rejects.toBeInstanceOf(NotFoundException);
 
     await setChatSubjectVisibility(chatId, 'public');
 
-    expect(await projectService.findOneForUser(forOther)).toMatchObject({ id: chatId });
-    expect(await projectService.getState(forOther)).toMatchObject({ id: chatId });
+    expect(await projectService.findOneForUser(chatId, other)).toMatchObject({ id: chatId });
+    expect(await projectService.getState(chatId, other)).toMatchObject({ id: chatId });
 
     await setChatSubjectVisibility(chatId, 'private');
   });
@@ -169,8 +167,7 @@ describe('kind-stamped Projects are invisible everywhere a member can look', () 
       app.get(WorkspaceService).assignProject({
         workspaceId: null,
         projectId: hidden,
-        tenantId: tenant.tenantId,
-        userId: otherMember.userId,
+        viewer: await loadVisibilityViewer(tenant.tenantId, otherMember.userId),
         canManageWorkspaces: true,
         canMoveProjectsBetweenWorkspaces: true,
       })
@@ -182,18 +179,13 @@ describe('kind-stamped Projects are invisible everywhere a member can look', () 
     if (hidden === undefined) throw new Error('no test-kind Project');
 
     await expect(
-      projectService.findOneForUser({
-        projectId: hidden,
-        tenantId: tenant.tenantId,
-        userId: otherMember.userId,
-      })
+      projectService.findOneForUser(hidden, await loadVisibilityViewer(tenant.tenantId, otherMember.userId))
     ).rejects.toThrow(`Project ${hidden} not found`);
 
-    const seen = await projectService.findOneForUser({
-      projectId: hidden,
-      tenantId: tenant.tenantId,
-      userId: creator.userId,
-    });
+    const seen = await projectService.findOneForUser(
+      hidden,
+      await loadVisibilityViewer(tenant.tenantId, creator.userId)
+    );
     expect(seen.kind).toBe('test');
     expect(seen.createdBy).toBe(creator.userId);
   });
@@ -202,15 +194,11 @@ describe('kind-stamped Projects are invisible everywhere a member can look', () 
     const chatId = hiddenIds.get('skill_builder_chat');
     if (chatId === undefined) throw new Error('no chat-kind Project');
 
-    const state = await projectService.getState({
-      projectId: chatId,
-      tenantId: tenant.tenantId,
-      userId: creator.userId,
-    });
+    const state = await projectService.getState(chatId, await loadVisibilityViewer(tenant.tenantId, creator.userId));
     expect(state.id).toBe(chatId);
 
     await expect(
-      projectService.getState({ projectId: chatId, tenantId: tenant.tenantId, userId: otherMember.userId })
+      projectService.getState(chatId, await loadVisibilityViewer(tenant.tenantId, otherMember.userId))
     ).rejects.toThrow(`Project ${chatId} not found`);
   });
 

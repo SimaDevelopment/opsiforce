@@ -7,6 +7,14 @@ import { environmentKeys, type ProjectEnvironmentStatus } from './environments';
 
 export type PublishJobStatus = 'queued' | 'committing' | 'building' | 'migrating' | 'swapping' | 'done' | 'failed';
 
+export type PublishJobKind = 'publish' | 'restore';
+
+export interface PublishBackup {
+  createdAt: string;
+  createdBy: string | null;
+  sizeBytes: number;
+}
+
 export interface PublishTarget {
   environmentId: string;
   name: string;
@@ -15,6 +23,7 @@ export interface PublishTarget {
   projectEnvironmentId: string | null;
   status: ProjectEnvironmentStatus | null;
   deployedCommitSha: string | null;
+  backup: PublishBackup | null;
 }
 
 export interface PublishFormVariable {
@@ -27,6 +36,7 @@ export interface PublishFormVariable {
 export interface PublishFormSchedule {
   id: string;
   name: string;
+  kind: 'app' | 'agent';
   selected: boolean;
 }
 
@@ -42,6 +52,7 @@ export interface PublishForm {
   environmentName: string;
   isFirstPublish: boolean;
   developmentHasData: boolean;
+  targetDataBytes: number | null;
   variables: PublishFormVariable[];
   schedules: PublishFormSchedule[];
   services: PublishFormService[];
@@ -53,11 +64,20 @@ export interface PublishDto {
   scheduleIds: string[];
   serviceIds: string[];
   withData: boolean;
+  backup: boolean;
 }
 
 export type PublishReportLine =
   | { kind: 'project-configuration'; service: string; displayName: string; outcome: 'carried' }
   | { kind: 'project-configuration'; service: string; displayName: string; outcome: 'failed'; code: string }
+  | {
+      kind: 'project-configuration';
+      service: string;
+      displayName: string;
+      outcome: 'restored' | 'disconnected';
+      serviceNotified: boolean;
+    }
+  | { kind: 'backup'; outcome: 'kept' | 'failed' }
   | { kind: 'skills-off'; switchedOff: string[]; switchedOn: string[] }
   | { kind: 'app-data'; outcome: 'replaced' };
 
@@ -65,6 +85,9 @@ export interface PublishJob {
   id: string;
   projectEnvironmentId: string;
   environmentId: string;
+  kind: PublishJobKind;
+  takesBackup: boolean;
+  backedUpAt: string | null;
   status: PublishJobStatus;
   commitSha: string | null;
   error: string | null;
@@ -118,6 +141,29 @@ export function usePublish() {
     onSuccess: (_job, vars) => {
       qc.invalidateQueries({ queryKey: publishKeys.targets(vars.projectId) });
       qc.invalidateQueries({ queryKey: environmentKeys.forProject(vars.projectId) });
+    },
+  }));
+}
+
+export function useRestoreBackup() {
+  const qc = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (params: { projectId: string; environmentId: string }) =>
+      api.post<PublishJob>(`/projects/${params.projectId}/publish/environments/${params.environmentId}/backup/restore`),
+    onSuccess: (_job, vars) => {
+      qc.invalidateQueries({ queryKey: publishKeys.targets(vars.projectId) });
+      qc.invalidateQueries({ queryKey: environmentKeys.forProject(vars.projectId) });
+    },
+  }));
+}
+
+export function useDeleteBackup() {
+  const qc = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (params: { projectId: string; environmentId: string }) =>
+      api.delete<void>(`/projects/${params.projectId}/publish/environments/${params.environmentId}/backup`),
+    onSuccess: (_result, vars) => {
+      qc.invalidateQueries({ queryKey: publishKeys.targets(vars.projectId) });
     },
   }));
 }

@@ -2,13 +2,15 @@ import { Show, createMemo, createSignal, onCleanup, onMount, untrack, type Compo
 import { render } from 'solid-js/web';
 import type { BaseRouterProps } from '@solidjs/router';
 import { AppBaseProviders, AppInterface, PlatformProvider, ServerConnection } from '@opencode/app';
-import { useReachableModels } from '~/api/model-providers';
+import { useProjectReachableModels } from '~/api/model-providers';
 import { FileUpload } from '~/components/file-upload';
 import { ExternalServicesButton } from './external-services/external-services-button';
 import { SkillsButton } from './skills/skills-button';
 import { DictationButton } from '~/components/dictation-button';
 import { WorkspaceFileLinks } from './workspace-file-links';
 import { OpencodeOverrides } from './opencode-overrides';
+import { MessageLabels } from './message-labels';
+import { ScheduleSenderLinks } from './schedule-sender-links';
 import { ProjectConnecting } from './project-states';
 import { createProxyPlatform } from './platform';
 
@@ -16,7 +18,6 @@ export interface ProjectChatTabProps {
   projectId: string;
   environmentId: string;
   environmentName: string;
-  showSkillsAndServices: boolean;
   router: Component<BaseRouterProps>;
   onPreviewFile: (path: string) => void;
 }
@@ -26,7 +27,7 @@ export function ProjectChatTab(props: ProjectChatTabProps) {
   const server: ServerConnection.Http = { type: 'http', http: { url } };
   const platform = createProxyPlatform();
   const router = untrack(() => props.router);
-  const reachableModelsQuery = useReachableModels();
+  const reachableModelsQuery = useProjectReachableModels(() => props.projectId);
   const reachableModels = createMemo<ReadonlySet<string> | undefined>(() => {
     const reachable = reachableModelsQuery.data;
     return reachable ? new Set(reachable) : undefined;
@@ -81,6 +82,7 @@ export function ProjectChatTab(props: ProjectChatTabProps) {
           <AppBaseProviders>
             <AppInterface servers={[server]} router={router}>
               <OpencodeOverrides server={server} reachableModels={reachableModels} />
+              <MessageLabels server={server} host={host} />
             </AppInterface>
           </AppBaseProviders>
         </PlatformProvider>
@@ -97,16 +99,17 @@ export function ProjectChatTab(props: ProjectChatTabProps) {
         environmentId={props.environmentId}
         host={host}
         stripItems={
-          <Show when={props.showSkillsAndServices}>
+          <>
             <SkillsButton projectId={props.projectId} projectEnvironmentId={props.environmentId} />
             <ExternalServicesButton
               projectId={props.projectId}
               projectEnvironmentId={props.environmentId}
               environmentName={props.environmentName}
             />
-          </Show>
+          </>
         }
       />
+      <ScheduleSenderLinks host={host} />
       <WorkspaceFileLinks
         projectId={props.projectId}
         environmentId={props.environmentId}

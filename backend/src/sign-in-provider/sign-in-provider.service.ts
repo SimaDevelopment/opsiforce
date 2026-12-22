@@ -17,6 +17,7 @@ import { signInProviderFields } from './sign-in-provider-input';
 import {
   connectionOf,
   findTenantSignInProvider,
+  tenantSignInProviders,
   sealClientSecret,
   type SignInProviderRow,
 } from './sign-in-provider-rows';
@@ -37,11 +38,7 @@ export class SignInProvidersService {
   ) {}
 
   async list(tenantId: string): Promise<SignInProviderView[]> {
-    const rows = await db
-      .select()
-      .from(signInProviders)
-      .where(eq(signInProviders.tenantId, tenantId))
-      .orderBy(asc(signInProviders.name));
+    const rows = await tenantSignInProviders(tenantId);
     const usage = await this.environmentCounts(rows.map((row) => row.id));
     return rows.map((row) => this.viewOf(row, usage.get(row.id) ?? 0));
   }
@@ -162,6 +159,8 @@ export class SignInProvidersService {
       requiredClaimName: row.requiredClaimName,
       requiredClaimValues: row.requiredClaimValues,
       groupsClaim: row.groupsClaim,
+      authorizationParams: row.authorizationParams,
+      sessionLifetimeDays: row.sessionLifetimeDays,
       redirectUri: this.projectAuthService.signInCallbackUrl(row.id),
       environmentCount,
       createdAt: row.createdAt,

@@ -28,7 +28,7 @@ FROM node:24.18.0-slim AS opencode-plugins
 
 WORKDIR /plugins
 COPY opencode-plugins/package.json ./
-RUN npm install --no-audit --no-fund --no-package-lock --no-save bun@1.4.2
+RUN npm install --no-audit --no-fund --no-package-lock --no-save bun@1.4.4
 COPY opencode-plugins/ ./
 RUN npx tsc --noEmit -p tsconfig.json \
     && for entry in */index.ts; do \
@@ -60,7 +60,7 @@ RUN pip3 install --no-cache-dir --break-system-packages \
     requests Pillow datasette==1.0a28 datasette-write-ui==0.0.1a14 \
     openpyxl==3.1.5 reportlab==5.0.1 pypdf==6.16.1
 
-RUN npm install -g bun @opencode/cli@2.1.2 agent-browser
+RUN npm install -g bun @opencode/cli@2.4.4 agent-browser@0.45.0
 
 RUN mkdir -p /opt/doc-tools \
     && npm install --prefix /opt/doc-tools --no-audit --no-fund \
@@ -134,8 +134,12 @@ COPY agent-config/scripts/app-url.sh /usr/local/bin/app-url
 COPY agent-config/scripts/app-restart.sh /usr/local/bin/app-restart
 COPY agent-config/scripts/desktop.mjs /usr/local/bin/desktop
 COPY agent-config/scripts/desktop-browser.sh /usr/local/bin/desktop-browser
+COPY agent-config/scripts/agent-browser.sh /usr/local/share/opsiforce/agent-browser
+RUN chmod +x /usr/local/share/opsiforce/agent-browser \
+    && ln -sf /usr/local/share/opsiforce/agent-browser /usr/local/bin/agent-browser
 COPY agent-config/desktop/opsiforce-browser.desktop /usr/share/applications/opsiforce-browser.desktop
 COPY agent-config/desktop/mimeapps.list /etc/xdg/mimeapps.list
+COPY agent-config/desktop/chromium-policies.json /etc/chromium/policies/managed/opsiforce.json
 COPY agent-config/desktop/openbox-rc.xml /etc/opsiforce/openbox-rc.xml
 ENV BROWSER=/usr/local/bin/desktop-browser
 COPY agent-config/scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -152,8 +156,6 @@ COPY --from=log-writer-builder /out/agent-control /usr/local/bin/agent-control
 COPY --from=log-writer-builder /out/agent-desktop /usr/local/bin/agent-desktop
 RUN chmod +x /usr/local/bin/log-writer /usr/local/bin/agent-control
 
-ARG EXA_API_KEY=""
-ENV EXA_API_KEY=$EXA_API_KEY
 ENV NODE_OPTIONS=--max-http-header-size=131072
 
 EXPOSE 4096 3000 8080 8081 4910

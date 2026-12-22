@@ -57,6 +57,14 @@ export function serviceSettingsOfUnavailableService(skillName: string): AgentImp
   };
 }
 
+export function serviceSettingsRefused(skillName: string, refusal: string): AgentImportNote {
+  return {
+    kind: 'skill',
+    name: skillName,
+    message: `Left out the service settings of \`${skillName}\`: ${refusal}`,
+  };
+}
+
 export function notAnAgentExport(message: string): BadRequestException {
   return new BadRequestException({ code: 'not_an_agent_export', message });
 }

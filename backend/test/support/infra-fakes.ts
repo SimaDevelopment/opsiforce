@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createServer, type AddressInfo } from 'node:net';
 import type { V1Pod } from '@kubernetes/client-node';
 import { fetchAsLocalhost, type PodRequestInit } from '../../src/pod/pod-fetch';
 import type { StartTimer } from '../../src/project/agent-status.service';
@@ -24,20 +25,45 @@ class RecordingFake {
   }
 }
 
+function closedPort(): Promise<number> {
+  const server = createServer();
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    })
+  );
+}
+
 export class FakePodService extends RecordingFake {
   private readonly readiness = new Map<string, { resolve: () => void; reject: (err: Error) => void }>();
   private readonly pods = new Map<string, V1Pod>();
+  private readonly routedPorts = new Map<number, number>();
+  private readonly refusals = new Map<number, number>();
 
   assignedPodName(environmentId: string): string {
     return `opsiforce-agent-${environmentId}`;
   }
 
   podAddress(_environmentId: string, port: number): string {
-    return `http://127.0.0.1:${port}`;
+    return `http://127.0.0.1:${this.routedPorts.get(port) ?? port}`;
   }
 
-  podFetch(environmentId: string, port: number, path: string, init?: PodRequestInit): Promise<Response> {
+  async podFetch(environmentId: string, port: number, path: string, init?: PodRequestInit): Promise<Response> {
+    const refusals = this.refusals.get(port) ?? 0;
+    if (refusals > 0) {
+      this.refusals.set(port, refusals - 1);
+      return fetchAsLocalhost(new URL(`http://127.0.0.1:${await closedPort()}${path}`), init);
+    }
     return fetchAsLocalhost(new URL(`${this.podAddress(environmentId, port)}${path}`), init);
+  }
+
+  routePort(port: number, to: number): void {
+    this.routedPorts.set(port, to);
+  }
+
+  refuseConnections(port: number, count: number): void {
+    this.refusals.set(port, count);
   }
 
   isAssignedPodReady(environmentId: string): boolean {
@@ -290,6 +316,7 @@ export class FakeProjectAuthService extends RecordingFake {
       providerId: provider.id,
       clientSecret: provider.clientSecret,
       requiredClaim: provider.requiredClaim ? { ...provider.requiredClaim } : null,
+      authorizationParams: provider.authorizationParams,
     });
   }
 
@@ -448,6 +475,10 @@ export class FakeQueue extends RecordingFake {
   async upsertJobScheduler(name: string): Promise<void> {
     this.record('upsertJobScheduler', { name });
   }
+
+  async getJobScheduler(): Promise<undefined> {
+    return undefined;
+  }
 }
 
 export interface QueuedJob {
@@ -455,12 +486,17 @@ export interface QueuedJob {
   name: string;
   data: JsonObject;
   dueAt: number;
+  attempts?: number;
+  backoffMs?: number;
+  attemptsMade?: number;
 }
 
 export interface FakeJob {
   id: string;
   name: string;
   data: JsonObject;
+  attemptsMade: number;
+  opts: { attempts?: number };
   updateData(data: JsonObject): Promise<void>;
   moveToDelayed(timestamp: number, token?: string): Promise<void>;
 }
@@ -471,13 +507,14 @@ export interface CoalescedJob {
   isDelayed(): Promise<boolean>;
   updateData(data: JsonObject): Promise<void>;
   promote(): Promise<void>;
+  changeDelay(delay: number): Promise<void>;
 }
 
 export type JobProcessor = (job: FakeJob, token: string) => Promise<unknown>;
 
 const MAX_DRAIN_RUNS = 200;
 
-function assertBullMqJobId(jobId: string): void {
+export function assertBullMqJobId(jobId: string): void {
   if (`${parseInt(jobId, 10)}` === jobId) throw new Error('Custom Id cannot be integers');
   if (jobId.includes(':') && jobId.split(':').length !== 3) throw new Error('Custom Id cannot contain :');
 }
@@ -509,6 +546,10 @@ export class FakeCoalescingQueue extends RecordingFake {
         if (!isDelayed()) throw new Error(`Job ${id} is not in the delayed state. promote`);
         job.dueAt = Date.now();
       },
+      changeDelay: async (delay) => {
+        if (!isDelayed()) throw new Error(`Job ${id} is not in the delayed state. changeDelay`);
+        job.dueAt = Date.now() + delay;
+      },
     };
   }
 
@@ -516,7 +557,11 @@ export class FakeCoalescingQueue extends RecordingFake {
     this.unavailable = error;
   }
 
-  async add(name: string, data: JsonObject, opts: { jobId?: string; delay?: number } = {}): Promise<{ id: string }> {
+  async add(
+    name: string,
+    data: JsonObject,
+    opts: { jobId?: string; delay?: number; attempts?: number; backoff?: { type: 'exponential'; delay: number } } = {}
+  ): Promise<{ id: string }> {
     this.record('add', { name, data, opts: opts as JsonObject });
     const unavailable = this.unavailable;
     this.unavailable = null;
@@ -524,7 +569,11 @@ export class FakeCoalescingQueue extends RecordingFake {
     if (opts.jobId !== undefined) assertBullMqJobId(opts.jobId);
     const id = opts.jobId ?? `job-${this.nextId++}`;
     if (!this.queued.has(id)) {
-      this.queued.set(id, { id, name, data, dueAt: Date.now() + (opts.delay ?? 0) });
+      const retries =
+        opts.attempts === undefined
+          ? {}
+          : { attempts: opts.attempts, backoffMs: opts.backoff?.delay ?? 0, attemptsMade: 0 };
+      this.queued.set(id, { id, name, data, dueAt: Date.now() + (opts.delay ?? 0), ...retries });
       this.delays.set(id, []);
     }
     return { id };
@@ -556,6 +605,8 @@ export class FakeCoalescingQueue extends RecordingFake {
         id: job.id,
         name: job.name,
         data: job.data,
+        attemptsMade: job.attemptsMade ?? 0,
+        opts: { attempts: job.attempts },
         updateData: async (data) => {
           job.data = data;
           handle.data = data;
@@ -573,6 +624,11 @@ export class FakeCoalescingQueue extends RecordingFake {
         this.queued.delete(job.id);
       } catch (error) {
         if (delayed && (error as Error).name === 'DelayedError') continue;
+        if (job.attempts !== undefined && (job.attemptsMade ?? 0) + 1 < job.attempts) {
+          job.attemptsMade = (job.attemptsMade ?? 0) + 1;
+          job.dueAt = Math.max(Date.now(), job.dueAt) + (job.backoffMs ?? 0) * 2 ** (job.attemptsMade - 1);
+          continue;
+        }
         this.queued.delete(job.id);
         throw error;
       } finally {

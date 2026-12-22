@@ -22,18 +22,17 @@ test('a started execution is posted to the gateway as run.started with the gatew
   ]);
 });
 
-const terminalEvents = [
+const endedWithoutError = [
   { type: 'session.execution.succeeded', data: { sessionID: 'ses_1' } },
-  { type: 'session.execution.failed', data: { sessionID: 'ses_1', error: { type: 'provider', message: 'boom' } } },
   ...['user', 'shutdown', 'superseded', 'inactivity'].map((reason) => ({
     type: 'session.execution.interrupted',
     data: { sessionID: 'ses_1', reason },
   })),
 ];
 
-for (const event of terminalEvents) {
+for (const event of endedWithoutError) {
   const reason = 'reason' in event.data ? ` (${event.data.reason})` : '';
-  test(`${event.type}${reason} is posted as run.ended`, async () => {
+  test(`${event.type}${reason} is posted as run.ended without an error`, async () => {
     const host = fakeHost();
     const stop = startObserver(host);
 
@@ -44,6 +43,40 @@ for (const event of terminalEvents) {
     assert.deepEqual(bodies(host), [{ kind: 'run.ended', sessionId: 'ses_1' }]);
   });
 }
+
+const quotaError = {
+  type: 'provider.quota',
+  status: 402,
+  message: 'Budget exceeded: vk_model_config * budget exceeded: 0.0014 >= 0.0010 dollars',
+  response: { body: '{"type":"budget_exceeded","error_type":"policy_budget_exceeded"}' },
+};
+
+test('a failed execution is posted as run.ended with its error type and status', async () => {
+  const host = fakeHost();
+  const stop = startObserver(host);
+
+  host.emit({ type: 'session.execution.failed', data: { sessionID: 'ses_1', error: quotaError } });
+  await settle();
+  stop();
+
+  assert.deepEqual(bodies(host), [
+    { kind: 'run.ended', sessionId: 'ses_1', error: { type: 'provider.quota', status: 402 } },
+  ]);
+});
+
+test('a failed execution whose error has no status is posted with the error type alone', async () => {
+  const host = fakeHost();
+  const stop = startObserver(host);
+
+  host.emit({
+    type: 'session.execution.failed',
+    data: { sessionID: 'ses_1', error: { type: 'permission.rejected', message: 'blocked' } },
+  });
+  await settle();
+  stop();
+
+  assert.deepEqual(bodies(host), [{ kind: 'run.ended', sessionId: 'ses_1', error: { type: 'permission.rejected' } }]);
+});
 
 const sessions = { ses_root: {}, ses_child: { parentID: 'ses_root' } };
 
@@ -78,6 +111,33 @@ test('a user item entering an inbox is posted as prompted with whether the sessi
   assert.deepEqual(bodies(host), [
     { kind: 'prompted', sessionId: 'ses_root', root: true },
     { kind: 'prompted', sessionId: 'ses_child', root: false },
+  ]);
+});
+
+const promptFrom = (sender?: Record<string, unknown>) => ({
+  ...userItem,
+  payload: { text: 'hi', ...(sender && { metadata: { opsiforce: { sender } } }) },
+});
+
+test('a prompted carries the sender kind the Prompt names, and none for a person or no sender', async () => {
+  const host = fakeHost({ sessions });
+  const stop = startObserver(host);
+
+  const items = [
+    promptFrom({ kind: 'schedule', id: 'sch_1', name: 'Morning report' }),
+    promptFrom({ id: 'alice', name: 'Alice Example' }),
+    promptFrom(),
+  ];
+  for (const [index, item] of items.entries()) {
+    host.emit({ type: 'session.inbox.enqueued', data: { sessionID: 'ses_root', inboxID: `msg_${index}`, item } });
+    await settle();
+  }
+  stop();
+
+  assert.deepEqual(bodies(host), [
+    { kind: 'prompted', sessionId: 'ses_root', root: true, senderKind: 'schedule' },
+    { kind: 'prompted', sessionId: 'ses_root', root: true },
+    { kind: 'prompted', sessionId: 'ses_root', root: true },
   ]);
 });
 

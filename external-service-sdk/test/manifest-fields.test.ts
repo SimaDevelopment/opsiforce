@@ -51,7 +51,7 @@ test('every field type of the v1 catalog is accepted', () => {
 });
 
 test('a field of an unknown type is refused, including the types left out of v1', () => {
-  for (const type of ['oauth', 'file', 'json', 'date', 'time', 'datetime', 'timezone', 'password']) {
+  for (const type of ['file', 'json', 'date', 'time', 'datetime', 'timezone', 'password']) {
     assertRefused(
       withServiceFields({ key: 'x', type }),
       at(added, '.type'),
@@ -275,6 +275,22 @@ test('templates read same-level values, the Service configuration and the webhoo
   );
   assertRefused(
     withProjectFields({ key: 'hint', type: 'info', template: '{{serviceConfiguration.missing}}' }),
+    'projectForm[3].template',
+    /\{\{serviceConfiguration\.missing\}\} is not a Service form field/
+  );
+});
+
+test('a template placeholder may name alternatives, each checked like a variable of its own', () => {
+  const manifest = withProjectFields({
+    key: 'hint',
+    type: 'info',
+    template: '{{boardsMode|serviceConfiguration.domain}}',
+  });
+  manifest.serviceForm.push({ key: 'domain', type: 'text' });
+  assertAccepted(manifest);
+
+  assertRefused(
+    withProjectFields({ key: 'hint', type: 'info', template: '{{boardsMode|serviceConfiguration.missing}}' }),
     'projectForm[3].template',
     /\{\{serviceConfiguration\.missing\}\} is not a Service form field/
   );

@@ -3,12 +3,20 @@
 .oc-chat-only [data-slot='home-panel'] > div:last-child,
 .oc-chat-only [data-component='home-session-project-name'],
 .oc-chat-only [data-component='new-session-wordmark'],
-.oc-chat-only [data-component='new-session'] [data-action='prompt-project'],
-.oc-chat-only [data-component='new-session'] div:has(> [data-action='prompt-project']):not(:has([data-component='composer-editor'])),
+.oc-chat-only [data-slot='new-session-composer'] > div:has([data-action='prompt-project']),
 .oc-chat-only [data-component='new-session-tip'],
+.oc-chat-only [data-component='tooltip-v2-trigger']:has(> button[aria-label='Automations']),
+.oc-chat-only button[aria-label='Automations'],
+.oc-chat-only [data-action='vertical-tabs-automations'],
+.oc-chat-only [data-action='home-automations'],
+.oc-chat-only [data-component='composer-suggestions'] [data-suggestion-id='automations.open'],
 .oc-chat-only button[aria-label='More options'],
 .oc-chat-only button[aria-label='Session details'],
 .oc-chat-only div[data-session-title] h1,
+.oc-chat-only .session-header-location > :has(> [data-slot='session-location-trigger']),
+.oc-chat-only .session-header-location > :has(> [data-slot='session-location-trigger']) + [data-slot='session-title-separator'],
+.oc-chat-only [data-slot='session-title-ancestors'] + [data-slot='session-title-separator'],
+.oc-chat-only [data-slot='session-location-bar'],
 .oc-chat-only [data-slot='session-project-trigger'],
 .oc-chat-only [data-slot='session-review-toggle'],
 .oc-chat-only [data-action='composer-attach'],
@@ -18,8 +26,6 @@
 .oc-chat-only [data-component='composer-suggestions'] [data-suggestion-id='terminal.toggle'],
 .oc-chat-only [data-component='composer-suggestions'] [data-suggestion-id='btw.ask'],
 .oc-chat-only [data-component='composer-suggestions'] [data-suggestion-id='provider.connect'],
-.oc-chat-only aside[aria-label='Development performance diagnostics'],
-.oc-chat-only aside[aria-label='Provider performance diagnostics'],
 [data-slot='mobile-tabs-drawer'] [data-action='mobile-tabs-settings'],
 [data-slot='mobile-tabs-drawer'] [data-action='mobile-tabs-help'],
 [data-option-key='action:manage'] {
@@ -43,6 +49,21 @@
 
 .oc-chat-only main {
   border-top: none !important;
+}
+
+[data-embedded-chat] > div > aside {
+  display: block;
+  overflow-x: auto;
+  width: 100%;
+  max-width: var(--container-session);
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+
+@media (min-width: 48rem) {
+  [data-embedded-chat] > div > aside {
+    padding-inline: 1.5rem;
+  }
 }
 
 .oc-chat-only {
@@ -105,4 +126,121 @@
   .oc-chat-only [data-action='composer-model'] [data-component='provider-icon'] {
     display: none;
   }
+}
+
+.oc-chat-only [data-component='subagent-bar'] {
+  container-type: inline-size;
+}
+
+.oc-chat-only [data-component='subagent-bar'] > div {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.oc-chat-only [data-component='subagent-bar'] > button {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  justify-content: flex-start;
+}
+
+.oc-chat-only [data-component='subagent-bar'] > div > .capitalize {
+  flex-shrink: 1;
+  min-width: 4ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 480px) {
+  .oc-chat-only [data-component='subagent-bar'] [data-slot='subagent-model'],
+  .oc-chat-only [data-component='subagent-bar'] span[aria-hidden='true']:has(+ [data-slot='subagent-model']) {
+    display: none;
+  }
+}
+
+.oc-chat-only [data-component='user-message'][data-message-sender] {
+  anchor-scope: --message-sender;
+}
+
+.oc-chat-only [data-component='user-message'][data-message-sender]::before {
+  content: attr(data-message-sender);
+  anchor-name: --message-sender;
+  max-width: 100%;
+  margin-bottom: 4px;
+  padding-left: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-small);
+  color: var(--v2-text-text-muted);
+}
+
+.oc-chat-only [data-component='user-message'][data-message-sender]::after {
+  content: attr(data-message-sender-initial);
+  position: absolute;
+  position-anchor: --message-sender;
+  left: anchor(left);
+  top: calc(anchor(center) - 8px);
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  background: var(--fill-tint-strong);
+  color: var(--ink-accent);
+  display: grid;
+  place-items: center;
+  font: var(--text-ui-med);
+  font-size: 9px;
+  line-height: 1;
+}
+
+.oc-chat-only [data-component='user-message'][data-message-sender][data-message-sender-kind='schedule']::after {
+  content: '';
+  border-radius: 0;
+  background: var(--ink-accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.2'/%3E%3Cpath d='M8 4.6V8l2.4 1.6'/%3E%3C/svg%3E")
+    center / 14px no-repeat;
+}
+
+.oc-chat-only [data-component='user-message'] > a[data-message-sender-link] {
+  position: absolute;
+  position-anchor: --message-sender;
+  left: anchor(left);
+  top: anchor(top);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  overflow: hidden;
+  color: transparent;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+
+.oc-chat-only [data-component='user-message'] > a[data-message-sender-link]:focus-visible {
+  outline: 2px solid var(--border-focus, currentColor);
+  outline-offset: 1px;
+}
+
+.oc-chat-only [data-component='user-message'][data-message-sender]:has(> a[data-message-sender-link])::before {
+  color: var(--v2-text-text-base, inherit);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 2px;
+}
+
+.oc-chat-only [data-component='user-message'][data-message-sender]:has(> a[data-message-sender-link]:hover)::before {
+  text-decoration-color: currentColor;
+}
+
+.oc-chat-only [data-component='user-message'] [data-slot='user-message-copy-wrapper'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.oc-chat-only [data-slot='user-message-meta'][data-message-sent]::after {
+  content: attr(data-message-sent);
+  flex: none;
+}
+
+.oc-chat-only [data-slot='user-message-meta']:has(> [data-slot='user-message-meta-label'])[data-message-sent]::after {
+  content: '\00b7\00a0' attr(data-message-sent);
 }

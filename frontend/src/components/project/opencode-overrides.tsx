@@ -1,9 +1,10 @@
-import { createEffect, onMount, untrack } from 'solid-js';
+import { createEffect, createMemo, on, onMount, untrack } from 'solid-js';
 import { timelinePresets, type TimelineDetail } from '@opencode/session-ui/timeline/detail';
 import { useTheme } from '@opencode/ui/theme/context';
 import { useSettings } from '@opencode/app/settings/model';
 import { useGlobal } from '@opencode/app/runtime/server/runtime';
-import type { ServerConnection } from '@opencode/app';
+import { useCommand } from '@opencode/app/shell/commands/command';
+import { ServerConnection } from '@opencode/app';
 import { BASE_FORMAT_IDS } from '~/api/model-providers';
 import { useAppearance } from '~/lib/appearance';
 import { shellChatTheme } from './opencode-shell-theme';
@@ -45,9 +46,11 @@ const pinnedEntry = (model: ModelKey, reachable: ReachableModels) => ({
 
 function pinModelVisibilityToCatalog(server: ServerConnection.Any, reachableModels: () => ReachableModels) {
   const global = useGlobal();
-  const ctx = global.ensureServerCtx(server);
+  const key = ServerConnection.key(server);
 
   createEffect(() => {
+    const ctx = global.serverCtx(key);
+    if (!ctx) return;
     const location = ctx.data.location.default();
     const served = location ? ctx.data.location.model.list(location) : undefined;
     if (!served) return;
@@ -63,14 +66,47 @@ function pinModelVisibilityToCatalog(server: ServerConnection.Any, reachableMode
   });
 }
 
-function openWorkspaceAsProject(server: ServerConnection.Any) {
-  const ctx = useGlobal().ensureServerCtx(server);
+const PROVIDER_METRICS_TOGGLE = 'debug.toggle';
+const PROVIDER_METRICS_STORE = 'opencode.global.dat:plugin.debug.bar';
 
-  onMount(() => void ctx.data.location.syncInfo().catch(() => undefined));
+function providerMetricsStoredVisible() {
+  try {
+    return JSON.parse(localStorage.getItem(PROVIDER_METRICS_STORE) ?? '{}')?.visible === true;
+  } catch {
+    return false;
+  }
+}
+
+function showProviderMetrics() {
+  const command = useCommand();
+  const registered = createMemo(() => command.options.some((option) => option.id === PROVIDER_METRICS_TOGGLE));
+  let shown = false;
+
   createEffect(() => {
-    const workspace = ctx.data.location.default()?.directory;
-    if (workspace) ctx.projects.open(workspace);
+    if (shown || !registered()) return;
+    shown = true;
+    if (providerMetricsStoredVisible()) return;
+    void command.trigger(PROVIDER_METRICS_TOGGLE);
   });
+}
+
+function openWorkspaceAsProject(server: ServerConnection.Any) {
+  const global = useGlobal();
+  const key = ServerConnection.key(server);
+  const ctx = createMemo(() => global.serverCtx(key));
+
+  createEffect(on(ctx, (current) => void current?.data.location.syncInfo().catch(() => undefined)));
+  createEffect(() => {
+    const current = ctx();
+    const workspace = current?.data.location.default()?.directory;
+    if (!workspace) return;
+    if (current.projects.forDirectory(workspace)) current.projects.touch(workspace);
+    else void current.projects.add(workspace);
+  });
+}
+
+function silenceTips() {
+  useGlobal().notifications.tip = () => undefined;
 }
 
 export function OpencodeOverrides(props: { server: ServerConnection.Any; reachableModels: () => ReachableModels }) {
@@ -83,7 +119,6 @@ export function OpencodeOverrides(props: { server: ServerConnection.Any; reachab
     if (theme.themeId() !== OPENCODE_DEFAULT_THEME_ID) theme.setTheme(OPENCODE_DEFAULT_THEME_ID);
     settings.appearance.setTabLayout('horizontal');
     settings.general.setMobileTitlebarPosition('top');
-    settings.general.setShowFileTree(false);
     settings.general.setShowCustomAgents(true);
     settings.general.setTimelineDetail(activityTimeline);
     // opencode's capture-phase listener would swallow these before the shell
@@ -108,6 +143,8 @@ export function OpencodeOverrides(props: { server: ServerConnection.Any; reachab
     () => props.reachableModels()
   );
   openWorkspaceAsProject(untrack(() => props.server));
+  showProviderMetrics();
+  silenceTips();
 
   return null;
 }

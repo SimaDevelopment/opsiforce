@@ -11,6 +11,7 @@ import {
 } from './error-types';
 import type { TenantRef, ApiError, ValidationErrorItem } from './error.schema';
 import { LIMITS } from '../../limit/limit-registry';
+import { BLOCKED_TITLE, refusalLine, type AccessRefusal } from '../../external-services/access/access-refusal';
 import type { LimitKey } from '../../limit/limit.types';
 
 type ErrorExtensions = Partial<
@@ -113,6 +114,10 @@ export const Errors = {
   maxCreatedAgents: (max: number, setting: string) =>
     new PublicApiError('max-created-agents', {
       detail: `This Project may create at most ${max} Agents (${setting}). Ask someone who can configure this Project's External Services to raise it.`,
+    }),
+  projectAccessBlocked: (reasons: readonly AccessRefusal[]) =>
+    new PublicApiError('permission-denied', {
+      detail: [`${BLOCKED_TITLE}.`, ...reasons.map(refusalLine)].join(' '),
     }),
   unexpected: () => new PublicApiError('unexpected'),
   fromForeignStatus: (status: number, detail: string) =>

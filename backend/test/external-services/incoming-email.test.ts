@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ProjectConfigurationBackups } from '../../src/external-services';
 import { shippedBuiltInServicesDir } from '../../src/external-services/registry/built-in-services';
 import { SecretSealer } from '../../src/sealing/secret-sealer';
 import { createExternalServicesTestApp, type ExternalServicesTestApp } from '../support/external-services-app';
@@ -20,6 +21,7 @@ import {
   configuringProject,
   readProjectService,
   saveProjectService,
+  saveServiceConfiguration,
   type ConfiguringProject,
 } from './support/generating';
 import { environmentDatabase, fileOnDisk } from './support/inbound';
@@ -178,6 +180,27 @@ describe('receiving email at a Project environment address, through the built-in
     expect(await (await addressOf(project)).json()).toEqual({ address: `${localPart}@${RECEIVING_DOMAIN}` });
   });
 
+  it('refuses to put back a backed-up address another environment has claimed since', async () => {
+    const restored = await configuringProject(app);
+    const claimer = await configuringProject(app);
+    const address = `orders-${crypto.randomUUID().slice(0, 8)}`;
+    const backups = app.get(ProjectConfigurationBackups);
+    await saveProjectService(app, restored, serviceId, { localPart: address });
+    const backedUp = await backups.storedIn(restored.projectEnvironmentId);
+    await saveProjectService(app, restored, serviceId, { localPart: `moved-${crypto.randomUUID().slice(0, 8)}` });
+
+    await backups.putBack(restored.projectEnvironmentId, backedUp);
+    expect(await (await addressOf(restored)).json()).toEqual({ address: `${address}@${RECEIVING_DOMAIN}` });
+
+    await saveProjectService(app, restored, serviceId, { localPart: `moved-${crypto.randomUUID().slice(0, 8)}` });
+    const claimed = await saveProjectService(app, claimer, serviceId, { localPart: address });
+    expect(claimed.statusCode, claimed.body).toBe(200);
+
+    await expect(backups.putBack(restored.projectEnvironmentId, backedUp)).rejects.toThrow();
+    expect(await (await addressOf(claimer)).json()).toEqual({ address: `${address}@${RECEIVING_DOMAIN}` });
+    expect(await (await addressOf(restored)).json()).not.toEqual({ address: `${address}@${RECEIVING_DOMAIN}` });
+  });
+
   it('gives the configuration dialog the receiving domain its address template needs, and no secret', async () => {
     const project = await configuringProject(app);
 
@@ -186,6 +209,52 @@ describe('receiving email at a Project environment address, through the built-in
     expect(view.statusCode, view.body).toBe(200);
     expect(view.json().templateValues).toEqual({ 'serviceConfiguration.receivingDomain': RECEIVING_DOMAIN });
     expect(view.body).not.toContain(MAILGUN_SIGNING_KEY);
+  });
+
+  it('lets the configurer choose the address, refusing one another environment holds, a reserved or a malformed one', async () => {
+    const holder = await configuringProject(app);
+    const chooser = await configuringProject(app);
+    const chosen = `orders-${crypto.randomUUID().slice(0, 8)}`;
+
+    const saved = await saveProjectService(app, holder, serviceId, { localPart: chosen });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(await (await addressOf(holder)).json()).toEqual({ address: `${chosen}@${RECEIVING_DOMAIN}` });
+
+    const taken = await saveProjectService(app, chooser, serviceId, { localPart: chosen });
+    expect(taken.statusCode).toBe(400);
+    expect(taken.body).toContain('is taken');
+
+    const reserved = await saveProjectService(app, chooser, serviceId, { localPart: 'support' });
+    expect(reserved.statusCode).toBe(403);
+    expect(reserved.json()).toMatchObject({ code: 'configuration-not-allowed', setting: 'localPart' });
+
+    const malformed = await saveProjectService(app, chooser, serviceId, { localPart: 'Orders' });
+    expect(malformed.statusCode).toBe(403);
+    expect(malformed.json()).toMatchObject({ code: 'configuration-not-allowed', setting: 'localPart' });
+  });
+
+  it('lets the operator turn off the common role names through a real save, keeping only the names they list', async () => {
+    const operator = await platformOperator(app);
+    const chooser = await configuringProject(app);
+    const ownName = `desk-${crypto.randomUUID().slice(0, 8)}`;
+    const configure = (values: Record<string, unknown>) =>
+      saveServiceConfiguration(app, operator, serviceId, { receivingDomain: RECEIVING_DOMAIN, ...values });
+
+    try {
+      const turnedOff = await configure({ reserveRoleNames: false, reservedLocalParts: ownName });
+      expect(turnedOff.statusCode, turnedOff.body).toBe(200);
+      expect(await storedPlatformServiceConfiguration(EMAIL_SERVICE)).toMatchObject({ reserveRoleNames: false });
+
+      const roleName = await saveProjectService(app, chooser, serviceId, { localPart: 'support' });
+      expect(roleName.statusCode, roleName.body).toBe(200);
+
+      const listed = await saveProjectService(app, chooser, serviceId, { localPart: ownName });
+      expect(listed.statusCode).toBe(403);
+      expect(listed.json()).toMatchObject({ code: 'configuration-not-allowed', setting: 'localPart' });
+    } finally {
+      await saveProjectService(app, chooser, serviceId, { localPart: `freed-${crypto.randomUUID().slice(0, 8)}` });
+      await configure({ reserveRoleNames: true, reservedLocalParts: '' });
+    }
   });
 
   it('stores mail sent to the address as an email.received Event with its attachments as files', async () => {

@@ -16,6 +16,7 @@
 
 **Projects** (`projects/`)
 - [Environments](projects/environments.md) — the two-entity model, Environment Slugs, App Auth and the Environments switcher
+- [Project link](projects/project-link.md) — copying a Project's address for colleagues and the line saying who can open it
 - [Public URL](projects/public-url.md) — the address each App answers on, its App Slug, Edit URL and the older addresses that keep serving
 - [Custom domain](projects/custom-domain.md) — adding an address on the customer's own domain to an App, the Domains dialog, the records it shows, each status, and the Limit
 - [DNS check](projects/dns-check.md) — how a domain's record proves its owner chose the App, when Check runs, and taking a domain from another App
@@ -27,13 +28,19 @@
 - [Export and Import](projects/export-import.md) — carrying a Project to another deployment as a file
 - [App](projects/app.md) — per-environment App Details and runtime identity
 - [App User](projects/app-user.md) — the Project's own sign-in accounts for its Apps and the provider behind them
+- [App sign-in sessions](projects/app-sign-in-sessions.md) — how long a visitor signed in through a Sign-in provider or Manual App Auth stays signed in, renewal and signing out
 - [App Readiness](projects/app-readiness.md) — how Go-live and serving are pushed from the pod
-- [Schedule](projects/schedule.md) — agent-registered cron jobs owned by one environment
+- [Schedule](projects/schedule.md) — agent-registered recurring or one-time work owned by one environment
+- [Agent Schedule](projects/agent-schedule.md) — how a Schedule's run sends its Prompt into a Session, and when it skips
 - [Files](projects/files.md) — the curated view of an environment's workspace files, uploads and deletes
 - [File preview](projects/file-preview.md) — reading a deliverable in the side panel and the inline content endpoint
 - [Desktop](projects/desktops.md) — the pod's one GUI display, how it streams to the preview panel and how the Agent hands it over
 - [File Downloads](projects/file-downloads.md) — how a `/workspace/...` chat link becomes a download
 - [Dictation](projects/dictation.md) — speech into the prompt draft and what decides availability
+- [Out of budget](projects/out-of-budget.md) — the sidebar row's sign and the banner when a Budget is used up or nearly
+- [Budget checks](projects/budget-checks.md) — when a Project's Budgets are read back from Bifrost
+- [Budget notification settings](projects/budget-notification-settings.md) — the Warning threshold and email switches a Project follows or overrides
+- [Budget emails](projects/budget-emails.md) — the author's warning and out-of-budget emails, once per crossing
 
 **Agent system** (`agent-system/`)
 - [Agent](agent-system/agent.md) — the profile, how it reaches a workspace, the model and the model catalog
@@ -44,11 +51,13 @@
 - [Dynamic Delivery](agent-system/dynamic-delivery.md) — who writes which file in a workspace, and when a change reaches one
 - [Switch off (Skill)](agent-system/switch-off-skill.md) — one environment hiding a Skill from its agent, and the chat bar's Skills popover
 - [Platform Skill](agent-system/platform-skill.md) — the shared skill carrying the App contract every Agent runs under
+- [App Auth Skill](agent-system/app-auth-skill.md) — what an Agent knows and reads about the built-in sign-in, and what it leaves to the user
 - [Skill & Agent Builder](agent-system/skill-agent-builder.md) — authoring by conversation, one chat per Skill or Agent
 - [Test Project](agent-system/test-project.md) — the one Project a Builder chat tests its subject in, and its Update and Reset
 - [Agent Updates](agent-system/agent-updates.md) — bringing existing workspaces in line with a newer profile
 - [Agent Status](agent-system/agent-status.md) — the Working/Idle signal behind the sidebar spinner
 - [Document Generation](agent-system/document-generation.md) — the baked docx, pptx, xlsx and pdf stack and the Generated files convention
+- [Web search](agent-system/web-search.md) — an Agent's search through the backend, its Allowances, Rate limits and Out of allowance emails
 
 **Gateways** (`gateways/`)
 - [LLM Gateway](gateways/llm-gateway.md) — Bifrost, per-Project virtual keys, budgets and provider routing: providers and weights of both keys owned by the UI
@@ -59,8 +68,13 @@
 **External services** (`external-services/`)
 - [Service manifest](external-services/service-manifest.md) — what an External Service is made of: the folder, `service.json`, its routes and the SDK
 - [Gate](external-services/gate.md) — how a pod's call reaches a service's Service host, the Caller identity it carries, and the platform's own form calls and hooks
-- [Configuration](external-services/configuration.md) — the Service and Project configurations: storage, sealing, Available, saves, Rotate and after-save hooks
+- [Configuration](external-services/configuration.md) — the three configuration levels: storage, sealing, Available, how a service reads them, form calls, saves, Rotate and after-save hooks
+- [Project configuration](external-services/project-configuration.md) — the chat bar, Disconnect and the configurations a new Project starts with
+- [User configuration](external-services/user-configuration.md) — Your accounts, Your Development account and whose account a Personal service's call uses
+- [OAuth accounts](external-services/oauth-accounts.md) — signing an `oauth` field in, refreshing its tokens under lock and Remove
+- [Owner-only Project](external-services/owner-only-project.md) — the lock a Personal connection brings, what it refuses and Make available
 - [Event](external-services/events.md) — webhooks into Events: the Webhook address, delivery to chosen environments, the per-environment store and the doorbell
+- [Project access check](external-services/project-access-check.md) — Allowed users, User pickers and canAccessProject: who may use a service, and the check on opening and writing a Project
 - [Call log](external-services/call-log.md) — what each call records, retention, Usage and who reads them
 - [Service skill](external-services/service-skill.md) — a service's Skill in the Store, given per Agent or per configured Project, and how it reaches Projects
 - [External Service Builder](external-services/external-service-builder.md) — writing, testing, publishing and retiring a Custom External Service, and its Default environment
@@ -103,6 +117,7 @@
 **Operations** (`operations/`)
 - [Quickstart](operations/quickstart.md) — stand up the local stack with `yarn dev`
 - [Commands](operations/commands.md) — day-to-day checks, database tasks and local ports
+- [Outgoing email](operations/outgoing-email.md) — the four `MAILGUN_*` values, the Pulumi stack the deploy reads the key from, and local Mailpit
 - [Test the desktop in an image](operations/test-the-desktop.md) — the desktop manager's tests against a real X11 display
 - [Local orchestration](operations/local-orchestration.md) — the tunnel, Tilt and the static identity
 - [Test Custom domains locally](operations/test-custom-domains-locally.md) — point a domain you own at a local App, and where to look when a status gets stuck
@@ -113,6 +128,7 @@
 - [Upgrade opencode](operations/upgrade-opencode.md) — move the agent image to a new opencode build
 - [Migrate process logs to files](operations/migrate-process-logs-to-files.md) — move existing workspaces off the `process_logs`/`process_events` tables, from the backend pod
 - [Roll out the Agent & Skill Platform](operations/agent-skill-platform-rollout.md) — the per-environment values, the image bump and the checks that prove delivery works
+- [Roll out Web search](operations/roll-out-web-search.md) — the vendor key in each backend secret, the keyless check and rotating the key once old pods are gone
 - [Turn on Custom domains](operations/turn-on-custom-domains.md) — the cluster issuer, the backend values, a real-domain issuance test
 - [Add a permission](operations/add-a-permission.md) — Pulumi, frontend and backend steps
 - [Add an external service](operations/add-an-external-service.md) — a folder with a Service manifest, its `service.ts` and a Service skill, and one commit

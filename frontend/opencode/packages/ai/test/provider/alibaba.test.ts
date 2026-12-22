@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test"
 import { ConfigProvider, Effect } from "effect"
 import { Headers } from "effect/http"
-import { Auth, LLM, LLMClient, LLMRequest, Message, ReasoningPart, ToolDefinition } from "../../src/index.js"
+import { AI, ai, Message, ReasoningPart, ToolDefinition } from "../../src/effect.js"
+import { Auth } from "../../src/route.js"
 import { Alibaba } from "../../src/providers.js"
 import { compileRequest } from "../../src/route/client.js"
 import { Endpoint } from "../../src/route/endpoint.js"
 import { it } from "../lib/effect.js"
 import { dynamicResponse } from "../lib/http.js"
 import { sseEvents } from "../lib/sse.js"
+import { generateResponse } from "../lib/response.js"
 
 const tool = ToolDefinition.make({
   name: "lookup",
@@ -34,7 +36,7 @@ it.effect("Alibaba owns regional shared and workspace-specific endpoints", () =>
       expect(provider.model).toBe(provider.chat)
       for (const api of ["chat", "messages", "responses"] as const) {
         const model = provider[api]("qwen-plus-us")
-        const request = LLM.request({ model, prompt: "Hello" })
+        const request = ai.request({ model, prompt: "Hello" })
         const compiled = yield* compileRequest(request)
         expect(Endpoint.render(model.route.endpoint, { request, body: compiled.body }).toString()).toBe(
           `https://llm-fixture.${region}.maas.aliyuncs.com${paths[api]}`,
@@ -64,7 +66,7 @@ it.effect("Alibaba owns regional shared and workspace-specific endpoints", () =>
     ]) {
       const provider = Alibaba.configure({ region, apiKey: "fixture" })
       for (const api of ["chat", "messages", "responses"] as const) {
-        const request = LLM.request({ model: provider[api]("qwen3.8-max") })
+        const request = ai.request({ model: provider[api]("qwen3.8-max"), prompt: "Hello" })
         const compiled = yield* compileRequest(request)
         expect(Endpoint.render(request.model.route.endpoint, { request, body: compiled.body }).toString()).toBe(
           `https://${host}${paths[api]}`,
@@ -118,7 +120,7 @@ it.effect("Alibaba resolves explicit auth, API keys, and regional environment cr
     ]) {
       const provider = Alibaba.configure({ region: "ap-southeast-1", ...item.config })
       for (const api of ["chat", "messages", "responses"] as const) {
-        const request = LLM.request({ model: provider[api]("qwen3.8-max") })
+        const request = ai.request({ model: provider[api]("qwen3.8-max"), prompt: "Hello" })
         const headers = yield* request.model.route.auth
           .apply({ request, method: "POST", url: "https://fixture", body: "{}", headers: Headers.empty })
           .pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: item.env }))))
@@ -133,13 +135,21 @@ it.effect("Alibaba keeps native reasoning controls and future efforts on their s
     const provider = Alibaba.configure({ region: "ap-southeast-1", apiKey: "fixture" })
     for (const effort of ["none", "minimal", "low", "medium", "high", "xhigh", "max", "future-effort"]) {
       const chat = yield* compileRequest(
-        LLM.request({ model: provider.chat("qwen3.8-max"), providerOptions: { reasoningEffort: effort } }),
+        ai.request({
+          model: provider.chat("qwen3.8-max"),
+          prompt: "Hello",
+          providerOptions: { reasoningEffort: effort },
+        }),
       )
       const messages = yield* compileRequest(
-        LLM.request({ model: provider.messages("qwen3.8-max"), providerOptions: { effort } }),
+        ai.request({ model: provider.messages("qwen3.8-max"), prompt: "Hello", providerOptions: { effort } }),
       )
       const responses = yield* compileRequest(
-        LLM.request({ model: provider.responses("qwen3.8-max"), providerOptions: { reasoningEffort: effort } }),
+        ai.request({
+          model: provider.responses("qwen3.8-max"),
+          prompt: "Hello",
+          providerOptions: { reasoningEffort: effort },
+        }),
       )
       expect(chat.body.reasoning_effort).toBe(effort)
       expect(messages.body.output_config).toEqual({ effort })
@@ -151,10 +161,12 @@ it.effect("Alibaba keeps native reasoning controls and future efforts on their s
     }
     for (const enableThinking of [true, false]) {
       const chat = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model: provider.chat("qwen3.7-plus"),
+          prompt: "Hello",
           tools: [tool],
-          generation: { maxTokens: 1234, topK: 20 },
+          maxTokens: 1234,
+          topK: 20,
           providerOptions: {
             enableThinking,
             thinkingBudget: 512,
@@ -188,8 +200,9 @@ it.effect("Alibaba keeps native reasoning controls and future efforts on their s
         expect.objectContaining({ function: expect.not.objectContaining({ strict: expect.anything() }) }),
       ])
       const responses = yield* compileRequest(
-        LLM.request({
+        ai.request({
           model: provider.responses("qwen3.7-plus"),
+          prompt: "Hello",
           providerOptions: { enableThinking, store: false, previousResponseId: "resp_previous" },
         }),
       )
@@ -206,7 +219,7 @@ it.effect("Alibaba keeps native reasoning controls and future efforts on their s
       { type: "future", budget_tokens: 4096 },
     ]) {
       const messages = yield* compileRequest(
-        LLM.request({ model: provider.messages("qwen3.7-plus"), providerOptions: { thinking } }),
+        ai.request({ model: provider.messages("qwen3.7-plus"), prompt: "Hello", providerOptions: { thinking } }),
       )
       expect(messages.body.thinking).toEqual({
         type: thinking.type,
@@ -221,18 +234,18 @@ it.effect("Alibaba fits explicit thinking budgets to half the output limit", () 
     const provider = Alibaba.configure({ region: "ap-southeast-1", apiKey: "fixture" })
     const chat = (maxTokens?: number) =>
       compileRequest(
-        LLM.request({
+        ai.request({
           model: provider.chat("qwen3.7-plus"),
           prompt: "hi",
-          ...(maxTokens === undefined ? {} : { generation: { maxTokens } }),
+          ...(maxTokens === undefined ? {} : { maxTokens }),
           providerOptions: { enableThinking: true, thinkingBudget: 131_071 },
         }),
       ).pipe(Effect.map((prepared) => prepared.body.thinking_budget))
     const messages = yield* compileRequest(
-      LLM.request({
+      ai.request({
         model: provider.messages("qwen3.7-plus"),
         prompt: "hi",
-        generation: { maxTokens: 32_000 },
+        maxTokens: 32_000,
         providerOptions: { thinking: { type: "enabled", budgetTokens: 131_071 } },
       }),
     )
@@ -252,7 +265,7 @@ it.effect("Alibaba validates malformed options before execution", () =>
       ["responses", { enableThinking: "false" }],
     ] as const) {
       const model = provider[api]("qwen3.8-max").route.with({ providerOptions }).model({ id: "qwen3.8-max" })
-      const error = yield* compileRequest(LLM.request({ model })).pipe(Effect.flip)
+      const error = yield* compileRequest(ai.request({ model, prompt: "Hello" })).pipe(Effect.flip)
       expect(error.reason._tag).toBe("InvalidRequest")
     }
   }),
@@ -261,16 +274,14 @@ it.effect("Alibaba validates malformed options before execution", () =>
 it.effect("Alibaba preserves unsigned and signed Messages thinking without a budget requirement", () =>
   Effect.gen(function* () {
     const result = yield* compileRequest(
-      LLM.request({
+      ai.request({
         model: Alibaba.configure({ region: "ap-southeast-1", apiKey: "fixture" }).messages("qwen3.8-max"),
         providerOptions: { thinking: { type: "enabled" }, effort: "low" },
         messages: [
           Message.user("Hello"),
           Message.assistant([
-            ReasoningPart.make({ type: "reasoning", text: "unsigned" }),
-            ReasoningPart.make({
-              type: "reasoning",
-              text: "signed",
+            ReasoningPart.make("unsigned"),
+            ReasoningPart.make("signed", {
               providerMetadata: { alibaba: { signature: "opaque" } },
             }),
           ]),
@@ -293,8 +304,8 @@ it.effect("Alibaba preserves unsigned and signed Messages thinking without a bud
 )
 
 it.effect("Alibaba serializes Messages configuration, per-request controls, and final HTTP overlays", () =>
-  LLMClient.generate(
-    LLM.request({
+  AI.generate(
+    ai.request({
       model: Alibaba.configure({
         baseURL: "https://gateway.example/v1",
         apiKey: "fixture",
@@ -335,7 +346,7 @@ it.effect("Alibaba serializes Messages configuration, per-request controls, and 
 
 it.effect("Alibaba Responses lowers hosted tools and named selection using HTTP even with a WebSocket executor", () =>
   Effect.gen(function* () {
-    const request = LLM.request({
+    const request = ai.request({
       model: Alibaba.configure({ region: "ap-southeast-1", apiKey: "fixture" }).responses("qwen3.8-max"),
       tools: [Alibaba.webSearch(), Alibaba.webExtractor(), Alibaba.codeInterpreter(), tool],
       prompt: "Hello",
@@ -347,15 +358,13 @@ it.effect("Alibaba Responses lowers hosted tools and named selection using HTTP 
       { type: "code_interpreter" },
       { type: "function", name: "lookup" },
     ])
-    const named = yield* compileRequest(
-      LLMRequest.update(request, { tools: [tool], toolChoice: { type: "tool", name: "lookup" } }),
-    )
+    const named = yield* compileRequest({ ...request, tools: [tool], toolChoice: { type: "tool", name: "lookup" } })
     expect(named.body.tool_choice).toEqual({
       type: "allowed_tools",
       mode: "required",
       tools: [{ type: "function", name: "lookup" }],
     })
-    const response = yield* LLMClient.generate(request, {
+    const response = yield* generateResponse(request, {
       webSocket: { execute: () => Effect.die("Unexpected WebSocket") },
     })
     expect(response.toolCalls).toMatchObject([
@@ -365,9 +374,10 @@ it.effect("Alibaba Responses lowers hosted tools and named selection using HTTP 
         input: { urls: ["https://example.com"], goal: "Read the page" },
       },
     ])
-    const replay = yield* compileRequest(
-      LLMRequest.update(request, { messages: [...request.messages, response.message, Message.user("Continue")] }),
-    )
+    const replay = yield* compileRequest({
+      ...request,
+      messages: [...request.messages, response.message, Message.user("Continue")],
+    })
     expect(replay.body.input).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

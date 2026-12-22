@@ -6,6 +6,13 @@ import type { ProjectResponse } from '../project/project.types';
 import { TenantService } from '../tenant/tenant.service';
 import { CurrentUser, type UserContext } from '../user/user.decorator';
 import { UserService } from '../user/user.service';
+import { RequirePermission } from '../permission/permission.guard';
+import { BudgetChecks } from '../budgets/budget-checks.service';
+import {
+  projectNotificationSettings,
+  updateProjectNotificationSettings,
+  type ProjectBudgetNotificationSettings,
+} from '../budgets/notification-settings';
 import type {
   KeyType,
   BifrostBudget,
@@ -40,7 +47,8 @@ export class UsageController {
     private readonly bifrostService: BifrostService,
     private readonly projectService: ProjectService,
     private readonly tenantService: TenantService,
-    private readonly userService: UserService
+    private readonly userService: UserService,
+    private readonly budgetChecks: BudgetChecks
   ) {}
 
   private async requireVisibleProject(
@@ -48,8 +56,8 @@ export class UsageController {
     tenant: TenantContext,
     user: UserContext
   ): Promise<ProjectResponse> {
-    const userId = await this.userService.resolveUserId(user, tenant.tenantId);
-    return this.projectService.findOneForUser({ projectId, tenantId: tenant.tenantId, userId });
+    const viewer = await this.userService.resolveVisibilityViewer(user, tenant.tenantId);
+    return this.projectService.findOneForUser(projectId, viewer);
   }
 
   @Get('projects/:id/budgets')
@@ -64,6 +72,7 @@ export class UsageController {
   }
 
   @Put('projects/:id/budgets')
+  @RequirePermission('can_manage_project_budget_settings')
   async updateProjectKeyBudget(
     @Param('id') id: string,
     @Body() body: UpdateBudgetRequest,
@@ -84,6 +93,7 @@ export class UsageController {
       throw new BadRequestException('maxBudget must be a non-negative number');
     }
     await this.bifrostService.updateKeyBudget(id, body.keyType, body.maxBudget, body.budgetDuration);
+    await this.budgetChecks.checkAfterChange({ projectId: id });
     return toKeyBudgetEntries(await this.bifrostService.getProjectKeyBudgets(id));
   }
 
@@ -101,6 +111,7 @@ export class UsageController {
   }
 
   @Put('projects/:id/budget')
+  @RequirePermission('can_manage_project_budget_settings')
   async updateProjectBudgetLimit(
     @Param('id') id: string,
     @Body() body: UpdateProjectBudgetRequest,
@@ -125,8 +136,34 @@ export class UsageController {
       body.maxBudget > 0 ? { max_limit: body.maxBudget, reset_duration: body.budgetDuration } : undefined;
 
     await this.bifrostService.updateTeamBudget(project.bifrostProjectId, budget);
+    await this.budgetChecks.checkAfterChange({ projectId: id });
 
     return toBudgetResponse(budget ?? null);
+  }
+
+  @Get('projects/:id/budget-notifications')
+  async getProjectBudgetNotifications(
+    @Param('id') id: string,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ): Promise<ProjectBudgetNotificationSettings> {
+    await this.requireVisibleProject(id, tenant, user);
+    return projectNotificationSettings(id);
+  }
+
+  @Put('projects/:id/budget-notifications')
+  @RequirePermission('can_manage_project_budget_settings')
+  async updateProjectBudgetNotifications(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentTenant() tenant: TenantContext,
+    @CurrentUser() user: UserContext
+  ): Promise<ProjectBudgetNotificationSettings> {
+    await this.requireVisibleProject(id, tenant, user);
+    await this.budgetChecks.checkAfterSettingsChange({ projectId: id }, () =>
+      updateProjectNotificationSettings(id, body)
+    );
+    return projectNotificationSettings(id);
   }
 
   @Get('tenant/budget')
@@ -144,6 +181,7 @@ export class UsageController {
   }
 
   @Put('tenant/budget')
+  @RequirePermission('can_manage_tenant_budget')
   async updateTenantBudgetConfig(
     @Body() body: UpdateTenantBudgetRequest,
     @CurrentTenant() tenant: TenantContext
@@ -167,6 +205,7 @@ export class UsageController {
       body.tenantBudget > 0 ? { max_limit: body.tenantBudget, reset_duration: body.budgetDuration } : undefined;
 
     await this.bifrostService.updateCustomerBudget(tenantRecord.bifrostTenantId, budget);
+    await this.budgetChecks.checkAfterChange({ tenantId: tenantRecord.id });
 
     return {
       tenantBudget: budget?.max_limit ?? null,

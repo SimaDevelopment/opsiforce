@@ -11,24 +11,32 @@ import type { AtomicServiceState } from './service-state.ts';
 export interface ServiceTypes {
   serviceConfiguration: object;
   projectConfiguration: object;
+  userConfiguration?: object;
   settings: string;
   events: string;
 }
 
+export type UserConfigurationOf<Types extends ServiceTypes> = Types extends { userConfiguration: infer Values }
+  ? Values
+  : FormValues;
+
 export interface AnyServiceTypes extends ServiceTypes {
   serviceConfiguration: FormValues;
   projectConfiguration: FormValues;
+  userConfiguration: FormValues;
 }
 
 export interface Configurations<Types extends ServiceTypes = AnyServiceTypes> {
   serviceConfiguration: Types['serviceConfiguration'];
   projectConfiguration: Types['projectConfiguration'] | null;
+  userConfiguration?: UserConfigurationOf<Types> | null;
 }
 
 export interface ProjectConfigurationEntry<Types extends ServiceTypes = AnyServiceTypes> {
   projectId: string;
   projectEnvironmentId: string;
   projectConfiguration: Types['projectConfiguration'];
+  owner: string | null;
 }
 
 export interface DeliveredEventFile {
@@ -64,11 +72,16 @@ export interface LookupSource {
   readonly [upstreamLookups]?: UpstreamLookup;
 }
 
+export interface RefreshOptions {
+  refresh?: boolean;
+}
+
 export interface ServiceHandle<Types extends ServiceTypes = AnyServiceTypes> extends LookupSource {
   readonly state: AtomicServiceState;
   readonly webhookUrl: string;
-  configuration(): Promise<Types['serviceConfiguration']>;
+  configuration(options?: RefreshOptions): Promise<Types['serviceConfiguration']>;
   projectConfigurations(): Promise<ProjectConfigurationEntry<Types>[]>;
+  userConfiguration(userId: string, options?: RefreshOptions): Promise<UserConfigurationOf<Types> | null>;
   deliver(event: DeliveredEvent<Types>, options: { to: readonly string[] }): Promise<DeliveryResult[]>;
   count(name: string, n: number, options?: { projectEnvironment?: string }): void;
 }
@@ -78,11 +91,13 @@ export interface RouteContext<Types extends ServiceTypes = AnyServiceTypes> exte
   readonly params: Readonly<Record<string, string>>;
   readonly projectConfiguration: Types['projectConfiguration'];
   readonly serviceConfiguration: Types['serviceConfiguration'];
+  readonly userConfiguration: UserConfigurationOf<Types>;
   readonly missingServiceFields: readonly string[];
   readonly state: AtomicServiceState;
   readonly service: ServiceHandle<Types>;
   count(name: string, n?: number): void;
   note(fields: Record<string, unknown>): void;
+  refreshConnections(): Promise<boolean>;
   allow(): Verdict;
   notAllowed(refusal: { setting?: Types['settings']; message: string }): Verdict;
   notSupported(message?: string): Verdict;
@@ -90,7 +105,7 @@ export interface RouteContext<Types extends ServiceTypes = AnyServiceTypes> exte
 
 export type Awaitable<Value> = Value | Promise<Value>;
 
-export type FormName = 'serviceForm' | 'projectForm';
+export type FormName = 'serviceForm' | 'projectForm' | 'userForm';
 
 export interface OptionItem {
   value: string;
@@ -180,13 +195,29 @@ export interface CounterDeclaration {
 
 export interface FormHandlerContext<Types extends ServiceTypes = AnyServiceTypes> extends LookupSource {
   readonly caller: CallerIdentity;
+  readonly user: string | null;
   readonly form: FormName;
   readonly serviceConfiguration: Types['serviceConfiguration'];
   readonly projectConfiguration: Types['projectConfiguration'] | null;
+  readonly userConfiguration: UserConfigurationOf<Types> | null;
   readonly state: AtomicServiceState;
   readonly service: ServiceHandle<Types>;
   note(fields: Record<string, unknown>): void;
 }
+
+export interface AccessContext<Types extends ServiceTypes = AnyServiceTypes> {
+  readonly user: string;
+  readonly caller: CallerIdentity;
+  readonly serviceConfiguration: Types['serviceConfiguration'];
+  readonly missingServiceFields: readonly string[];
+  allow(): Verdict;
+  notAllowed(refusal: { setting?: Types['settings']; message: string }): Verdict;
+}
+
+export type CanAccessProject<Types extends ServiceTypes = AnyServiceTypes> = (
+  projectConfiguration: Types['projectConfiguration'],
+  ctx: AccessContext<Types>
+) => Awaitable<Verdict>;
 
 export interface WebhookContext<Types extends ServiceTypes = AnyServiceTypes> extends LookupSource {
   readonly caller: CallerIdentity;
@@ -220,6 +251,10 @@ export interface ConfigurationHooks<Types extends ServiceTypes = AnyServiceTypes
     change: ConfigurationChange<Types['projectConfiguration']>,
     ctx: FormHandlerContext<Types>
   ): Awaitable<void>;
+  onUserConfigurationSaved?(
+    change: ConfigurationChange<UserConfigurationOf<Types>>,
+    ctx: FormHandlerContext<Types>
+  ): Awaitable<void>;
 }
 
 export interface ServiceDefinition<Types extends ServiceTypes = AnyServiceTypes> {
@@ -230,6 +265,7 @@ export interface ServiceDefinition<Types extends ServiceTypes = AnyServiceTypes>
   info?: Record<string, (draft: FormDraft, ctx: FormHandlerContext<Types>) => Awaitable<InfoResult>>;
   buttons?: Record<string, (draft: FormDraft, ctx: FormHandlerContext<Types>) => Awaitable<ButtonResult>>;
   hooks?: ConfigurationHooks<Types>;
+  canAccessProject?: CanAccessProject<Types>;
   webhook?: WebhookHandler<Types>;
   background?: (service: ServiceHandle<Types>, signal: AbortSignal) => unknown;
   refusal?: RefusalOverride;
@@ -372,6 +408,9 @@ export function defineService<Types extends ServiceTypes = AnyServiceTypes>(
     }
   }
   checkCounters(definition.counters ?? {});
+  if (definition.canAccessProject !== undefined && typeof definition.canAccessProject !== 'function') {
+    throw new ServiceDefinitionError('canAccessProject is a function of the Project configuration and ctx');
+  }
   const defined: DefinedService<Types> = Object.freeze({
     definition,
     manifest: check.manifest,

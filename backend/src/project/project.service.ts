@@ -8,7 +8,6 @@ import {
   Inject,
   forwardRef,
   OnApplicationBootstrap,
-  Optional,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -33,24 +32,24 @@ import {
   tenantSettings,
   projectDuplicateJobs,
   projectTransferJobs,
+  users,
 } from '../../db/schema';
-import {
-  accessibleProjectsFilter,
-  hiddenProjectReachOf,
-  isHiddenProjectReachable,
-  visibleProjectsFilter,
-} from './project-visibility';
+import { accessibleProjectsFilter, isHiddenProjectReachable, visibleProjectsFilter } from './project-visibility';
+import type { VisibilityViewer } from './visibility-viewer';
 import { PodService, PodStartupFailedError } from '../pod/pod.service';
 import { PodCacheService } from '../pod/pod.cache.service';
 import { ProxyService } from '../proxy/proxy.service';
 import { podWebhookUrl } from '../external-services/configuration/webhook-url';
+import { ProjectAccess, type ProjectViewer } from './project-access';
 import { ProjectPoolService } from '../pool/project-pool.service';
 import { TimeoutService } from '../timeout/timeout.service';
 import { BifrostService } from '../bifrost/bifrost.service';
 import { ModelProvidersService } from '../model-provider/model-provider.service';
+import { copyProjectSwitches } from '../model-provider/project-switches';
 import { appSlugBrokenRule, toAppSlug } from '../common/app-slug';
 import { assertIdleTimeoutMs } from '../common/validation';
 import { restoreEnvJsonBackup } from '../common/env-file';
+import { PublishBackups } from '../publish-backup/publish-backups';
 import { settleReplacedAppData } from '../publish/app-data';
 import { publishJobDone } from '../publish/publish-job-done';
 import { keepingAppDetails } from '../publish/app-details-file';
@@ -63,6 +62,7 @@ import { ScheduleService } from '../schedule/schedule.service';
 import { AgentService } from '../agent/agent.service';
 import { EnvironmentService } from '../environment/environment.service';
 import { DEVELOPMENT_ENVIRONMENT_NAME } from '../environment/environment.types';
+import { BudgetChecks } from '../budgets/budget-checks.service';
 import { PROJECT_LIFECYCLE, type ProjectLifecycle } from './project-lifecycle';
 import { GitService } from '../git/git.service';
 import { ProjectEnvironmentService } from '../project-environment/project-environment.service';
@@ -144,6 +144,13 @@ interface AppDetailsPatch {
   name?: string;
   description?: string | null;
   appSlug?: string;
+}
+
+interface ProjectVisibilityFacts {
+  id: string;
+  workspaceId: string | null;
+  kind: string | null;
+  createdBy: string | null;
 }
 
 function environmentIdFromPodLabels(pod: V1Pod): string | null {
@@ -251,6 +258,12 @@ const projectOrderBy = () =>
 
 const effectiveStatus = sql<ProjectStatus>`CASE WHEN ${projects.disabled} THEN 'disabled' ELSE ${projectEnvironments.status} END`;
 
+const createdByName = sql<string | null>`(
+  SELECT COALESCE(${users.displayName}, ${users.email})
+  FROM ${users}
+  WHERE ${users.id} = ${projects.createdBy}
+)`;
+
 const projectEnvAll = alias(projectEnvironments, 'project_env_all');
 const projectAppEnv = alias(projectApps, 'project_app_env');
 
@@ -265,8 +278,10 @@ const projectSelectFields = {
   disabled: projects.disabled,
   bifrostProjectId: projects.bifrostProjectId,
   createdBy: projects.createdBy,
+  createdByName: createdByName.as('created_by_name'),
   createdByProjectId: projects.createdByProjectId,
   kind: projects.kind,
+  ownerOnlyUserId: projects.ownerOnlyUserId,
   importedAgent: projects.importedAgent,
   directory: projectEnvironments.directory,
   status: effectiveStatus.as('status'),
@@ -336,9 +351,12 @@ export class ProjectService implements OnApplicationBootstrap {
     private readonly proxyService: ProxyService,
     private readonly deliveryService: DeliveryService,
     private readonly customDomainCluster: CustomDomainCluster,
+    private readonly budgetChecks: BudgetChecks,
+    private readonly projectAccess: ProjectAccess,
     @InjectQueue(PROJECT_DUPLICATE_QUEUE)
     private readonly duplicateQueue: Queue<ProjectDuplicateJobData>,
-    @Optional() @Inject(PROJECT_LIFECYCLE) private readonly lifecycle?: ProjectLifecycle
+    @Inject(PROJECT_LIFECYCLE) private readonly lifecycle: ProjectLifecycle,
+    private readonly publishBackups: PublishBackups
   ) {}
 
   async onApplicationBootstrap() {
@@ -536,6 +554,7 @@ export class ProjectService implements OnApplicationBootstrap {
     } = context;
     const agentId = dto?.agentId ?? (await this.agentService.getDefaultAgentId(tenantId));
     if (dto?.agentId) await this.agentService.assertLiveForProjectCreate(agentId, tenantId, createdBy, kind);
+    if (createdBy && kind === null) await this.lifecycle.creating({ tenantId, userId: createdBy }, agentId);
     const timeouts = await this.creationTimeouts(tenantId, kind);
     const inactivityCleanup = await inactivityCleanupForNewProject(
       agentId,
@@ -652,7 +671,7 @@ export class ProjectService implements OnApplicationBootstrap {
     });
 
     await this.discardOnFailure(id, async () => {
-      await this.lifecycle?.created(id);
+      await this.lifecycle.created(id);
       await configureBeforeDelivery?.(id);
       await this.createBifrostResources(id, tenantId);
       await this.createGatewayKey(id, id, tenantId);
@@ -663,7 +682,7 @@ export class ProjectService implements OnApplicationBootstrap {
       await this.discardHalfCreatedProject(id);
       throw new InternalServerErrorException(`Could not deliver the agent's files: ${(err as Error).message}`);
     }
-    await this.lifecycle?.delivered(id);
+    await this.lifecycle.delivered(id);
     this.spawnStartupWorker(id);
 
     return this.findOne(id, tenantId);
@@ -676,7 +695,7 @@ export class ProjectService implements OnApplicationBootstrap {
     createdBy: string | null
   ): Promise<ProjectResponse> {
     const [source] = await db
-      .select({ kind: projects.kind })
+      .select({ kind: projects.kind, ownerOnlyUserId: projects.ownerOnlyUserId })
       .from(projects)
       .where(and(eq(projects.id, sourceId), eq(projects.tenantId, tenantId)));
     if (source?.kind) {
@@ -687,16 +706,19 @@ export class ProjectService implements OnApplicationBootstrap {
           : 'A test Project belongs to its Builder chat and cannot be duplicated',
       });
     }
-    return this.duplicateOne(sourceId, tenantId, dto, createdBy);
+    const ownerOnlyUserId = source?.ownerOnlyUserId ? (createdBy ?? source.ownerOnlyUserId) : null;
+    return this.duplicateOne(sourceId, tenantId, dto, createdBy, ownerOnlyUserId);
   }
 
   private async duplicateOne(
     sourceId: string,
     tenantId: string,
     dto: DuplicateProjectDto | undefined,
-    createdBy: string | null
+    createdBy: string | null,
+    ownerOnlyUserId: string | null
   ): Promise<ProjectResponse> {
     const source = await this.findOne(sourceId, tenantId);
+    if (createdBy) await this.lifecycle.creating({ tenantId, userId: createdBy }, source.agentId);
     const sourceAuth = await this.projectEnvironmentService.findById(source.id);
     const parentProjectId = source.createdByProjectId;
     await this.assertNoActiveGitOperation(source.id);
@@ -728,6 +750,7 @@ export class ProjectService implements OnApplicationBootstrap {
         description: source.description,
         createdBy,
         createdByProjectId: parentProjectId,
+        ownerOnlyUserId,
       });
 
       await tx.insert(projectSettings).values({
@@ -739,6 +762,7 @@ export class ProjectService implements OnApplicationBootstrap {
         requestLogMode: source.requestLogMode,
         requestLogBodyLimit: source.requestLogBodyLimit,
       });
+      await copyProjectSwitches(tx, source.id, id);
 
       await tx.insert(projectPodSettings).values({
         projectId: id,
@@ -782,12 +806,18 @@ export class ProjectService implements OnApplicationBootstrap {
             projectEnvironmentId: id,
             tenantId,
             name: schedule.name,
+            kind: schedule.kind,
             cronPattern: schedule.cronPattern,
+            runAt: schedule.runAt,
+            doneAt: schedule.doneAt,
             timeZone: schedule.timeZone,
             targetPath: schedule.targetPath,
             method: schedule.method,
             body: schedule.body,
             headers: schedule.headers,
+            prompt: schedule.prompt,
+            session: schedule.session,
+            sessionId: schedule.sessionId,
             isActive: false,
           }))
         );
@@ -831,6 +861,7 @@ export class ProjectService implements OnApplicationBootstrap {
     appDetails: ExportManifestAppDetails | null;
     schedules: ExportManifestSchedule[];
     createdBy: string | null;
+    ownerOnlyUserId?: string | null;
   }): Promise<ProjectResponse> {
     const {
       tenantId,
@@ -846,7 +877,9 @@ export class ProjectService implements OnApplicationBootstrap {
       appDetails,
       schedules,
       createdBy,
+      ownerOnlyUserId,
     } = params;
+    if (createdBy) await this.lifecycle.creating({ tenantId, userId: createdBy }, agentId);
     const id = crypto.randomUUID();
     const directory = `projects/${id}`;
     const platformVersion = this.configService.get<string>('platformVersion', '0.1.0');
@@ -872,6 +905,7 @@ export class ProjectService implements OnApplicationBootstrap {
         title,
         description,
         createdBy,
+        ownerOnlyUserId,
       });
 
       await tx.insert(projectSettings).values({
@@ -923,12 +957,18 @@ export class ProjectService implements OnApplicationBootstrap {
             projectEnvironmentId: id,
             tenantId,
             name: schedule.name,
+            kind: schedule.kind ?? 'app',
             cronPattern: schedule.cronPattern,
+            runAt: schedule.runAt ? new Date(schedule.runAt) : null,
+            doneAt: schedule.doneAt ? new Date(schedule.doneAt) : null,
             timeZone: tz,
             targetPath: schedule.targetPath,
             method: schedule.method,
             body: schedule.body,
             headers: schedule.headers,
+            prompt: schedule.prompt ?? null,
+            session: schedule.session ?? null,
+            sessionId: schedule.sessionId ?? null,
             isActive: false,
           }))
         );
@@ -955,26 +995,24 @@ export class ProjectService implements OnApplicationBootstrap {
 
   async getSchedulesForExport(projectEnvironmentId: string): Promise<ExportManifestSchedule[]> {
     const rows = await db
-      .select({
-        name: projectSchedules.name,
-        cronPattern: projectSchedules.cronPattern,
-        timeZone: projectSchedules.timeZone,
-        targetPath: projectSchedules.targetPath,
-        method: projectSchedules.method,
-        body: projectSchedules.body,
-        headers: projectSchedules.headers,
-      })
+      .select()
       .from(projectSchedules)
       .where(eq(projectSchedules.projectEnvironmentId, projectEnvironmentId));
 
     return rows.map((row) => ({
       name: row.name,
+      kind: row.kind,
       cronPattern: row.cronPattern,
+      runAt: row.runAt?.toISOString() ?? null,
+      doneAt: row.doneAt?.toISOString() ?? null,
       timeZone: row.timeZone,
       targetPath: row.targetPath,
       method: row.method,
       body: (row.body ?? null) as JsonValue,
       headers: (row.headers ?? null) as Record<string, string> | null,
+      prompt: row.prompt,
+      session: row.session,
+      sessionId: row.sessionId,
     }));
   }
 
@@ -988,9 +1026,8 @@ export class ProjectService implements OnApplicationBootstrap {
     return this.selectProjects(tenantId);
   }
 
-  async findAllForUser(params: { tenantId: string; userId: string }): Promise<ProjectResponse[]> {
-    const { tenantId, userId } = params;
-    const visible = visibleProjectsFilter(tenantId, userId);
+  async findAllForUser(viewer: VisibilityViewer): Promise<ProjectResponse[]> {
+    const visible = visibleProjectsFilter(viewer);
 
     const rows = (await db
       .select(projectSelectFields)
@@ -1003,17 +1040,21 @@ export class ProjectService implements OnApplicationBootstrap {
       .where(visible.where)
       .orderBy(...projectOrderBy())) as ProjectResponse[];
 
+    const access = await this.projectAccess.sidebarAccessOf(
+      viewer,
+      rows.map((row) => row.id)
+    );
     for (const row of rows) {
       row.agentStatus = this.agentStatusService.statusOf(row.id);
       row.waitingForInput = this.agentStatusService.waitingForInput(row.id);
+      row.access = access.get(row.id) ?? 'unknown';
     }
     return rows;
   }
 
   /** Every Project this user may watch: the ordinary visible set plus the hidden ones they created. */
-  async findVisibleProjectIds(params: { tenantId: string; userId: string }): Promise<string[]> {
-    const { tenantId, userId } = params;
-    const accessible = accessibleProjectsFilter(tenantId, userId, await hiddenProjectReachOf(userId));
+  async findVisibleProjectIds(viewer: VisibilityViewer): Promise<string[]> {
+    const accessible = accessibleProjectsFilter(viewer);
 
     const rows = await db
       .select({ id: projects.id })
@@ -1021,6 +1062,10 @@ export class ProjectService implements OnApplicationBootstrap {
       .leftJoin(workspaceMembers, accessible.workspaceMemberJoin)
       .where(accessible.where);
     return rows.map((row) => row.id);
+  }
+
+  async findAllPublic(tenantId: string): Promise<ProjectResponse[]> {
+    return this.selectProjects(tenantId, isNull(projects.workspaceId));
   }
 
   async findAllInWorkspace(tenantId: string, workspaceId: string): Promise<ProjectResponse[]> {
@@ -1052,27 +1097,46 @@ export class ProjectService implements OnApplicationBootstrap {
     return project;
   }
 
-  async findOneUnlessHidden(id: string, tenantId: string, userId: string): Promise<ProjectResponse> {
-    const project = await this.findOne(id, tenantId);
-    if (project.kind !== null && !(await isHiddenProjectReachable(tenantId, userId, id))) {
+  async findOneUnlessHidden(id: string, viewer: VisibilityViewer): Promise<ProjectResponse> {
+    const project = await this.findOne(id, viewer.tenantId);
+    if (project.kind !== null && !(await isHiddenProjectReachable(viewer, id))) {
       throw new NotFoundException(`Project ${id} not found`);
     }
     return project;
   }
 
-  async findOneForUser(params: { projectId: string; tenantId: string; userId: string }): Promise<ProjectResponse> {
-    const { projectId, tenantId, userId } = params;
-    const project = await this.findOneUnlessHidden(projectId, tenantId, userId);
-    await this.assertProjectVisibleToUser(project.id, project.workspaceId, userId);
+  async findOneForUser(projectId: string, viewer: VisibilityViewer): Promise<ProjectResponse> {
+    const project = await this.findOneVisibleToUser(projectId, viewer);
+    await this.projectAccess.assertCanOpen(viewer, project.id);
+    return project;
+  }
+
+  async findOneDeletableByUser(projectId: string, viewer: VisibilityViewer): Promise<ProjectResponse> {
+    const project = await this.findOneVisibleToUser(projectId, viewer);
+    await this.projectAccess.assertCanDelete({ tenantId: viewer.tenantId, userId: viewer.userId }, project.id);
+    return project;
+  }
+
+  async assertMovableBy(viewer: ProjectViewer, projectId: string): Promise<void> {
+    await this.projectAccess.assertCanMove(viewer, projectId);
+  }
+
+  async findOneVisibleToUser(projectId: string, viewer: VisibilityViewer): Promise<ProjectResponse> {
+    const project = await this.findOneUnlessHidden(projectId, viewer);
+    await this.assertProjectVisibleToUser(project, viewer);
     return project;
   }
 
   private async assertProjectVisibleToUser(
-    projectId: string,
-    workspaceId: string | null,
-    userId: string
+    { id: projectId, workspaceId, kind, createdBy }: ProjectVisibilityFacts,
+    { userId, publicLimitedToOwnProjects }: VisibilityViewer
   ): Promise<void> {
-    if (!workspaceId) return;
+    if (!workspaceId) {
+      if (kind === null && publicLimitedToOwnProjects && createdBy !== userId) {
+        throw new NotFoundException(`Project ${projectId} not found`);
+      }
+      return;
+    }
 
     const [ws] = await db
       .select({
@@ -1103,8 +1167,8 @@ export class ProjectService implements OnApplicationBootstrap {
     }
   }
 
-  async getState(params: { projectId: string; tenantId: string; userId: string }): Promise<ProjectState> {
-    const { projectId, tenantId, userId } = params;
+  async getState(projectId: string, viewer: VisibilityViewer): Promise<ProjectState> {
+    const { tenantId } = viewer;
 
     const [row] = await db
       .select({
@@ -1121,11 +1185,12 @@ export class ProjectService implements OnApplicationBootstrap {
       .where(and(eq(projects.id, projectId), eq(projects.tenantId, tenantId)));
 
     if (!row) throw new NotFoundException(`Project ${projectId} not found`);
-    if (row.kind !== null && !(await isHiddenProjectReachable(tenantId, userId, projectId))) {
+    if (row.kind !== null && !(await isHiddenProjectReachable(viewer, projectId))) {
       throw new NotFoundException(`Project ${projectId} not found`);
     }
 
-    await this.assertProjectVisibleToUser(row.id, row.workspaceId, userId);
+    await this.assertProjectVisibleToUser(row, viewer);
+    await this.projectAccess.assertCanOpen(viewer, row.id);
 
     const status = row.disabled ? ProjectStatus.Disabled : (row.status as ProjectStatus);
     const app = status === ProjectStatus.Active ? await this.appService.get(row.id) : null;
@@ -1430,7 +1495,7 @@ export class ProjectService implements OnApplicationBootstrap {
     }
     const envs = await this.projectEnvironmentService.listByProjectId(id);
     for (const env of envs) await this.customDomainCluster.removeEnvironment(env.id);
-    for (const env of envs) await this.lifecycle?.environmentRemoving(env.id);
+    for (const env of envs) await this.lifecycle.environmentRemoving(env.id);
 
     await db
       .update(projectEnvironments)
@@ -1465,10 +1530,11 @@ export class ProjectService implements OnApplicationBootstrap {
 
     for (const env of envs) {
       await this.customDomainCluster.removeEnvironment(env.id, (tx) => this.projectEnvironmentService.delete(env, tx));
+      await this.removePublishBackup(env.id);
     }
 
     await db.transaction(async (tx) => {
-      await this.lifecycle?.removing(tx, id);
+      await this.lifecycle.removing(tx, id);
       await tx.delete(projects).where(eq(projects.id, id));
     });
   }
@@ -1533,7 +1599,7 @@ export class ProjectService implements OnApplicationBootstrap {
       this.agentStatusService.clear(id, env.id);
     });
 
-    await this.lifecycle?.disabled(id);
+    await this.lifecycle.disabled(id);
     await this.projectEventsService.publish(id);
     return true;
   }
@@ -1563,7 +1629,7 @@ export class ProjectService implements OnApplicationBootstrap {
     );
 
     envs.forEach((env) => this.spawnStartupWorker(env.id));
-    await this.lifecycle?.enabled(id);
+    await this.lifecycle.enabled(id);
     await this.projectEventsService.publish(id);
     return this.findOne(id, tenantId);
   }
@@ -1591,7 +1657,7 @@ export class ProjectService implements OnApplicationBootstrap {
     }
 
     const { revoked } = await this.gatewayKeyService.rotate(id, env.id, tenantId);
-    await this.lifecycle?.gatewayKeysRevoked(id, revoked);
+    await this.lifecycle.gatewayKeysRevoked(id, revoked);
     if (!project.disabled && env.status !== ProjectStatus.Suspended) {
       await this.requestEnvironmentStartup(env, { deleteExistingPod: true });
     }
@@ -1601,7 +1667,7 @@ export class ProjectService implements OnApplicationBootstrap {
   async updateTestProject(id: string): Promise<void> {
     const env = await this.projectEnvironmentService.findById(id);
     const written = await this.deliveryService.overlayTemplate(env.id);
-    await this.lifecycle?.updated(env.id);
+    await this.lifecycle.updated(env.id);
     const workspace = this.workspacePath(env.directory);
     if (written.length === 0 || !(await isGitWorkspace(workspace))) return;
     await db.transaction(async (tx) => {
@@ -1613,7 +1679,7 @@ export class ProjectService implements OnApplicationBootstrap {
   /** Reset (Test Project): the same Project laid again from scratch, with a new session and a fresh budget. */
   async resetTestProject(id: string): Promise<void> {
     const env = await this.projectEnvironmentService.findById(id);
-    await this.lifecycle?.resetting(env.id);
+    await this.lifecycle.resetting(env.id);
     this.agentStatusService.clear(env.projectId, env.id);
     this.appReadiness.markDown(env.id);
     await this.projectEnvironmentService.patch(env.id, { status: ProjectStatus.Suspended });
@@ -1625,6 +1691,7 @@ export class ProjectService implements OnApplicationBootstrap {
     await this.deliveryService.redeliverIntoWipedWorkspace(env.id);
     await this.projectEnvironmentService.patch(env.id, { sessionId: null });
     await this.bifrostService.resetProjectSpend(env.projectId);
+    await this.budgetChecks.checkAfterTestProjectReset(env.projectId);
 
     await this.requestEnvironmentStartup(await this.projectEnvironmentService.findById(env.id), {
       deleteExistingPod: false,
@@ -1645,7 +1712,7 @@ export class ProjectService implements OnApplicationBootstrap {
       throw new BadRequestException('The Development environment cannot be deleted');
     }
     await this.customDomainCluster.removeEnvironment(env.id);
-    await this.lifecycle?.environmentRemoving(env.id);
+    await this.lifecycle.environmentRemoving(env.id);
 
     await this.projectEnvironmentService.patch(env.id, { status: ProjectStatus.Suspended });
 
@@ -1672,8 +1739,17 @@ export class ProjectService implements OnApplicationBootstrap {
     this.agentStatusService.clear(projectId, env.id);
 
     await this.customDomainCluster.removeEnvironment(env.id, (tx) => this.projectEnvironmentService.delete(env, tx));
+    await this.removePublishBackup(env.id);
 
     await this.projectEventsService.publish(projectId);
+  }
+
+  private async removePublishBackup(projectEnvironmentId: string): Promise<void> {
+    await this.publishBackups.remove(projectEnvironmentId).catch((err) => {
+      this.logger.warn(
+        `Failed to remove the Publish backup of environment ${projectEnvironmentId}: ${(err as Error).message}`
+      );
+    });
   }
 
   async updateApp(
@@ -1739,7 +1815,7 @@ export class ProjectService implements OnApplicationBootstrap {
   }
 
   async configureCopiedProject(id: string): Promise<void> {
-    await this.lifecycle?.copied(id);
+    await this.lifecycle.copied(id);
   }
 
   async requestStartupForId(id: string): Promise<void> {
@@ -1832,6 +1908,7 @@ export class ProjectService implements OnApplicationBootstrap {
     }
     this.startupRetries.delete(envId);
     await Promise.allSettled([
+      this.agentStatusService.readAgain(updated.projectId, envId),
       this.timeoutService.touch(envId).catch(() => undefined),
       this.projectEventsService.publish(updated.projectId).catch(() => undefined),
     ]);
@@ -2064,7 +2141,7 @@ export class ProjectService implements OnApplicationBootstrap {
     if (
       recovery &&
       (await this.timeoutService.isFullyExpired(envId).catch(() => false)) &&
-      !(await this.lifecycle?.neverSleeps(envId))
+      !(await this.lifecycle.neverSleeps(envId))
     ) {
       const suspended = await this.projectEnvironmentService.patch(
         envId,

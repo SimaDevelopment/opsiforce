@@ -4,6 +4,8 @@ import { problem, sendProblem } from '../http/problem-reply';
 
 export type CustomServiceRefusalCode =
   | 'invalid-name'
+  | 'invalid-mode'
+  | 'personal-needs-newer-sdk'
   | 'invalid-slug'
   | 'slug-taken'
   | 'slug-locked'
@@ -13,8 +15,7 @@ export type CustomServiceRefusalCode =
   | 'not-published'
   | 'service-busy'
   | 'probe-failed'
-  | 'nothing-committed'
-  | 'built-on-sdk-1';
+  | 'nothing-committed';
 
 export class CustomServiceRefusal extends Error {
   constructor(

@@ -18,6 +18,7 @@ import { SectionTitle } from '~/components/store/store-list';
 import { formatDate } from '~/lib/format-date';
 import { cn } from '~/lib/cn';
 import { AgentSkillList } from './agent-skills';
+import { STANDARD_SPEED, familiesOf, type ModelFamily } from './model-families';
 
 function modelLabel(profile: AgentProfile): string {
   if (!profile.model) return '—';
@@ -92,6 +93,15 @@ export function DevelopmentPanel(props: {
   const models = createMemo(() => catalog.data ?? []);
   const flatModels = createMemo(() => models().flatMap((provider) => provider.models));
   const chosenModel = createMemo(() => flatModels().find((entry) => entry.id === model()) ?? null);
+  const providerFamilies = createMemo(() => familiesOf(models()));
+  const chosenFamily = createMemo(
+    () =>
+      providerFamilies()
+        .flatMap((provider) => provider.families)
+        .find((family) => family.speeds.some((speed) => speed.model.id === model())) ?? null
+  );
+  const speeds = () => chosenFamily()?.speeds ?? [];
+  const chosenSpeed = () => speeds().find((speed) => speed.model.id === model())?.name ?? null;
   const unavailableModel = () => !!catalog.data && !!model() && chosenModel() === null;
   const efforts = () => chosenModel()?.efforts ?? [];
 
@@ -107,6 +117,19 @@ export function DevelopmentPanel(props: {
     if (entry.efforts.length === 0) setVariant(null);
     else if (!current || !entry.efforts.includes(current))
       setVariant(entry.efforts[Math.floor(entry.efforts.length / 2)]);
+  };
+
+  const pickFamily = (family: ModelFamily) => {
+    if (family.id === chosenFamily()?.id) return;
+    const standard = family.speeds.find((speed) => speed.name === STANDARD_SPEED);
+    pickModel((standard ?? family.speeds[0]).model);
+  };
+
+  const pickSpeed = (name: string) => {
+    const speed = speeds().find((entry) => entry.name === name);
+    if (!speed) return;
+    setModel(speed.model.id);
+    setModelError(null);
   };
 
   const submit = async () => {
@@ -134,30 +157,25 @@ export function DevelopmentPanel(props: {
       <UnsavedChangesGuard dirty={() => props.canManage && dirty()} />
 
       <Show when={props.canManage}>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,18rem)_9rem]">
-          <div>
+        <div class="flex flex-wrap gap-3">
+          <div class="min-w-48 max-w-72 flex-[1_1_12rem]">
             <label for="agent-model" class="mb-1.5 block text-xs font-medium text-muted-foreground">
               Model
             </label>
-            <Select<CatalogModel, { id: string; name: string; models: CatalogModel[] }>
-              options={models()}
+            <Select<ModelFamily, { id: string; name: string; families: ModelFamily[] }>
+              options={providerFamilies()}
               optionValue="id"
               optionTextValue="name"
-              optionGroupChildren="models"
-              value={chosenModel()}
-              onChange={(option) => option && pickModel(option)}
+              optionGroupChildren="families"
+              value={chosenFamily()}
+              onChange={(family) => family && pickFamily(family)}
               itemComponent={(itemProps) => (
-                <SelectItem item={itemProps.item}>
-                  <span class="flex flex-col">
-                    <span>{itemProps.item.rawValue.name}</span>
-                    <span class="font-mono text-[0.625rem] text-muted-foreground">{itemProps.item.rawValue.id}</span>
-                  </span>
-                </SelectItem>
+                <SelectItem item={itemProps.item}>{itemProps.item.rawValue.name}</SelectItem>
               )}
               sectionComponent={(sectionProps) => <SelectSection>{sectionProps.section.rawValue.name}</SelectSection>}
             >
               <SelectTrigger id="agent-model" aria-label="Model" class="h-9">
-                <SelectValue<CatalogModel>>
+                <SelectValue<ModelFamily>>
                   {(state) => (
                     <span class="truncate">{state.selectedOption()?.name ?? model() ?? 'Choose a model'}</span>
                   )}
@@ -176,7 +194,24 @@ export function DevelopmentPanel(props: {
               </p>
             </Show>
           </div>
-          <div>
+          <div class="max-w-36 flex-[1_1_7rem]">
+            <label for="agent-speed" class="mb-1.5 block text-xs font-medium text-muted-foreground">
+              Speed
+            </label>
+            <Select<string>
+              options={speeds().map((speed) => speed.name)}
+              value={chosenSpeed()}
+              disabled={speeds().length < 2}
+              onChange={(name) => name && pickSpeed(name)}
+              itemComponent={(itemProps) => <SelectItem item={itemProps.item}>{itemProps.item.rawValue}</SelectItem>}
+            >
+              <SelectTrigger id="agent-speed" aria-label="Speed" class="h-9">
+                <SelectValue<string>>{(state) => <span>{state.selectedOption() ?? '—'}</span>}</SelectValue>
+              </SelectTrigger>
+              <SelectContent />
+            </Select>
+          </div>
+          <div class="max-w-36 flex-[1_1_7rem]">
             <label for="agent-effort" class="mb-1.5 block text-xs font-medium text-muted-foreground">
               Effort
             </label>

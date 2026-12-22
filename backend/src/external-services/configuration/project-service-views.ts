@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Field, ServiceManifest } from '@opsiforce/external-service-sdk';
 import {
@@ -11,12 +11,19 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../../../db';
 import { environments, projectEnvironments, projects } from '../../../db/schema';
 import { userIdOf } from './user-ids';
+import { allowedToUseAmong, isAllowedToUse } from '../access/allowed-users';
+import { ProjectAccess } from '../../project/project-access';
+import { ConfigurationWriteCheck } from '../access/configuration-write-check';
+import { notAllowedToUseMessage } from '../access/access-refusal';
+import { ConfigurationDelivery } from './configuration-delivery';
 import { isProjectAccessible } from '../../project/project-visibility';
+import { visibilityViewerOf } from '../../project/visibility-viewer';
 import { DeliveryService } from '../../delivery/delivery.service';
 import { ServiceSkills } from '../knowledge/service-skills';
 import { ServiceRegistry, type RegisteredService } from '../registry/service-registry';
 import type { HookFailure } from '../gate/hook-calls';
 import { ConfigurationSaves } from './configuration-saves';
+import { PersonalConnections, type PersonalConnect } from './personal-connections';
 import { isListItem, masked, type ConfigurationValues } from './configuration-values';
 import type { RevealedSecret } from './generated-values';
 import { ProjectConfigurationSaveHooks } from './project-configuration-save-hooks';
@@ -31,6 +38,7 @@ import type { ServiceConfigurationOptions } from '../../store/service-settings-c
 import { rotationTarget } from './rotation';
 import { ServiceConfigurationStore } from './service-configuration.store';
 import { ServiceConsumers } from './service-consumers';
+import { OwnerAccounts } from './owner-accounts';
 import { summaryOf, type ServiceSummary } from './service-views';
 import type { TolerantRead } from './tolerant-read';
 import { serviceWebhookUrl } from './webhook-url';
@@ -38,6 +46,7 @@ import { serviceWebhookUrl } from './webhook-url';
 export interface ProjectEnvironmentViewer {
   tenantId: string;
   keycloakId: string;
+  groups: string;
   projectId: string;
   projectEnvironmentId: string;
 }
@@ -52,6 +61,8 @@ export type ProjectServiceState = 'enabled' | 'needs-configuration' | 'available
 export interface ProjectServiceSummary extends ServiceSummary {
   state: ProjectServiceState;
   configuration: ProjectConfigurationState;
+  allowed: boolean;
+  reconnectRequired: boolean;
 }
 
 export interface ProjectServiceList {
@@ -61,6 +72,7 @@ export interface ProjectServiceList {
 
 export interface ProjectServiceView extends ServiceSummary {
   state: ProjectServiceState;
+  personalConnect: PersonalConnect | null;
   manifest: Omit<ServiceManifest, 'serviceForm'>;
   projectConfiguration: ProjectConfiguration;
   serviceConfigurationOptions: ServiceConfigurationOptions[];
@@ -177,56 +189,101 @@ export class ProjectServiceViews {
     private readonly saveHooks: ProjectConfigurationSaveHooks,
     private readonly saves: ConfigurationSaves,
     private readonly consumers: ServiceConsumers,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly projectAccess: ProjectAccess,
+    private readonly writeCheck: ConfigurationWriteCheck,
+    private readonly configurationDelivery: ConfigurationDelivery,
+    private readonly personalConnections: PersonalConnections,
+    private readonly ownerAccounts: OwnerAccounts
   ) {}
 
   async list(viewer: ProjectEnvironmentViewer): Promise<ProjectServiceList> {
-    const { agentId } = await this.reachableProjectEnvironment(viewer);
+    const { agentId, userId } = await this.reachableProjectEnvironment(viewer);
     const carried = await this.servicesCarriedByAgent(viewer);
     const available = await this.availableServices(viewer);
+    const allowed = await allowedToUseAmong(
+      viewer.tenantId,
+      userId,
+      available.map(({ service }) => service.id)
+    );
     const services = await Promise.all(
       available.map(async ({ service }) => {
         const configuration = await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId);
         return Object.assign(summaryOf(service), {
           state: serviceStateOf(configuration, carried.has(service.id)),
           configuration: stateOf(configuration),
+          allowed: allowed.has(service.id),
+          reconnectRequired: await this.reconnectRequired(viewer, service, configuration.saved),
         });
       })
     );
     return { agentId, services: services.toSorted(byState) };
   }
 
+  private async reconnectRequired(
+    viewer: ProjectEnvironmentViewer,
+    service: RegisteredService,
+    connected: boolean
+  ): Promise<boolean> {
+    if (service.mode !== 'personal' || !connected) return false;
+    const account = await this.ownerAccounts.ofProject(service, viewer.tenantId, viewer.projectId);
+    return account.owner !== null && account.userConfiguration === null;
+  }
+
   async view(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectServiceView> {
-    await this.reachableProjectEnvironment(viewer);
+    const { userId } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
     return this.viewOf(
       service,
       serviceConfiguration,
       await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId),
       await this.servicesCarriedByAgent(viewer),
+      await this.personalConnectOf(viewer, userId, service),
       await this.saveHooks.failureOf(service, viewer.projectEnvironmentId),
       await this.projectConfigurationStore.takeNotice(service, viewer.projectEnvironmentId)
     );
   }
 
   async save(viewer: ProjectEnvironmentViewer, serviceId: string, values: unknown): Promise<SavedProjectServiceView> {
-    await this.reachableProjectEnvironment(viewer);
+    const { userId, environment } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
-    return this.savedView(service, serviceConfiguration, viewer, () =>
-      this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, values)
+    const admit = await this.admissionFor(viewer, userId, environment, service);
+    const lockFirst = await this.personalConnections.admit(this.connectorOf(viewer, userId), service);
+    return this.savedView(service, serviceConfiguration, viewer, userId, () =>
+      this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, values, { admit, lockFirst })
     );
   }
 
   async rotate(viewer: ProjectEnvironmentViewer, serviceId: string, target: unknown): Promise<SavedProjectServiceView> {
-    await this.reachableProjectEnvironment(viewer);
+    const { userId, environment } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
+    const admit = await this.admissionFor(viewer, userId, environment, service);
+    const lockFirst = await this.personalConnections.admit(this.connectorOf(viewer, userId), service);
     const current = await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId);
     const rotate = rotationTarget(service.manifest.projectForm ?? [], current.values, target);
-    return this.savedView(service, serviceConfiguration, viewer, () =>
+    return this.savedView(service, serviceConfiguration, viewer, userId, () =>
       this.projectConfigurationStore.saveAndReport(service, viewer.projectEnvironmentId, storedShapeOf(current), {
         rotate,
+        admit,
+        lockFirst,
       })
     );
+  }
+
+  private async admissionFor(
+    viewer: ProjectEnvironmentViewer,
+    userId: string,
+    environment: string,
+    service: RegisteredService
+  ): Promise<(prepared: ConfigurationValues) => Promise<void>> {
+    await this.assertAllowedToUse(viewer.tenantId, userId, service);
+    return (prepared) =>
+      this.writeCheck.assertAllowed({
+        writer: { tenantId: viewer.tenantId, userId },
+        service,
+        caller: { projectId: viewer.projectId, projectEnvironmentId: viewer.projectEnvironmentId, environment },
+        projectConfiguration: this.configurationDelivery.openedStored(service, viewer.projectEnvironmentId, prepared),
+      });
   }
 
   async disconnect(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectServiceView> {
@@ -237,7 +294,7 @@ export class ProjectServiceViews {
   }
 
   async retryHook(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectServiceView> {
-    await this.reachableProjectEnvironment(viewer);
+    const { userId } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
     const hookFailure = await this.saveHooks.retry(service, viewer.projectEnvironmentId);
     return this.viewOf(
@@ -245,12 +302,13 @@ export class ProjectServiceViews {
       serviceConfiguration,
       await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId),
       await this.servicesCarriedByAgent(viewer),
+      await this.personalConnectOf(viewer, userId, service),
       hookFailure
     );
   }
 
   async discardHook(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectServiceView> {
-    await this.reachableProjectEnvironment(viewer);
+    const { userId } = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
     await this.saveHooks.discard(service, viewer.projectEnvironmentId);
     return this.viewOf(
@@ -258,6 +316,7 @@ export class ProjectServiceViews {
       serviceConfiguration,
       await this.projectConfigurationStore.read(service, viewer.projectEnvironmentId),
       await this.servicesCarriedByAgent(viewer),
+      await this.personalConnectOf(viewer, userId, service),
       null
     );
   }
@@ -266,12 +325,14 @@ export class ProjectServiceViews {
     service: RegisteredService,
     serviceConfiguration: TolerantRead,
     viewer: ProjectEnvironmentViewer,
+    savedBy: string,
     save: () => Promise<ProjectConfigurationSave>
   ): Promise<SavedProjectServiceView> {
-    const saved = await this.saves.project(service, viewer.projectEnvironmentId, save);
+    const saved = await this.saves.project(service, viewer.projectEnvironmentId, save, savedBy);
     const carried = await this.servicesCarriedByAgent(viewer);
+    const personalConnect = await this.personalConnectOf(viewer, savedBy, service);
     return {
-      ...this.viewOf(service, serviceConfiguration, saved.current, carried, saved.hookFailure),
+      ...this.viewOf(service, serviceConfiguration, saved.current, carried, personalConnect, saved.hookFailure),
       revealed: saved.revealed,
     };
   }
@@ -279,6 +340,7 @@ export class ProjectServiceViews {
   async formCallTarget(viewer: ProjectEnvironmentViewer, serviceId: string): Promise<ProjectFormCallTarget> {
     const reachable = await this.reachableProjectEnvironment(viewer);
     const { service, serviceConfiguration } = await this.availableService(viewer, serviceId);
+    await this.assertAllowedToUse(viewer.tenantId, reachable.userId, service);
     return {
       service,
       serviceConfiguration,
@@ -290,6 +352,26 @@ export class ProjectServiceViews {
       environment: reachable.environment,
       userId: reachable.userId,
     };
+  }
+
+  private async assertAllowedToUse(tenantId: string, userId: string, service: RegisteredService): Promise<void> {
+    if (await isAllowedToUse(tenantId, userId, service.id)) return;
+    throw new ForbiddenException({
+      code: 'not-allowed-to-use-service',
+      message: notAllowedToUseMessage(service.manifest.displayName),
+    });
+  }
+
+  private personalConnectOf(
+    viewer: ProjectEnvironmentViewer,
+    userId: string,
+    service: RegisteredService
+  ): Promise<PersonalConnect | null> {
+    return this.personalConnections.connectOf(this.connectorOf(viewer, userId), service);
+  }
+
+  private connectorOf(viewer: ProjectEnvironmentViewer, userId: string) {
+    return { tenantId: viewer.tenantId, userId, projectId: viewer.projectId };
   }
 
   async assertCanOpen(viewer: ProjectEnvironmentViewer): Promise<void> {
@@ -307,6 +389,7 @@ export class ProjectServiceViews {
     serviceConfiguration: TolerantRead,
     projectConfiguration: ProjectConfiguration,
     carried: ReadonlySet<string>,
+    personalConnect: PersonalConnect | null,
     hookFailure: HookFailure | null,
     notice: RemovedItemsNotice | null = null
   ): ProjectServiceView {
@@ -314,6 +397,7 @@ export class ProjectServiceViews {
     return {
       ...summaryOf(service),
       state: serviceStateOf(projectConfiguration, carried.has(service.id)),
+      personalConnect,
       manifest,
       projectConfiguration: withMaskedSecrets(service, projectConfiguration),
       serviceConfigurationOptions: serviceConfigurationOptionsOf(service, serviceConfiguration),
@@ -361,14 +445,16 @@ export class ProjectServiceViews {
         )
       );
     const userId = await userIdOf(viewer.keycloakId);
-    if (!row || !userId || !(await isProjectAccessible(viewer.tenantId, userId, viewer.projectId))) {
+    const visibilityViewer = userId ? visibilityViewerOf(viewer.tenantId, { id: userId, groups: viewer.groups }) : null;
+    if (!row || !visibilityViewer || !(await isProjectAccessible(visibilityViewer, viewer.projectId))) {
       throw new NotFoundException(`Project ${viewer.projectId} not found`);
     }
+    await this.projectAccess.assertCanOpen(visibilityViewer, viewer.projectId);
     return {
       agentId: row.agentId,
       projectTitle: row.projectTitle,
       environment: row.environment ?? 'default',
-      userId,
+      userId: visibilityViewer.userId,
     };
   }
 }

@@ -15,6 +15,7 @@ import {
   pgEnum,
   bigint,
   boolean,
+  doublePrecision,
   jsonb,
   integer,
   index,
@@ -252,6 +253,7 @@ export const projects = pgTable(
     createdByProjectId: text("created_by_project_id").references((): AnyPgColumn => projects.id, {
       onDelete: "set null",
     }),
+    ownerOnlyUserId: text("owner_only_user_id").references(() => users.id, { onDelete: "restrict" }),
     kind: text("kind").$type<ProjectKindValue>(),
     importedAgent: text("imported_agent"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -306,6 +308,8 @@ export const signInProviders = pgTable(
     requiredClaimName: text("required_claim_name"),
     requiredClaimValues: jsonb("required_claim_values").$type<string[]>().notNull().default([]),
     groupsClaim: text("groups_claim"),
+    authorizationParams: jsonb("authorization_params").$type<Record<string, string>>().notNull().default({}),
+    sessionLifetimeDays: integer("session_lifetime_days").notNull().default(7),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -362,7 +366,14 @@ export const projectSettings = pgTable("project_settings", {
   timezone: text("timezone").notNull().default("UTC"),
   requestLogMode: requestLogModeEnum("request_log_mode").notNull().default("full"),
   requestLogBodyLimit: integer("request_log_body_limit").notNull().default(256 * 1024),
-})
+  warningEmail: boolean("warning_email"),
+  warningThresholdPercent: integer("warning_threshold_percent"),
+  outOfBudgetEmail: boolean("out_of_budget_email"),
+  chatNewProvidersOn: boolean("chat_new_providers_on").notNull().default(true),
+  backendNewProvidersOn: boolean("backend_new_providers_on").notNull().default(true),
+}, (table) => [
+  check("project_settings_warning_threshold_check", sql`${table.warningThresholdPercent} between 1 and 99`),
+])
 
 export const projectPodSettings = pgTable("project_pod_settings", {
   projectId: text("project_id")
@@ -638,7 +649,10 @@ export const projectPublishJobs = pgTable(
       .references(() => environments.id)
       .notNull(),
     tenantId: text("tenant_id").notNull(),
+    kind: text("kind").$type<"publish" | "restore">().notNull().default("publish"),
     status: projectPublishStatusEnum("status").notNull().default("queued"),
+    takesBackup: boolean("takes_backup").notNull().default(false),
+    backedUpAt: timestamp("backed_up_at"),
     commitSha: text("commit_sha"),
     previousCommitSha: text("previous_commit_sha"),
     error: text("error"),
@@ -655,6 +669,25 @@ export const projectPublishJobs = pgTable(
     uniqueIndex("uq_project_publish_jobs_one_active")
       .on(table.projectId, table.environmentId)
       .where(sql`${table.status} in ('queued', 'committing', 'swapping', 'building', 'migrating')`),
+  ],
+)
+
+export const projectEnvironmentBackups = pgTable(
+  "project_environment_backups",
+  {
+    id: text("id").primaryKey(),
+    projectEnvironmentId: text("project_environment_id")
+      .references(() => projectEnvironments.id, { onDelete: "cascade" })
+      .notNull(),
+    publishJobId: text("publish_job_id").notNull(),
+    commitSha: text("commit_sha").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    state: jsonb("state").$type<JsonValue>().notNull(),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_project_environment_backups_environment").on(table.projectEnvironmentId),
   ],
 )
 
@@ -797,6 +830,8 @@ export const externalServiceUsage = pgTable(
 
 export type ExternalServiceOriginValue = "built_in" | "custom"
 
+export type ExternalServiceModeValue = "shared" | "personal"
+
 export type AgentServiceSettings = { [key: string]: JsonValue }
 
 export interface ExternalServicePendingHook {
@@ -814,10 +849,13 @@ export const externalServices = pgTable(
     tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
     origin: text("origin").$type<ExternalServiceOriginValue>().notNull(),
     slug: text("slug").notNull(),
+    mode: text("mode").$type<ExternalServiceModeValue>().notNull().default("shared"),
     builderChatId: text("builder_chat_id").references((): AnyPgColumn => projects.id, { onDelete: "cascade" }),
     defaultEnvironmentId: text("default_environment_id").references(() => environments.id, {
       onDelete: "set null",
     }),
+    recordsPaused: boolean("records_paused").notNull().default(false),
+    developmentTesterId: text("development_tester_id").references(() => users.id, { onDelete: "set null" }),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -834,6 +872,7 @@ export const externalServices = pgTable(
     uniqueIndex("external_services_tenant_id_slug_unique")
       .on(table.tenantId, table.slug)
       .where(sql`${table.tenantId} is not null`),
+    check("external_services_mode_check", sql`${table.mode} in ('shared', 'personal')`),
     check(
       "external_services_origin_check",
       sql`(${table.origin} = 'built_in' and ${table.tenantId} is null) or (${table.origin} = 'custom' and ${table.tenantId} is not null)`,
@@ -896,7 +935,91 @@ export const externalServiceProjectConfigs = pgTable(
   ],
 )
 
-export type ExternalServiceCallOutcomeValue = "handled" | "not supported" | "not allowed" | "failed"
+export const externalServiceUserConfigs = pgTable(
+  "external_service_user_configs",
+  {
+    id: text("id").primaryKey(),
+    externalServiceId: text("external_service_id")
+      .references(() => externalServices.id, { onDelete: "cascade" })
+      .notNull(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    userId: text("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    environment: text("environment"),
+    values: jsonb("values").$type<{ [key: string]: JsonValue }>().notNull(),
+    pendingHook: jsonb("pending_hook").$type<ExternalServicePendingHook>(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("external_service_user_configs_owner_unique")
+      .on(table.externalServiceId, table.tenantId, table.userId, table.environment)
+      .nullsNotDistinct(),
+    check(
+      "external_service_user_configs_environment_check",
+      sql`${table.environment} is null or ${table.environment} = 'development'`,
+    ),
+    index("idx_external_service_user_configs_user").on(table.userId, table.tenantId),
+  ],
+)
+
+export const externalServiceOAuthStates = pgTable(
+  "external_service_oauth_states",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    externalServiceId: text("external_service_id")
+      .references(() => externalServices.id, { onDelete: "cascade" })
+      .notNull(),
+    environment: text("environment"),
+    level: text("level").notNull(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    startedBy: text("started_by")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    fieldKey: text("field_key").notNull(),
+    codeVerifier: jsonb("code_verifier").$type<{ [key: string]: JsonValue }>().notNull(),
+    returnTo: text("return_to").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      "external_service_oauth_states_environment_check",
+      sql`${table.environment} is null or ${table.environment} = 'development'`,
+    ),
+    check(
+      "external_service_oauth_states_level_check",
+      sql`(${table.level} = 'service' and ${table.userId} is null) or (${table.level} = 'user' and ${table.userId} is not null)`,
+    ),
+    index("idx_external_service_oauth_states_expires_at").on(table.expiresAt),
+  ],
+)
+
+export type ExternalServiceAllowedUsersSelection = { mode: "all" } | { mode: "selected"; userIds: string[] }
+
+export const externalServiceAllowedUsers = pgTable(
+  "external_service_allowed_users",
+  {
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    externalServiceId: text("external_service_id")
+      .references(() => externalServices.id, { onDelete: "cascade" })
+      .notNull(),
+    selection: jsonb("selection").$type<ExternalServiceAllowedUsersSelection>().notNull(),
+    updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.tenantId, table.externalServiceId] })],
+)
+
+export type ExternalServiceCallOutcomeValue ="handled" | "not supported" | "not allowed" | "failed"
 
 export type ExternalServiceCallerKindValue = "call" | "platform"
 
@@ -993,12 +1116,18 @@ export const projectSchedules = pgTable(
       .references(() => tenants.id)
       .notNull(),
     name: text("name").notNull(),
-    cronPattern: text("cron_pattern").notNull(),
+    kind: text("kind").$type<"app" | "agent">().notNull().default("app"),
+    cronPattern: text("cron_pattern"),
+    runAt: timestamp("run_at"),
+    doneAt: timestamp("done_at"),
     timeZone: text("time_zone").notNull().default("UTC"),
-    targetPath: text("target_path").notNull(),
-    method: text("method").notNull().default("POST"),
+    targetPath: text("target_path"),
+    method: text("method").default("POST"),
     body: jsonb("body"),
     headers: jsonb("headers"),
+    prompt: text("prompt"),
+    session: text("session").$type<"same" | "new">(),
+    sessionId: text("session_id"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -1007,6 +1136,11 @@ export const projectSchedules = pgTable(
     unique("project_schedules_environment_id_name_unique").on(
       table.projectEnvironmentId,
       table.name,
+    ),
+    index("project_schedules_tenant_id_created_at_idx").on(table.tenantId, table.createdAt),
+    check(
+      "project_schedules_one_time_form_check",
+      sql`(${table.cronPattern} is null) <> (${table.runAt} is null)`,
     ),
   ],
 )
@@ -1020,8 +1154,14 @@ export const scheduleExecutions = pgTable(
       .notNull(),
     trigger: text("trigger").notNull().default("cron"),
     firedAt: timestamp("fired_at").defaultNow().notNull(),
+    outcome: text("outcome").$type<"delivered" | "skipped" | "failed">(),
+    late: boolean("late").notNull().default(false),
     statusCode: integer("status_code"),
     latencyMs: bigint("latency_ms", { mode: "number" }),
+    sessionId: text("session_id"),
+    messageId: text("message_id"),
+    reason: text("reason"),
+    note: text("note"),
     error: text("error"),
   },
   (table) => [index("schedule_executions_schedule_id_fired_at_idx").on(table.scheduleId, table.firedAt)],
@@ -1099,6 +1239,53 @@ export const tenantBudgetDefaults = pgTable("tenant_budget_defaults", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 })
 
+export const globalBudgetNotificationDefaults = pgTable(
+  "global_budget_notification_defaults",
+  {
+    id: text("id").primaryKey(),
+    warningEmail: boolean("warning_email").notNull(),
+    warningThresholdPercent: integer("warning_threshold_percent").notNull(),
+    outOfBudgetEmail: boolean("out_of_budget_email").notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      "global_budget_notification_defaults_threshold_check",
+      sql`${table.warningThresholdPercent} between 1 and 99`,
+    ),
+  ],
+)
+
+export const budgetStates = pgTable(
+  "budget_states",
+  {
+    id: text("id").primaryKey(),
+    scope: text("scope").$type<"tenant" | "project" | "chat" | "app">().notNull(),
+    tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    spent: doublePrecision("spent").notNull(),
+    cap: doublePrecision("cap"),
+    periodStart: timestamp("period_start"),
+    resetsAt: timestamp("resets_at"),
+    checkedAt: timestamp("checked_at").notNull(),
+    warningCrossedAt: timestamp("warning_crossed_at"),
+    outCrossedAt: timestamp("out_crossed_at"),
+  },
+  (table) => [
+    uniqueIndex("budget_states_tenant_unique")
+      .on(table.tenantId, table.scope)
+      .where(sql`${table.scope} = 'tenant'`),
+    uniqueIndex("budget_states_project_unique")
+      .on(table.projectId, table.scope)
+      .where(sql`${table.scope} <> 'tenant'`),
+    check("budget_states_scope_check", sql`${table.scope} in ('tenant', 'project', 'chat', 'app')`),
+    check(
+      "budget_states_owner_check",
+      sql`case when ${table.scope} = 'tenant' then ${table.tenantId} is not null and ${table.projectId} is null else ${table.projectId} is not null and ${table.tenantId} is null end`,
+    ),
+  ],
+)
+
 export const globalLimits = pgTable(
   "global_limits",
   {
@@ -1126,6 +1313,184 @@ export const tenantLimits = pgTable(
     primaryKey({ columns: [table.tenantId, table.limitKey] }),
     check("tenant_limits_limit_key_check", sql`${table.limitKey} in ('projects', 'warm_pool', 'custom_domains')`),
     check("tenant_limits_value_check", sql`${table.value} >= 0`),
+  ],
+)
+
+export type MeterValue = "websearch"
+
+export type MeterScopeValue = "tenant" | "project"
+
+export type MeterEventOutcomeValue = "ok" | "refused_allowance" | "refused_rate" | "failed" | "vendor_limited"
+
+export const meterUsage = pgTable(
+  "meter_usage",
+  {
+    scope: text("scope").$type<MeterScopeValue>().notNull(),
+    scopeId: text("scope_id").notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    period: text("period").notNull(),
+    used: integer("used").notNull().default(0),
+    answered: integer("answered").notNull().default(0),
+    costMicrousd: bigint("cost_microusd", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.scope, table.scopeId, table.meter, table.period] }),
+    check("meter_usage_scope_check", sql`${table.scope} in ('tenant', 'project')`),
+    check("meter_usage_meter_check", sql`${table.meter} in ('websearch')`),
+    check("meter_usage_period_check", sql`${table.period} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+    check("meter_usage_used_check", sql`${table.used} >= 0`),
+  ],
+)
+
+export type MeterThresholdKindValue = "nearly_out" | "out"
+
+export const meterThresholds = pgTable(
+  "meter_thresholds",
+  {
+    scope: text("scope").$type<MeterScopeValue>().notNull(),
+    scopeId: text("scope_id").notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    period: text("period").notNull(),
+    kind: text("kind").$type<MeterThresholdKindValue>().notNull(),
+    used: integer("used").notNull(),
+    allowance: integer("allowance").notNull(),
+    emailsPending: boolean("emails_pending").notNull().default(false),
+    crossedAt: timestamp("crossed_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.scope, table.scopeId, table.meter, table.period, table.kind] }),
+    check("meter_thresholds_scope_check", sql`${table.scope} in ('tenant', 'project')`),
+    check("meter_thresholds_meter_check", sql`${table.meter} in ('websearch')`),
+    check("meter_thresholds_period_check", sql`${table.period} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+    check("meter_thresholds_kind_check", sql`${table.kind} in ('nearly_out', 'out')`),
+  ],
+)
+
+export const meterEvents = pgTable(
+  "meter_events",
+  {
+    id: text("id").primaryKey(),
+    occurredAt: timestamp("occurred_at").notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    projectEnvironmentId: text("project_environment_id").references(() => projectEnvironments.id, {
+      onDelete: "set null",
+    }),
+    outcome: text("outcome").$type<MeterEventOutcomeValue>().notNull(),
+    counted: boolean("counted").notNull(),
+    keyed: boolean("keyed").notNull(),
+    vendor: text("vendor").notNull(),
+    searchType: text("search_type"),
+    resultCount: integer("result_count"),
+    latencyMs: integer("latency_ms"),
+    costMicrousd: integer("cost_microusd").notNull(),
+    errorCode: text("error_code"),
+  },
+  (table) => [
+    index("idx_meter_events_occurred").on(table.occurredAt),
+    index("idx_meter_events_tenant_meter_occurred").on(table.tenantId, table.meter, table.occurredAt),
+    index("idx_meter_events_project_meter_occurred").on(table.projectId, table.meter, table.occurredAt),
+    check("meter_events_meter_check", sql`${table.meter} in ('websearch')`),
+    check(
+      "meter_events_outcome_check",
+      sql`${table.outcome} in ('ok', 'refused_allowance', 'refused_rate', 'failed', 'vendor_limited')`,
+    ),
+    check("meter_events_cost_check", sql`${table.costMicrousd} >= 0`),
+  ],
+)
+
+export type MeterSettingValue =
+  | "tenant_allowance"
+  | "project_allowance"
+  | "project_burst"
+  | "project_refill_per_second"
+  | "platform_rate_per_second"
+
+export type MeterSettingScopeValue = "platform" | "tenant" | "project"
+
+export const globalMeterSettings = pgTable(
+  "global_meter_settings",
+  {
+    meter: text("meter").$type<MeterValue>().notNull(),
+    setting: text("setting").$type<MeterSettingValue>().notNull(),
+    value: doublePrecision("value"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.meter, table.setting] }),
+    check("global_meter_settings_meter_check", sql`${table.meter} in ('websearch')`),
+    check(
+      "global_meter_settings_setting_check",
+      sql`${table.setting} in ('tenant_allowance', 'project_allowance', 'project_burst', 'project_refill_per_second', 'platform_rate_per_second')`,
+    ),
+    check("global_meter_settings_value_check", sql`${table.value} >= 0`),
+  ],
+)
+
+export const tenantMeterSettings = pgTable(
+  "tenant_meter_settings",
+  {
+    tenantId: text("tenant_id")
+      .references(() => tenants.id, { onDelete: "cascade" })
+      .notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    setting: text("setting").$type<MeterSettingValue>().notNull(),
+    value: doublePrecision("value"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.tenantId, table.meter, table.setting] }),
+    check("tenant_meter_settings_meter_check", sql`${table.meter} in ('websearch')`),
+    check(
+      "tenant_meter_settings_setting_check",
+      sql`${table.setting} in ('tenant_allowance', 'project_allowance', 'project_burst', 'project_refill_per_second')`,
+    ),
+    check("tenant_meter_settings_value_check", sql`${table.value} >= 0`),
+  ],
+)
+
+export const projectMeterAllowances = pgTable(
+  "project_meter_allowances",
+  {
+    projectId: text("project_id")
+      .references(() => projects.id, { onDelete: "cascade" })
+      .notNull(),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    allowance: integer("allowance").notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.meter] }),
+    check("project_meter_allowances_meter_check", sql`${table.meter} in ('websearch')`),
+    check("project_meter_allowances_allowance_check", sql`${table.allowance} >= 0`),
+  ],
+)
+
+export const meterSettingChanges = pgTable(
+  "meter_setting_changes",
+  {
+    id: text("id").primaryKey(),
+    changedAt: timestamp("changed_at").defaultNow().notNull(),
+    changedBy: text("changed_by").notNull(),
+    changedByName: text("changed_by_name"),
+    scope: text("scope").$type<MeterSettingScopeValue>().notNull(),
+    scopeId: text("scope_id"),
+    meter: text("meter").$type<MeterValue>().notNull(),
+    setting: text("setting").$type<MeterSettingValue>().notNull(),
+    fromValue: doublePrecision("from_value"),
+    fromInherited: boolean("from_inherited").notNull(),
+    toValue: doublePrecision("to_value"),
+    toInherited: boolean("to_inherited").notNull(),
+  },
+  (table) => [
+    index("idx_meter_setting_changes_scope_changed").on(table.scope, table.scopeId, table.changedAt),
+    check("meter_setting_changes_scope_check", sql`${table.scope} in ('platform', 'tenant', 'project')`),
+    check(
+      "meter_setting_changes_scope_id_check",
+      sql`(${table.scope} = 'platform') = (${table.scopeId} is null)`,
+    ),
   ],
 )
 
@@ -1508,6 +1873,25 @@ export const modelProviderAvailabilityTenants = pgTable(
       .notNull(),
   },
   (table) => [primaryKey({ columns: [table.name, table.tenantId] })],
+)
+
+export const projectModelProviderSwitches = pgTable(
+  "project_model_provider_switches",
+  {
+    projectId: text("project_id")
+      .references(() => projects.id, { onDelete: "cascade" })
+      .notNull(),
+    keyType: keyTypeEnum("key_type").notNull(),
+    bifrostProvider: text("bifrost_provider").notNull(),
+    bifrostKey: text("bifrost_key"),
+    baseFormat: text("base_format").$type<"openai" | "anthropic">(),
+    enabled: boolean("enabled").notNull(),
+  },
+  (table) => [
+    unique("project_model_provider_switches_identity_unique")
+      .on(table.projectId, table.keyType, table.bifrostProvider, table.bifrostKey, table.baseFormat)
+      .nullsNotDistinct(),
+  ],
 )
 
 export const linkedAccounts = pgTable("linked_accounts", {

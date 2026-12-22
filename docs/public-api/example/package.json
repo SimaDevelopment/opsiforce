@@ -8,6 +8,6 @@
     "test": "node --experimental-strip-types --test runtime.test.ts"
   },
   "dependencies": {
-    "@opencode/client": "2.1.2"
+    "@opencode/client": "2.4.4"
   }
 }

@@ -96,7 +96,6 @@ describe('the Publish dialog of a Custom External Service', () => {
         { type: 'card.moved', title: 'Card moved' },
       ],
     });
-    expect(review.builtOnSdk1).toBe(false);
   });
 
   it('says when the builder wrote no test report', async () => {
@@ -204,48 +203,5 @@ describe('the Publish dialog of a Custom External Service', () => {
       sdk: { vendored: SHIPPED_SDK_VERSION, latest: SHIPPED_SDK_VERSION, status: 'current' },
     });
     expect(Object.keys(res.json().manifest.events)).toEqual(['card.created', 'card.moved']);
-  });
-
-  it('shows a service built on SDK 1 with its warning, and Publish refuses it', async () => {
-    await runningDevelopment(app, storageRoot, service.builderChatId, {
-      sdk: 1,
-      displayName: 'Old Boards',
-      description: 'Built before SDK 2.',
-      operations: { list_cards: { kind: 'read', description: 'List cards.', input: { type: 'object' } } },
-    });
-
-    const review = (await publishReview(app, admin, service.id, production)).json();
-    const published = await app.inject({
-      method: 'POST',
-      url: `${TENANT_SERVICES}/${service.id}/publish`,
-      headers: admin.headers,
-      payload: { environmentId: production },
-    });
-
-    expect(review.builtOnSdk1).toBe(true);
-    expect(published.statusCode, published.body).toBe(409);
-    expect(published.json()).toMatchObject({
-      type: 'urn:opsiforce:error:built-on-sdk-1',
-      detail: 'Built on SDK 1: rebuild it on SDK 2 or delete it',
-    });
-  });
-
-  it('loads the page of a service built on SDK 1 saying so, and deletes it', async () => {
-    await runningDevelopment(app, storageRoot, service.builderChatId, {
-      ...BOARDS_MANIFEST,
-      sdk: 1,
-      operations: { list_cards: { kind: 'read', description: 'List cards.', input: { type: 'object' } } },
-    });
-
-    const page = await app.inject({ method: 'GET', url: `${TENANT_SERVICES}/${service.id}`, headers: admin.headers });
-    const deleted = await app.inject({
-      method: 'DELETE',
-      url: `${TENANT_SERVICES}/${service.id}?confirmSlug=${service.slug}`,
-      headers: admin.headers,
-    });
-
-    expect(page.statusCode, page.body).toBe(200);
-    expect(page.json()).toMatchObject({ id: service.id, builtOnSdk1: true, manifest: null, displayName: 'Boards' });
-    expect(deleted.statusCode, deleted.body).toBe(204);
   });
 });
